@@ -25,6 +25,7 @@ Repo: https://github.com/openclaw/acpx
 - CLI: keep commands usable when a configured agent shares a top-level command name; the agent remains available through the default agent setting. Thanks @JYunth.
 
 - Terminals: run valid long shell commands and commands with a regular-file prefix through the existing shell fallback when direct launch reports an invalid executable path. Thanks @o98k-ok.
+- CodeBuddy: normalize known legacy permission kinds before ACP validation while preserving exact option IDs and rejecting unknown combinations. Thanks @MaktubCN.
 
 ## 0.24.0 - 2026-12-10
 
