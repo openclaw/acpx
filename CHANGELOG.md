@@ -13,6 +13,7 @@ Repo: https://github.com/openclaw/acpx
 - Embedded runtime: add `prune({ before, olderThanMs, dryRun })` to the store returned by `createFileSessionStore()`, so hosts can remove closed records from their own state directory with the same rules as `sessions prune`. Open records are never removed.
 - Agents: add `acpx vibe` for Mistral Vibe via `vibe-acp`. If you relied on a literal `vibe` executable, use `acpx --agent vibe` or [configure an override](agents/Vibe.md#upgrading-from-a-custom-command) to keep accessing its sessions. Thanks @angristan.
 - Replay viewer: preserve node measurements and overview framing with React Flow 13. Keep the current viewport when there are no nodes to fit.
+- Runtime/embedding: expose advertised agent information and capabilities in handshake-only doctor reports. Thanks @MaktubCN.
 
 ### Fixes
 

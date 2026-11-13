@@ -164,3 +164,10 @@ a listed session or a fork with `ensureSession({ resumeSessionId })`. When the
 agent does not advertise `sessionCapabilities.list` or
 `sessionCapabilities.fork`, the call rejects with
 `ACP_BACKEND_UNSUPPORTED_CONTROL` before sending the request.
+
+## Handshake diagnostics
+
+`runtime.doctor()` returns optional `agentInfo` and `agentCapabilities` snapshots from
+the diagnostic ACP initialize response. These describe what the agent advertised,
+not verified feature conformance. The probe does not create a session or deliver
+messages to `onAcpMessage`; failed probes omit the snapshots.
