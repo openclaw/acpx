@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Runtime/embedding: add transient `sessionRequestMeta` for validated agent-specific metadata on new, loaded, and resumed sessions without saving host policy in session records. Thanks @MaktubCN.
+
 ### Fixes
 
 - Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.
