@@ -12,6 +12,18 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.
+
+## 0.23.0 - 2026-11-26
+
+**Highlights:** Guard prompts against replaced sessions, improve cancellation and session recovery, preserve tool results and process failures, and clarify CLI and flow diagnostics.
+
+### Changes
+
+- CLI: add `prompt --expect-record <id>` so callers can reject a replaced named session before sending or queueing a prompt. Thanks @vincentkoc.
+
+### Fixes
+
 - Sessions: keep tool result text that agents report through ACP `content` blocks when they send no `rawOutput`, so saved sessions and the embedded runtime no longer record those results as empty. Thanks @saariuslystoned.
 
 - Runtime/embedding: keep cancellation of an already-settled turn from cancelling a later turn on the same reused session client. Thanks @saariuslystoned.
@@ -53,6 +65,7 @@ Repo: https://github.com/openclaw/acpx
 - CLI/terminals/flows: a working directory that is a regular file (`--cwd`, `terminal/create`, shell actions) now reports `Working directory is unavailable: <path>` instead of `ENOTDIR` on the project `.acpxrc.json` or a bare `spawn ENOTDIR`. Thanks @KrasimirKralev.
 - CLI: show hidden child directories with an explicit relative path in reused-session banners. Thanks @Dcastroro.
 - Dependencies: update the guarded filesystem runtime and development tools while retaining ACP SDK 1.x and the existing security overrides.
+- Sessions: keep local listing and history reads from creating a session directory in an empty home.
 
 ## 0.22.0 - 2026-11-06
 
