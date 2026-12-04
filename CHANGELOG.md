@@ -6,10 +6,13 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Dependencies: refresh development tools and Node.js setup while retaining the ACP SDK 1.x compatibility line and existing security overrides.
+
 ### Fixes
 
 - Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.
-- Dependencies: refresh development tools and Node.js setup while retaining the ACP SDK 1.x compatibility line and existing security overrides.
 
 - Sessions: keep `status`, `cancel`, `sessions export`, `sessions prune` and session-routed commands that find no session from creating a session directory in an empty home. Thanks @KrasimirKralev.
 
