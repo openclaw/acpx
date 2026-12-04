@@ -15,7 +15,7 @@ const ORPHAN_PID = 2147483647;
 const surfaces = ["mutation guard", "turn guard", "turn marker"] as const;
 const execFileAsync = promisify(execFile);
 
-async function runFixture(surface: string, scenario: string): Promise<void> {
+async function runFixture(surface: string, scenario: string, slowSnapshots = false): Promise<void> {
   await withTempHome(async () => {
     await execFileAsync(
       process.execPath,
@@ -23,6 +23,7 @@ async function runFixture(surface: string, scenario: string): Promise<void> {
         fileURLToPath(new URL("./fixtures/guard-process-identity.js", import.meta.url)),
         surface,
         scenario,
+        ...(slowSnapshots ? ["slow-snapshots"] : []),
       ],
       { timeout: 10_000 },
     );
@@ -61,6 +62,10 @@ for (const surface of surfaces) {
     });
   }
 }
+
+test("mutation guard preserves a malformed owner with slow snapshots", async () => {
+  await runFixture("mutation guard", "malformed", true);
+});
 
 test("queue lease refreshes reuse an unavailable captured identity without a helper backlog", async () => {
   await runFixture("mutation guard", "lease-refresh-unknown");
