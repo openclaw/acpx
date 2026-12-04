@@ -291,8 +291,14 @@ async function retirementCase(
     }
     note("admission", admitted);
     if (mode === "wrapper-exited") {
+      const peerRows = await receipts(root, "peer", nonce);
       assert.equal(
-        (await receipts(root, "peer", nonce)).some((row) => row.kind === "reply-attempt"),
+        peerRows.some((row) => row.kind === "initialize-received"),
+        true,
+        "initialize must reach the inherited pipe before the wrapper exits",
+      );
+      assert.equal(
+        peerRows.some((row) => row.kind === "reply-attempt"),
         false,
       );
       note("wrapper-retired-before-reply");
