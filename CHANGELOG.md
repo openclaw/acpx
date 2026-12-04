@@ -6,10 +6,6 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
-### Changes
-
-- Dependencies: refresh development tools and Node.js setup while retaining the ACP SDK 1.x compatibility line and existing security overrides.
-
 ### Fixes
 
 - Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.
