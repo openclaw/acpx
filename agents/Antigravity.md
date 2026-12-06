@@ -40,6 +40,30 @@ and reject browser sign-in with a clear setup error. Merely setting
 otherwise start interactive sign-in. Never commit or copy account tokens into
 project configuration.
 
+## Using the CLI's ACP server
+
+If your installed Antigravity CLI lists `acp` in `agy --help`, you can use that
+server through an explicit [custom agent override](../docs/custom-agents.md):
+
+```json
+{ "agents": { "antigravity": { "argv": ["agy", "acp"] } } }
+```
+
+The override uses the CLI's own sign-in and installation. It does not require
+the separate registry runtime/helper pair described above. Verify `agy acp`
+works in your environment before starting an acpx session, and create a new
+session when switching between the two servers; their native session identities
+are not interchangeable.
+
+Read the new session's advertised configuration before choosing a model or
+reasoning level. The CLI server may advertise a base model ID and a separate
+`thought_level` option instead of an effort-suffixed model ID. Use only the IDs
+and values it advertises.
+
+The question handling below applies to the registry server's `antigravity-acp`
+identity. The CLI server may identify itself differently and use a different
+question protocol; this override does not add a host question-answering API.
+
 ## Sessions and models
 
 ```bash

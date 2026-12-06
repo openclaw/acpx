@@ -9,3 +9,9 @@
 Embedded inspection resolves the installed `opencode acp` entrypoint. An embedding host can pass the returned argv directly to its agent registry override. Install and configure OpenCode before acquiring a model catalog or starting a session.
 
 Inspection performs filesystem lookup only. See [embedded agent discovery](../docs/session-control.md#embedded-agent-discovery) for the registry contract and session lifecycle.
+
+Model discovery with `inspectAgentModels()` is different: it starts OpenCode and
+creates an ACP session. OpenCode may retain an empty, untitled native session
+after each call; closing the probe does not delete it. Cache the model catalog
+or reuse models advertised by an existing session. See [model inspection](../docs/runtime-process-lifecycle.md#inspect-models-without-a-runtime-store)
+for the cleanup boundary.
