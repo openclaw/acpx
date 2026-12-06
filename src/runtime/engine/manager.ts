@@ -1373,12 +1373,18 @@ export class AcpRuntimeManager {
         turn = await this.prepareRuntimeTurn(task);
         const { sessionId } = await this.connectRuntimeTurn(task, turn);
         this.assertOpen();
+        const firstTurn = turn.record.lastRequestId === undefined;
         await this.resolveRuntimeTurnReady(task, turn);
         if (this.cancelRuntimeTurnBeforePrompt(task)) {
           terminalResult = { status: "cancelled", stopReason: "cancelled" };
         } else {
           const response = await this.runRuntimePrompt(task, turn, sessionId);
-          this.updateCompletedRuntimeTurn(turn);
+          await this.updateCompletedRuntimeTurn(
+            turn,
+            firstTurn,
+            response.stopReason,
+            task.input.signal,
+          );
           terminalResult = {
             status: response.stopReason === "cancelled" ? "cancelled" : "completed",
             ...(response.stopReason ? { stopReason: response.stopReason } : {}),
@@ -1779,11 +1785,37 @@ export class AcpRuntimeManager {
     return true;
   }
 
-  private updateCompletedRuntimeTurn(turn: RunningRuntimeTurn): void {
+  private async updateCompletedRuntimeTurn(
+    turn: RunningRuntimeTurn,
+    firstTurn: boolean,
+    stopReason: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> {
     turn.record.acpSessionId = turn.activeSessionId;
     reconcileAgentSessionId(turn.record, turn.record.agentSessionId);
     turn.record.protocolVersion = turn.client.initializeResult?.protocolVersion;
     turn.record.agentCapabilities = turn.client.initializeResult?.agentCapabilities;
+    if (firstTurn && stopReason === "end_turn" && !signal?.aborted) {
+      await this.fillMissingFirstTurnTitle(turn);
+    }
+  }
+
+  private async fillMissingFirstTurnTitle({ client, conversation, record }: RunningRuntimeTurn) {
+    if (conversation.title != null || !record.agentCapabilities?.sessionCapabilities?.list) {
+      return;
+    }
+    const title = await withTimeout(client.listSessions({ cwd: record.cwd }), 500)
+      .then(({ sessions }) =>
+        sessions
+          .find(
+            (session) => session.sessionId === record.acpSessionId && session.cwd === record.cwd,
+          )
+          ?.title?.trim(),
+      )
+      .catch(() => undefined);
+    if (title) {
+      conversation.title ??= title;
+    }
   }
 
   private handleRuntimeTurnFailure(task: RuntimeTurnTask, error: unknown): AcpRuntimeTurnResult {

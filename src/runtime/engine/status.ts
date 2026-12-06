@@ -21,6 +21,7 @@ export function runtimeStatusFromRecord(record: SessionRecord): AcpRuntimeStatus
     ...buildAvailableCommandsField(record),
     details: {
       cwd: record.cwd,
+      ...(record.title ? { title: record.title } : {}),
       lastUsedAt: record.lastUsedAt,
       closed: record.closed === true,
       ...(record.acpx?.config_options !== undefined
