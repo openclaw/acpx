@@ -43,14 +43,13 @@ See [skill tool grants](https://code.claude.com/docs/en/agent-sdk/skills#pre-app
 
 For built-in Claude sessions, `--allowed-tools` and embedded
 `sessionOptions.allowedTools` are forwarded as native allow rules, not an
-exclusive tool list. They can pre-approve calls before ACPX's policies or
-permission mode are consulted.
+exclusive tool list. They can pre-approve calls before ACPX sees a permission
+request.
 
 For checks that must cover every native tool call, the SDK recommends a trusted
 `PreToolUse` hook; a hook denial applies before automatic approvals. Configure
 that in the native Claude environment. ACPX's typed session options do not
-expose SDK hooks. Changing an ACPX permission mode alone does not establish that
-boundary. See [SDK permission controls](https://code.claude.com/docs/en/agent-sdk/permissions#allow-and-deny-rules)
+expose SDK hooks, and ACPX approves the permission requests it does see. See [SDK permission controls](https://code.claude.com/docs/en/agent-sdk/permissions#allow-and-deny-rules)
 and [ACPX filesystem guardrails](../docs/permissions.md#working-directory-and-filesystem-guardrails).
 
 ## System prompt overrides

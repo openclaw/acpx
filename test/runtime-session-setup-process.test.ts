@@ -59,7 +59,6 @@ function options(api: RuntimeModule, cwd: string, mode: string, pidFile: string)
     agentRegistry: api.createAgentRegistry({
       overrides: { fixture: [process.execPath, fixture, mode, pidFile] },
     }),
-    permissionMode: "deny-all" as const,
     fs: false,
     terminal: false,
     timeoutMs,

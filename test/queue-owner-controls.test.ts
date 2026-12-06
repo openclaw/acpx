@@ -74,7 +74,6 @@ test(
       const options = {
         sessionId: record.acpxRecordId,
         prompt: [{ type: "text" as const, text: "state" }],
-        permissionMode: "deny-all" as const,
         ttlMs: 60_000,
         timeoutMs: 5_000,
         queueOwnerArgs: [fileURLToPath(new URL("../src/cli.js", import.meta.url)), "__queue-owner"],

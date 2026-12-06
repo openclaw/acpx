@@ -313,8 +313,7 @@ host request admitted to that session.
 
 Compatible persistent `ensureSession()` calls can reuse a session during a turn;
 they keep its original creation options and do not rewrite live conversation
-state. Such reuse can also be awaited from host permission callbacks during a
-control reconnect. Changing the working directory, adapter command/arguments, or
+state. Such reuse can also be awaited during a control reconnect. Changing the working directory, adapter command/arguments, or
 explicit resume identity requires the record's turns and controls to finish. An incompatible
 ensure rejects with `ACP_SESSION_INIT_FAILED` while work is unfinished, without
 cancelling or rerouting it. Wait for that work to finish, or use another session key.

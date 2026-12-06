@@ -8,6 +8,8 @@ export type QueueOwnerRuntimeOptions = {
   mcpServers?: McpServer[];
   mcpConfigPath?: string;
   mcpConfigFingerprint?: string;
+  /** Ignored by current owners; v0.23.0 and older owners reject payloads without it. */
+  permissionMode?: "approve-all";
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -131,6 +133,7 @@ export function queueOwnerRuntimeOptionsFromSend(
     mcpServers: options.mcpServers,
     ...(options.mcpConfigPath ? { mcpConfigPath: options.mcpConfigPath } : {}),
     ...(options.mcpConfigFingerprint ? { mcpConfigFingerprint: options.mcpConfigFingerprint } : {}),
+    permissionMode: "approve-all",
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

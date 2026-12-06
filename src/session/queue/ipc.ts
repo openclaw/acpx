@@ -420,6 +420,7 @@ async function submitToQueueOwner(
     ownerGeneration: owner.ownerGeneration,
     message: options.message,
     prompt: options.prompt,
+    permissionMode: "approve-all",
     resumePolicy: options.resumePolicy,
     timeoutMs: options.timeoutMs,
     suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,

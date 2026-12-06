@@ -24,7 +24,6 @@ test("explicit native resume without replay never becomes eligible for fresh rec
     const options = {
       agentCommand: "synthetic-agent",
       cwd: home,
-      permissionMode: "deny-all" as const,
       handleProcessInterrupts: false,
     };
     const resumed = await createSession({ ...options, resumeSessionId: "existing-native-session" });
@@ -68,7 +67,6 @@ test("new sessions receive distinct local records when an adapter reuses its ses
     const options = {
       agentCommand: "synthetic-agent",
       cwd: home,
-      permissionMode: "deny-all" as const,
       handleProcessInterrupts: false,
     };
     const first = await createSession({ ...options, name: "flow-a" });
@@ -90,7 +88,6 @@ test("resuming an adapter ID cannot overwrite a different agent's local record",
     t.mock.method(AcpClient.prototype, "loadSessionWithOptions", async () => ({}));
     const options = {
       cwd: home,
-      permissionMode: "deny-all" as const,
       handleProcessInterrupts: false,
     };
     const original = await createSession({ ...options, agentCommand: "agent-a", name: "original" });
@@ -122,7 +119,6 @@ test("resuming a local record uses its distinct adapter session ID", async (t) =
     const options = {
       agentCommand: "synthetic-agent",
       cwd: home,
-      permissionMode: "deny-all" as const,
       handleProcessInterrupts: false,
     };
     const original = await createSession(options);
@@ -158,7 +154,6 @@ test(
       const options = {
         cwd: home,
         resumeSessionId: "shared-native-id",
-        permissionMode: "deny-all" as const,
         handleProcessInterrupts: false,
       };
       const [first, second] = await Promise.all([
@@ -183,7 +178,6 @@ test("flow runs retain separate histories when adapter session IDs repeat", asyn
         agentArgv: [process.execPath, AGENT],
         cwd: home,
       }),
-      permissionMode: "deny-all" as const,
       outputRoot: path.join(home, "runs"),
       defaultNodeTimeoutMs: 10_000,
     };

@@ -26,6 +26,8 @@ export type QueueSubmitRequest = {
   ownerGeneration?: number;
   message: string;
   prompt?: PromptInput;
+  /** Ignored by current owners; v0.23.0 and older owners reject requests without it. */
+  permissionMode?: "approve-all";
   resumePolicy?: SessionResumePolicy;
   timeoutMs?: number;
   suppressSdkConsoleErrors?: boolean;

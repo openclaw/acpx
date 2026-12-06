@@ -60,7 +60,6 @@ async function fixture(
         fixture: [executable, "--import", import.meta.resolve("tsx"), peer, root, route],
       },
     }),
-    permissionMode: "deny-all" as const,
     processLifecycle: {
       onSpawned: async ({ pid }: { pid: number }) => {
         pids.push(pid);

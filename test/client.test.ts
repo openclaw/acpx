@@ -523,11 +523,12 @@ test("AcpClient approves permission requests only inside a prompt", async (t) =>
   assert.deepEqual((await ask("inside")).outcome, { outcome: "selected", optionId: "allow" });
   await fixture.reply(promptRequest);
   await prompt;
+  // The outside request is not counted, so setup cancellations cannot mark a prompt denied.
   assert.deepEqual(fixture.client.getPermissionStats(), {
-    requested: 2,
+    requested: 1,
     approved: 1,
     denied: 0,
-    cancelled: 1,
+    cancelled: 0,
   });
 });
 

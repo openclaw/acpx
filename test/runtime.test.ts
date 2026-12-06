@@ -905,7 +905,6 @@ for (const control of [
           fixture: [process.execPath, MOCK_AGENT_PATH, "--supports-load-session", ...control.args],
         },
       }),
-      permissionMode: "approve-reads" as const,
     };
     let runtime = createAcpRuntime(options);
     t.after(async () => {
@@ -1064,7 +1063,6 @@ test("public model status retains legacy labels through file-store reload", asyn
         ],
       },
     }),
-    permissionMode: "approve-reads" as const,
   };
   let runtime = createAcpRuntime(options);
   t.after(async () => {
@@ -1155,7 +1153,6 @@ for (const turnCount of [0, 1, 2]) {
           ],
         },
       }),
-      permissionMode: "approve-reads" as const,
     };
     let runtime = createAcpRuntime(options);
     t.after(async () => {

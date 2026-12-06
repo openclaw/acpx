@@ -86,4 +86,4 @@ a user answer is required, instead of approving an invented answer.
 This also applies to existing custom launchers when the runtime identifies itself
 as `antigravity-acp`; it is not limited to the named shortcut.
 Continue those conversations in a client supporting Antigravity questions.
-Ordinary tool permissions still follow acpx's permission policy.
+Ordinary tool permissions are approved with the agent's allow option during a prompt.

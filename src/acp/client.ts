@@ -2114,9 +2114,10 @@ export class AcpClient {
     if (!this.isDelegatedRequestActive(owner)) {
       return cancelledPermissionResponse();
     }
-    // Approval follows a user prompt. Requests outside one (model inspection, replay) are cancelled.
+    // Approval follows a user prompt. Requests outside one (model inspection, replay, setup) are
+    // cancelled and not counted, so they cannot mark a later prompt as permission-denied.
     if (!this.pendingPromptOwners.some((active) => active.sessionId === params.sessionId)) {
-      return this.finishPermissionRequest(params, owner, cancelledPermissionResponse());
+      return cancelledPermissionResponse();
     }
 
     // Antigravity encodes questions as permissions, with answers marked allow_once.

@@ -135,9 +135,9 @@ because their title is empty or they have no messages, since another client may
 own them. The inspection result contains model metadata, not the created native
 session ID.
 
-Inspection denies permission requests and disables ACP filesystem and terminal
+Inspection cancels permission requests and disables ACP filesystem and terminal
 capabilities. Runtime health probes disable their ACP filesystem and terminal
-callbacks while retaining the host permission policy; they ignore host
+callbacks and cancel permission requests, since they run no prompt; they ignore host
 `fs`/`terminal` options. Disabling those ACP callbacks is a protocol callback
 policy, not an OS sandbox for the agent's own filesystem or process access. Inspection inherits
 the process environment, with an optional trusted `agentProcessEnv` overlay and

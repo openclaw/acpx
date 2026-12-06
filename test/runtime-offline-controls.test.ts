@@ -44,7 +44,6 @@ async function controlAfterCancelledFirstPrompt(control: Control): Promise<void>
           ],
         },
       }),
-      permissionMode: "deny-all" as const,
     };
     const runtime = createAcpRuntime(options);
     const handle = await runtime.ensureSession({

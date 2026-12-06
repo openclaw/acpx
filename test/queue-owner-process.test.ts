@@ -199,6 +199,13 @@ describe("queueOwnerRuntimeOptionsFromSend", () => {
     assert.equal(options.fs, false);
     assert.equal(options.terminal, false);
   });
+
+  it("keeps the permission field released owners require", () => {
+    // v0.23.0 and older owners refuse to start without permissionMode.
+    const options = queueOwnerRuntimeOptionsFromSend({ sessionId: "session-1" });
+
+    assert.equal(JSON.parse(JSON.stringify(options)).permissionMode, "approve-all");
+  });
 });
 
 describe("queue owner startup exit classification", () => {
@@ -304,7 +311,6 @@ describe("spawnQueueOwnerProcess startup capture lifecycle", () => {
       ]);
       const options = {
         sessionId: "pipe-bootstrap",
-        permissionMode: "approve-reads" as const,
         authCredentials: { synthetic: "fixture-🦞".repeat(128 * 1024) },
       };
       try {

@@ -19,7 +19,6 @@ async function fixture(t: TestContext) {
     agentRegistry: createAgentRegistry({
       overrides: { mock: [process.execPath, peer, root, "config"] },
     }),
-    permissionMode: "deny-all" as const,
   };
   let runtime = createAcpRuntime(options);
   t.after(async () => {

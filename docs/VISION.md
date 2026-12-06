@@ -119,7 +119,7 @@ Many tools want the benefits of ACP, but they do not want to own:
 - queue ownership
 - prompt serialization
 - adapter process management
-- permission policy behavior
+- permission request handling
 - harness-specific operational details
 
 `acpx` should be able to serve as that backend layer cleanly and predictably.
