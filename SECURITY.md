@@ -40,7 +40,7 @@ Security issues in scope generally include:
 - unintended command execution caused by `acpx`
 - unsafe handling of local credentials or auth material configured through `acpx`
 - path traversal or filesystem boundary bypasses in `acpx` client features
-- permission-policy bypasses in `fs/*` or `terminal/*` client method handling
+- cwd boundary bypasses in `fs/*` or `terminal/*` client method handling
 - leakage of sensitive local data through `acpx` session persistence or output modes
 
 ## Out of Scope

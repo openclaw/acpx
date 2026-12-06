@@ -73,6 +73,15 @@ References:
 - Flow implementation: [pr-triage.flow.ts](./pr-triage.flow.ts)
 - PR that made this change: [#180](https://github.com/openclaw/acpx/pull/180)
 
+## Permission grant removed
+
+Change:
+
+The flow no longer declares a `permissions` requirement. acpx stopped gating
+agent tool permissions, so the explicit `--approve-all` grant below no longer
+applies. The flow still does write-capable work; run it only where its effects
+are acceptable.
+
 ## 2026-03-28: Require explicit write-capable grants
 
 Change:

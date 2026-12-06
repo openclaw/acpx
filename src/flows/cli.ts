@@ -5,22 +5,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { InvalidArgumentError, type Command } from "commander";
 import type { ResolvedAcpxConfig } from "../cli/config.js";
 import {
-  hasExplicitPermissionModeFlag,
   resolveAgentInvocation,
   resolveGlobalFlags,
   resolveOutputPolicy,
-  resolvePermissionMode,
   type GlobalFlags,
   type SessionConfigOptionAssignment,
 } from "../cli/flags.js";
 import { readCliInputFile } from "../cli/input-file.js";
-import {
-  resolvePermissionPolicyFromFlags,
-  sessionOptionsFromGlobalFlags,
-} from "../cli/invocation-options.js";
+import { sessionOptionsFromGlobalFlags } from "../cli/invocation-options.js";
 import { type FlowDefinition, FlowRunner } from "../flows.js";
-import { permissionModeSatisfies } from "../permissions.js";
-import type { PermissionMode } from "../types.js";
 import { isDefinedFlow } from "./authoring.js";
 import { validateFlowDefinition } from "./graph.js";
 import { installFlowRuntimeResolution } from "./module-resolution.js";
@@ -40,22 +33,16 @@ export async function handleFlowRun(
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
-  const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
-  const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const outputPolicy = resolveOutputPolicy(globalFlags.format, globalFlags.jsonStrict === true);
   const input = await readFlowInput(flags);
   const flowPath = path.resolve(flowFile);
   const flow = await loadFlowModule(flowPath);
-  assertFlowPermissionRequirements(flow, permissionMode, globalFlags);
 
   const runner = new FlowRunner({
     resolveAgent: (profile?: string) => {
       return resolveAgentInvocation(profile ?? flags.defaultAgent, globalFlags, config);
     },
-    permissionMode,
     mcpServers: config.mcpServers,
-    nonInteractivePermissions: globalFlags.nonInteractivePermissions,
-    permissionPolicy,
     authCredentials: config.auth,
     authPolicy: globalFlags.authPolicy,
     fs: globalFlags.fs,
@@ -72,44 +59,6 @@ export async function handleFlowRun(
   });
 
   printFlowRunResult(result, globalFlags);
-}
-
-function assertFlowPermissionRequirements(
-  flow: FlowDefinition,
-  permissionMode: PermissionMode,
-  globalFlags: GlobalFlags,
-): void {
-  const permissions = flow.permissions;
-  if (!permissions) {
-    return;
-  }
-
-  if (permissions.requireExplicitGrant && !hasExplicitPermissionModeFlag(globalFlags)) {
-    throw new InvalidArgumentError(
-      buildFlowPermissionFailureMessage(flow, permissions.requiredMode, permissions.reason, true),
-    );
-  }
-
-  if (!permissionModeSatisfies(permissionMode, permissions.requiredMode)) {
-    throw new InvalidArgumentError(
-      buildFlowPermissionFailureMessage(flow, permissions.requiredMode, permissions.reason, false),
-    );
-  }
-}
-
-function buildFlowPermissionFailureMessage(
-  flow: FlowDefinition,
-  requiredMode: PermissionMode,
-  reason?: string,
-  explicit = false,
-): string {
-  return [
-    explicit
-      ? `Flow "${flow.name}" requires an explicit ${requiredMode} grant.`
-      : `Flow "${flow.name}" requires permission mode ${requiredMode}.`,
-    `Rerun with --${requiredMode}.`,
-    ...(reason ? [`Reason: ${reason}`] : []),
-  ].join(" ");
 }
 
 async function readFlowInput(flags: FlowRunFlags): Promise<unknown> {

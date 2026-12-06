@@ -46,7 +46,6 @@ typescript:
         - src/mcp-servers
         - src/perf-metrics
         - src/perf-metrics-capture
-        - src/permission-policy
         - src/process-liveness
         - src/prompt-content
         - src/runtime
@@ -60,7 +59,6 @@ typescript:
         - src/cli
         - src/errors
         - src/permissions
-        - src/permission-policy
         - src/prompt-content
         - src/session
         - src/state-files

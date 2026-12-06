@@ -37,7 +37,6 @@ async function fixture(t: TestContext, route: "config" | "legacy" = "config") {
     const runtime = createAcpRuntime({
       cwd: directory,
       sessionStore: store,
-      permissionMode: "deny-all",
       agentRegistry: createAgentRegistry({
         overrides: {
           fixture: [

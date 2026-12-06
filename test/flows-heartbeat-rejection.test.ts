@@ -32,7 +32,6 @@ test("FlowRunner heartbeat writeLive rejections do not become unhandledRejection
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 

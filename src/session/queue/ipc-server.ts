@@ -3,13 +3,7 @@ import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
 import { normalizeOutputError } from "../../acp/error-normalization.js";
 import { recordPerfDuration } from "../../perf-metrics.js";
 import { textPrompt } from "../../prompt-content.js";
-import type {
-  AcpClientOptions,
-  NonInteractivePermissionPolicy,
-  PermissionMode,
-  PromptInput,
-  SessionResumePolicy,
-} from "../../types.js";
+import type { AcpClientOptions, PromptInput, SessionResumePolicy } from "../../types.js";
 import {
   parseQueueRequest,
   type QueueOwnerErrorMessage,
@@ -77,10 +71,7 @@ export type QueueTask = {
   requestId: string;
   message: string;
   prompt: PromptInput;
-  permissionMode: PermissionMode;
   resumePolicy?: SessionResumePolicy;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: AcpClientOptions["permissionPolicy"];
   timeoutMs?: number;
   suppressSdkConsoleErrors?: boolean;
   promptRetries?: number;
@@ -562,10 +553,7 @@ export class SessionQueueOwner {
       requestId: request.requestId,
       message: request.message,
       prompt: request.prompt ?? textPrompt(request.message),
-      permissionMode: request.permissionMode,
       resumePolicy: request.resumePolicy,
-      nonInteractivePermissions: request.nonInteractivePermissions,
-      permissionPolicy: request.permissionPolicy,
       timeoutMs: request.timeoutMs,
       suppressSdkConsoleErrors: request.suppressSdkConsoleErrors,
       promptRetries: request.promptRetries,

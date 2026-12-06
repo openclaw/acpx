@@ -41,7 +41,6 @@ function fixture(t: TestContext, connection: Connection, configId = "mode") {
   const client = new AcpClient({
     agentCommand: record.agentCommand,
     cwd: record.cwd,
-    permissionMode: "deny-all",
   });
   const calls: ControlCall[] = [];
   let failure: Error | undefined;

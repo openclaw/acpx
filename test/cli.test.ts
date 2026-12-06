@@ -189,11 +189,8 @@ test("bootstrap uses the final cwd and MCP config across repeated flag spellings
           const last = path.join(homeDir, "last");
           await fs.mkdir(first);
           await fs.mkdir(last);
-          await fs.writeFile(
-            path.join(first, ".acpxrc.json"),
-            '{"defaultPermissions":"approve-all"}',
-          );
-          await fs.writeFile(path.join(last, ".acpxrc.json"), '{"defaultPermissions":"deny-all"}');
+          await fs.writeFile(path.join(first, ".acpxrc.json"), '{"authPolicy":"skip"}');
+          await fs.writeFile(path.join(last, ".acpxrc.json"), '{"authPolicy":"fail"}');
           await fs.writeFile(path.join(last, "job.json"), '{"mcpServers":[]}');
           const flag = (name: string, value: string, inline: boolean) =>
             inline ? [`${name}=${value}`] : [name, value];
@@ -212,10 +209,10 @@ test("bootstrap uses the final cwd and MCP config across repeated flag spellings
           );
           assert.equal(result.code, 0, result.stderr);
           const shown = JSON.parse(result.stdout) as {
-            defaultPermissions: string;
+            authPolicy: string;
             paths: { project: string; mcp: string };
           };
-          assert.equal(shown.defaultPermissions, "deny-all");
+          assert.equal(shown.authPolicy, "fail");
           assert.equal(shown.paths.project, path.join(last, ".acpxrc.json"));
           assert.equal(shown.paths.mcp, path.join(last, "job.json"));
         });
@@ -224,45 +221,11 @@ test("bootstrap uses the final cwd and MCP config across repeated flag spellings
   }
 });
 
-test("bootstrap applies the final cwd permission policy to actual agent writes", async () => {
-  await withTempHome(async (homeDir) => {
-    const first = path.join(homeDir, "first");
-    const last = path.join(homeDir, "last");
-    await fs.mkdir(first);
-    await fs.mkdir(last);
-    const agents = { fixture: { argv: [process.execPath, MOCK_AGENT_PATH] } };
-    await fs.writeFile(
-      path.join(first, ".acpxrc.json"),
-      JSON.stringify({ agents, defaultPermissions: "approve-all" }),
-    );
-    await fs.writeFile(
-      path.join(last, ".acpxrc.json"),
-      JSON.stringify({ agents, defaultPermissions: "deny-all" }),
-    );
-    const target = path.join(last, "sentinel.txt");
-    const result = await runCli(
-      [
-        "--cwd",
-        first,
-        `--cwd=${last}`,
-        "--format",
-        "json",
-        "fixture",
-        "exec",
-        `write ${target} denied`,
-      ],
-      homeDir,
-    );
-    assert.equal(result.code, 5, result.stdout + result.stderr);
-    await assert.rejects(fs.access(target), { code: "ENOENT" });
-  });
-});
-
 test("bootstrap preserves empty and whitespace cwd values and skips other flag values", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, " workspace ");
     await fs.mkdir(cwd);
-    await fs.writeFile(path.join(cwd, ".acpxrc.json"), '{"defaultPermissions":"deny-all"}');
+    await fs.writeFile(path.join(cwd, ".acpxrc.json"), '{"authPolicy":"fail"}');
     for (const args of [
       ["--cwd", homeDir, "--cwd="],
       ["--system-prompt", "--cwd", "--cwd", cwd],
@@ -273,10 +236,10 @@ test("bootstrap preserves empty and whitespace cwd values and skips other flag v
       });
       assert.equal(result.code, 0, result.stderr);
       const shown = JSON.parse(result.stdout) as {
-        defaultPermissions: string;
+        authPolicy: string;
         paths: { project: string };
       };
-      assert.equal(shown.defaultPermissions, "deny-all");
+      assert.equal(shown.authPolicy, "fail");
       assert.equal(
         await fs.realpath(shown.paths.project),
         await fs.realpath(path.join(cwd, ".acpxrc.json")),
@@ -1795,26 +1758,6 @@ test("--auth-policy flag validates supported values", async () => {
   });
 });
 
-test("--non-interactive-permissions validates supported values", async () => {
-  await withTempHome(async (homeDir) => {
-    const ok = await runCli(
-      ["--non-interactive-permissions", "deny", "--format", "json", "sessions", "--local"],
-      homeDir,
-    );
-    assert.equal(ok.code, 0, ok.stderr);
-
-    const invalid = await runCli(
-      ["--format", "json", "--non-interactive-permissions", "bad", "sessions"],
-      homeDir,
-    );
-    assert.equal(invalid.code, 2);
-    const error = parseSingleAcpErrorLine(invalid.stdout);
-    assert.equal(error.code, -32602);
-    assert.equal(error.data?.acpxCode, "USAGE");
-    assert.match(error.message ?? "", /Invalid non-interactive permission policy/);
-  });
-});
-
 test("--json-strict requires --format json", async () => {
   await withTempHome(async (homeDir) => {
     const result = await runCli(["--json-strict", "sessions"], homeDir);
@@ -1884,21 +1827,11 @@ test("queued prompt failures emit exactly one JSON error event", async () => {
       });
 
       const writeResult = await runCli(
-        [
-          "--cwd",
-          cwd,
-          "--format",
-          "json",
-          "--non-interactive-permissions",
-          "fail",
-          "codex",
-          "prompt",
-          `write ${path.join(cwd, "x.txt")} hi`,
-        ],
+        ["--cwd", cwd, "--format", "json", "codex", "prompt", "partial-retryable-error"],
         homeDir,
       );
 
-      assert.equal(writeResult.code, 5, writeResult.stderr);
+      assert.equal(writeResult.code, 1, writeResult.stderr);
 
       const events = writeResult.stdout
         .split(/\r?\n/)
@@ -1974,16 +1907,14 @@ test("json-strict queued prompt failure emits JSON-RPC lines only", async () => 
           "--format",
           "json",
           "--json-strict",
-          "--non-interactive-permissions",
-          "fail",
           "codex",
           "prompt",
-          `write ${path.join(cwd, "x.txt")} hi`,
+          "partial-retryable-error",
         ],
         homeDir,
       );
 
-      assert.equal(writeResult.code, 5, writeResult.stderr);
+      assert.equal(writeResult.code, 1, writeResult.stderr);
       assert.equal(writeResult.stderr.trim(), "");
 
       const events = parseJsonRpcLines(writeResult.stdout);
@@ -2217,56 +2148,6 @@ test("quiet successful retries do not report intermediate ACP errors", async () 
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.stdout, "recovered after retry\n");
     assert.equal(result.stderr, "");
-  });
-});
-
-test("non-queued write permission denial exits with code 5", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = path.join(homeDir, "workspace");
-    await fs.mkdir(cwd, { recursive: true });
-    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
-    await fs.writeFile(
-      path.join(homeDir, ".acpx", "config.json"),
-      `${JSON.stringify(
-        {
-          agents: {
-            codex: {
-              command: MOCK_AGENT_COMMAND,
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-
-    const session = await runCli(
-      ["--cwd", cwd, "--format", "json", "codex", "sessions", "new"],
-      homeDir,
-    );
-    assert.equal(session.code, 0, session.stderr);
-
-    const writeResult = await runCli(
-      [
-        "--cwd",
-        cwd,
-        "--format",
-        "quiet",
-        "--approve-reads",
-        "codex",
-        "prompt",
-        `write ${path.join(cwd, "x.txt")} hi`,
-      ],
-      homeDir,
-    );
-
-    assert.equal(writeResult.code, 5);
-    assert.match(writeResult.stdout, /error:\s*Internal error/i);
-    assert.equal(
-      writeResult.stderr,
-      "[acpx] error: PERMISSION_DENIED Permission request denied or cancelled\n",
-    );
   });
 });
 

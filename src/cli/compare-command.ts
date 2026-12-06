@@ -6,8 +6,6 @@ import { TimeoutError } from "../async-control.js";
 import { DISCARD_OUTPUT_FORMATTER } from "../session/execution/discard-output.js";
 import { runOnce } from "../session/session.js";
 import type {
-  PermissionMode,
-  PermissionPolicy,
   PermissionStats,
   PromptInput,
   RunPromptResult,
@@ -17,17 +15,8 @@ import type {
 import { EXIT_CODES } from "../types.js";
 import { addCompareOptions, scanCompareArgs } from "./compare-args.js";
 import type { ResolvedAcpxConfig } from "./config.js";
-import {
-  resolveAgentInvocation,
-  resolveGlobalFlags,
-  resolveOutputPolicy,
-  resolvePermissionMode,
-} from "./flags.js";
-import {
-  sessionOptionsFromGlobalFlags,
-  sessionConnectionOptions,
-  resolvePermissionPolicyFromFlags,
-} from "./invocation-options.js";
+import { resolveAgentInvocation, resolveGlobalFlags, resolveOutputPolicy } from "./flags.js";
+import { sessionOptionsFromGlobalFlags, sessionConnectionOptions } from "./invocation-options.js";
 import { readPromptInput } from "./prompt-input.js";
 
 const DEFAULT_COMPARE_TIMEOUT_MS = 300_000;
@@ -50,9 +39,6 @@ export type CompareRow = {
 
 type CompareFlags = {
   cwd?: string;
-  approveAll?: boolean;
-  approveReads?: boolean;
-  denyAll?: boolean;
   timeout?: number;
   format?: string;
   file?: string;
@@ -169,9 +155,7 @@ function rowStatusFromError(error: unknown): CompareRow["status"] {
     return "cancelled";
   }
   const { code } = normalizeOutputError(error);
-  return code === "PERMISSION_PROMPT_UNAVAILABLE" || code === "PERMISSION_DENIED"
-    ? "permission_denied"
-    : "error";
+  return code === "PERMISSION_DENIED" ? "permission_denied" : "error";
 }
 
 async function runAgentForCompare(params: {
@@ -179,8 +163,6 @@ async function runAgentForCompare(params: {
   prompt: PromptInput;
   config: ResolvedAcpxConfig;
   globalFlags: ReturnType<typeof resolveGlobalFlags>;
-  permissionMode: PermissionMode;
-  permissionPolicy: PermissionPolicy | undefined;
 }): Promise<CompareRow> {
   const capture: RunCapture = {
     finalMessage: "",
@@ -202,8 +184,6 @@ async function runAgentForCompare(params: {
       agentArgv: agent.agentArgv,
       cwd: agent.cwd,
       prompt: params.prompt,
-      permissionMode: params.permissionMode,
-      permissionPolicy: params.permissionPolicy,
       outputFormatter: DISCARD_OUTPUT_FORMATTER,
       suppressSdkConsoleErrors: true,
       timeoutMs: params.globalFlags.timeout ?? DEFAULT_COMPARE_TIMEOUT_MS,
@@ -389,9 +369,7 @@ export function registerCompareCommand(program: Command, config: ResolvedAcpxCon
     const promptFile = resolvePromptFile(flags);
     const { promptTokens } = scanCompareArgs(program.args.slice(1));
     const { agents, promptText } = splitCompareArgs(args, promptFile, promptTokens);
-    const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
     const prompt = await readPromptInput(promptFile, promptText, globalFlags.cwd, "final argument");
-    const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
 
     const { rows, interrupted } = await runCompareAgents(
       agents,
@@ -401,8 +379,6 @@ export function registerCompareCommand(program: Command, config: ResolvedAcpxCon
           prompt,
           config,
           globalFlags,
-          permissionMode,
-          permissionPolicy,
         }),
     );
 

@@ -684,7 +684,6 @@ for (const normalized of [false, true]) {
           cwd: normalized ? `${home}${path.sep}child${path.sep}..` : home,
           name: normalized ? " import-target " : "import-target",
           walkBoundary: home,
-          permissionMode: "deny-all",
           handleProcessInterrupts: false,
           timeoutMs: 2_000,
         });
@@ -733,7 +732,6 @@ test("ensure of an existing session does not wait behind unrelated import admiss
       cwd: home,
       name: "import-target",
       walkBoundary: home,
-      permissionMode: "deny-all",
       handleProcessInterrupts: false,
       signal: AbortSignal.timeout(2_000),
       timeoutMs: 2_000,
@@ -754,7 +752,6 @@ test("failed native ensure releases its scope without blocking import", async ()
         cwd: home,
         name: "import-target",
         walkBoundary: home,
-        permissionMode: "deny-all",
         handleProcessInterrupts: false,
         timeoutMs: 2_000,
       }),

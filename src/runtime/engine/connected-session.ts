@@ -9,13 +9,9 @@ import { applyConfigOptionsToRecord } from "../../session/config-options.js";
 import { advertisedModelState } from "../../session/model-state.js";
 import { absolutePath, isoNow } from "../../session/persistence.js";
 import type {
-  AcpPermissionHandler,
   AcpElicitationMode,
   AuthPolicy,
   McpServer,
-  NonInteractivePermissionPolicy,
-  PermissionMode,
-  PermissionPolicy,
   SessionRecord,
   SessionResumePolicy,
 } from "../../types.js";
@@ -50,10 +46,6 @@ export type WithConnectedSessionOptions<T> = {
   saveRecord: (record: SessionRecord) => Promise<void>;
   createClient?: (options: ConstructorParameters<typeof AcpClient>[0]) => AcpClient;
   mcpServers?: McpServer[];
-  permissionMode?: PermissionMode;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: PermissionPolicy;
-  onPermissionRequest?: AcpPermissionHandler;
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -119,10 +111,6 @@ export async function withConnectedSession<T>(
     agentArgv: record.agentArgv,
     cwd: absolutePath(record.cwd),
     mcpServers: options.mcpServers,
-    permissionMode: options.permissionMode ?? "approve-reads",
-    nonInteractivePermissions: options.nonInteractivePermissions,
-    permissionPolicy: options.permissionPolicy,
-    onPermissionRequest: options.onPermissionRequest,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

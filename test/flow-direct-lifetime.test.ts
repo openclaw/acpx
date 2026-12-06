@@ -181,7 +181,6 @@ for (const isolated of [true, false]) {
         });
         const runner = new FlowRunner({
           resolveAgent: () => ({ agentName: "fixture", ...peer, cwd: home }),
-          permissionMode: "deny-all",
           outputRoot: path.join(home, "runs"),
         });
         const flow = defineFlow({
@@ -256,7 +255,7 @@ for (const mode of ["isolated", "persistent"] as const) {
             controller.abort(reason);
           }
         };
-        const connection = { ...peer, cwd: home, permissionMode: "deny-all" as const };
+        const connection = { ...peer, cwd: home };
         const initial =
           mode === "persistent" ? await createSessionWithClient(connection) : undefined;
         const prompt = [{ type: "text" as const, text: "must not reach the peer" }];
@@ -268,7 +267,6 @@ for (const mode of ["isolated", "persistent"] as const) {
                   sessionId: initial.record.acpxRecordId,
                   client: initial.client,
                   resumePolicy: "same-session-only",
-                  permissionMode: "deny-all",
                   outputFormatter: DISCARD_OUTPUT_FORMATTER,
                   onAcpMessage,
                   prompt,
@@ -321,7 +319,7 @@ for (const mode of ["isolated", "persistent"] as const) {
             ready.release();
           }
         };
-        const connection = { ...peer, cwd: home, permissionMode: "deny-all" as const };
+        const connection = { ...peer, cwd: home };
         const initial =
           mode === "persistent" ? await createSessionWithClient(connection) : undefined;
         const prompt = [{ type: "text" as const, text: "hold" }];
@@ -333,7 +331,6 @@ for (const mode of ["isolated", "persistent"] as const) {
                   sessionId: initial.record.acpxRecordId,
                   client: initial.client,
                   resumePolicy: "same-session-only",
-                  permissionMode: "deny-all",
                   outputFormatter: DISCARD_OUTPUT_FORMATTER,
                   onAcpMessage,
                   prompt,
@@ -410,7 +407,6 @@ test(
       const clients = trackClients(t);
       const runner = new FlowRunner({
         resolveAgent: () => ({ agentName: "fixture", ...peer, cwd: home }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
       });
       const flow = defineFlow({
@@ -509,7 +505,6 @@ for (const phase of ["retry", "cleanup"] as const) {
             {
               sessionId: record.acpxRecordId,
               prompt: [{ type: "text", text: "never admitted" }],
-              permissionMode: "deny-all",
               outputFormatter: DISCARD_OUTPUT_FORMATTER,
             },
             { signal: controller.signal, handleProcessInterrupts: false },
@@ -583,7 +578,6 @@ for (const timing of ["before", "after-read", "read-error"] as const) {
             cwd: home,
             name: "after",
             resumeSessionId: record.acpxRecordId,
-            permissionMode: "deny-all",
             signal: controller.signal,
             handleProcessInterrupts: false,
           }),
@@ -652,7 +646,6 @@ for (const disposition of ["abort-after-close-admission", "close-write-failure"]
           cwd: home,
           name: "after",
           resumeSessionId: record.acpxRecordId,
-          permissionMode: "deny-all",
           signal: controller.signal,
           handleProcessInterrupts: false,
         }),
@@ -737,7 +730,6 @@ for (const exclusion of ["closed", "foreign-command", "provider-alias", "suffix-
           cwd: home,
           name: "requested",
           resumeSessionId: requestedId,
-          permissionMode: "deny-all",
           handleProcessInterrupts: false,
         }),
         (error: unknown) => error === boundary,
@@ -779,7 +771,6 @@ test("direct ensure reuses its scope without retiring another requested resume r
       cwd: home,
       name: existing.name,
       resumeSessionId: requested.acpxRecordId,
-      permissionMode: "deny-all",
       handleProcessInterrupts: false,
     });
     assert.equal(result.created, false);

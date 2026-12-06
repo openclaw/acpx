@@ -8,20 +8,15 @@ import type {
 import { isPathInside } from "@openclaw/fs-safe/path";
 import { root, type Root } from "@openclaw/fs-safe/root";
 import { assertControlAuthority, type AcpControlAuthority } from "./async-control.js";
-import { PermissionDeniedError, PermissionPromptUnavailableError } from "./errors.js";
 import { sliceReadWindow } from "./file-read-window.js";
-import { promptForPermission } from "./permission-prompt.js";
-import type { ClientOperation, NonInteractivePermissionPolicy, PermissionMode } from "./types.js";
+import type { ClientOperation } from "./types.js";
 
 const WRITE_PREVIEW_MAX_LINES = 16;
 const WRITE_PREVIEW_MAX_CHARS = 1_200;
 
 export type FileSystemHandlersOptions = {
   cwd: string;
-  permissionMode: PermissionMode;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
   onOperation?: (operation: ClientOperation) => void;
-  confirmWrite?: (filePath: string, preview: string, signal?: AbortSignal) => Promise<boolean>;
 };
 
 function nowIso(): string {
@@ -45,47 +40,14 @@ function toWritePreview(content: string): string {
   return preview;
 }
 
-async function defaultConfirmWrite(
-  filePath: string,
-  preview: string,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  return await promptForPermission({
-    header: `[permission] Allow write to ${filePath}?`,
-    details: preview,
-    prompt: "Allow write? (y/N) ",
-    signal,
-  });
-}
-
-function canPromptForPermission(): boolean {
-  return process.stdin.isTTY && process.stderr.isTTY;
-}
-
 export class FileSystemHandlers {
   private readonly rootDir: string;
   private workspace?: Promise<Root>;
-  private permissionMode: PermissionMode;
-  private nonInteractivePermissions: NonInteractivePermissionPolicy;
   private readonly onOperation?: (operation: ClientOperation) => void;
-  private readonly usesDefaultConfirmWrite: boolean;
-  private readonly confirmWrite: NonNullable<FileSystemHandlersOptions["confirmWrite"]>;
 
   constructor(options: FileSystemHandlersOptions) {
     this.rootDir = path.resolve(options.cwd);
-    this.permissionMode = options.permissionMode;
-    this.nonInteractivePermissions = options.nonInteractivePermissions ?? "deny";
     this.onOperation = options.onOperation;
-    this.usesDefaultConfirmWrite = options.confirmWrite == null;
-    this.confirmWrite = options.confirmWrite ?? defaultConfirmWrite;
-  }
-
-  updatePermissionPolicy(
-    permissionMode: PermissionMode,
-    nonInteractivePermissions?: NonInteractivePermissionPolicy,
-  ): void {
-    this.permissionMode = permissionMode;
-    this.nonInteractivePermissions = nonInteractivePermissions ?? "deny";
   }
 
   async readTextFile(
@@ -104,10 +66,6 @@ export class FileSystemHandlers {
     });
 
     try {
-      if (this.permissionMode === "deny-all") {
-        throw new PermissionDeniedError("Permission denied for fs/read_text_file (--deny-all)");
-      }
-
       const workspace = await this.getWorkspace();
       const content = await workspace.readText(filePath);
       assertControlAuthority(authority);
@@ -152,12 +110,6 @@ export class FileSystemHandlers {
     });
 
     try {
-      const approved = await this.isWriteApproved(filePath, preview, authority?.signal);
-      assertControlAuthority(authority);
-      if (!approved) {
-        throw new PermissionDeniedError("Permission denied for fs/write_text_file");
-      }
-
       const workspace = await this.getWorkspace();
       const target = await workspace.resolve(filePath);
       const file = await workspace.openWritable(target, {
@@ -190,27 +142,6 @@ export class FileSystemHandlers {
       });
       throw error;
     }
-  }
-
-  private async isWriteApproved(
-    filePath: string,
-    preview: string,
-    signal?: AbortSignal,
-  ): Promise<boolean> {
-    if (this.permissionMode === "approve-all") {
-      return true;
-    }
-    if (this.permissionMode === "deny-all") {
-      return false;
-    }
-    if (
-      this.usesDefaultConfirmWrite &&
-      this.nonInteractivePermissions === "fail" &&
-      !canPromptForPermission()
-    ) {
-      throw new PermissionPromptUnavailableError();
-    }
-    return await this.confirmWrite(filePath, preview, signal);
   }
 
   private resolvePathWithinRoot(rawPath: string): string {

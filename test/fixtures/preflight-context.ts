@@ -54,7 +54,6 @@ async function runClient(config: FixtureConfig): Promise<void> {
     agentCommand: argv.join(" "),
     agentArgv: argv,
     cwd: path.join(config.root, "workspace"),
-    permissionMode: "deny-all",
     sessionOptions: { env: config.sessionEnv },
     agentProcessEnv: config.runtimeEnv,
     authCredentials: config.authCredentials,

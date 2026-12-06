@@ -246,7 +246,7 @@ test("queue owner restores listeners when another live lease is selected", async
     assert(lease);
     const before = listeners();
     try {
-      await runSessionQueueOwner({ sessionId: id, permissionMode: "deny-all" });
+      await runSessionQueueOwner({ sessionId: id });
       assert.deepEqual(listeners(), before);
       assert.equal((await readQueueOwnerRecord(id))?.ownerGeneration, lease.ownerGeneration);
     } finally {
@@ -307,22 +307,19 @@ for (const scenario of ["setup", "release", "both"] as const) {
       });
       t.mock.method(SessionQueueOwner.prototype, "nextTask", async () => undefined);
       try {
-        await assert.rejects(
-          runSessionQueueOwner({ sessionId: id, permissionMode: "deny-all" }),
-          (error: unknown) => {
-            if (scenario === "both") {
-              assert(error instanceof AggregateError);
-              assert.deepEqual(error.errors, [setupError, releaseError]);
-              assert.equal(error.errors[0], setupError);
-              assert.equal(error.errors[1], releaseError);
-              assert.equal(error.cause, releaseError);
-              assert.equal(error.message, "Queue owner shutdown failed");
-            } else {
-              assert.equal(error, scenario === "setup" ? setupError : releaseError);
-            }
-            return true;
-          },
-        );
+        await assert.rejects(runSessionQueueOwner({ sessionId: id }), (error: unknown) => {
+          if (scenario === "both") {
+            assert(error instanceof AggregateError);
+            assert.deepEqual(error.errors, [setupError, releaseError]);
+            assert.equal(error.errors[0], setupError);
+            assert.equal(error.errors[1], releaseError);
+            assert.equal(error.cause, releaseError);
+            assert.equal(error.message, "Queue owner shutdown failed");
+          } else {
+            assert.equal(error, scenario === "setup" ? setupError : releaseError);
+          }
+          return true;
+        });
         assert.deepEqual(listeners(), before);
         if (scenario !== "release") {
           assert(protectedSetup, "setup remains signal-protected");

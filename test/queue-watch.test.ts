@@ -95,7 +95,6 @@ test(
             onError(error) {
               errors.push(error);
             },
-            onPermissionEscalation() {},
             flush() {},
           };
           let promptStarted!: () => void;
@@ -107,7 +106,6 @@ test(
             requestId: entry.requestId,
             requireSharedRuntime: true,
             prompt: [{ type: "text", text: entry.prompt }],
-            permissionMode: "deny-all",
             outputFormatter: formatter,
             resumePolicy: "same-session-only",
             ttlMs: 60_000,

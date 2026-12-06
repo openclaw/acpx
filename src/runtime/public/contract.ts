@@ -13,12 +13,8 @@ import type {
   AcpMessageDirection,
   AcpElicitationHandler,
   AcpElicitationMode,
-  AcpPermissionHandler,
   AcpProcessLifecycle,
   McpServer,
-  NonInteractivePermissionPolicy,
-  PermissionMode,
-  PermissionPolicy,
   SessionRecord,
 } from "../../types.js";
 import type { SessionAgentOptions } from "../engine/session-options.js";
@@ -33,16 +29,12 @@ export type {
   AcpElicitationContext,
   AcpElicitationRequest,
   AcpElicitationResponse,
-  AcpPermissionDecision,
-  AcpPermissionHandler,
-  AcpPermissionRequest,
   AcpProcessExit,
   AcpProcessLaunch,
   AcpProcessLaunchScope,
   AcpProcessLifecycle,
   AcpProcessSpawnFailure,
   AcpProcessStarted,
-  PermissionPolicy,
 } from "../../types.js";
 
 /**
@@ -128,12 +120,6 @@ export type AcpRuntimeTurnInput = AcpControlAuthority & {
   mode: AcpRuntimePromptMode;
   requestId: string;
   timeoutMs?: number;
-  /**
-   * Overrides the client's default callback for this prompt turn. Throwing or
-   * returning undefined falls through to configured permission policy, not the
-   * default callback.
-   */
-  onPermissionRequest?: AcpPermissionHandler;
   /** Handles ACP elicitation requests owned by this prompt turn. */
   onElicitation?: AcpElicitationHandler;
 };
@@ -434,13 +420,6 @@ export type AcpRuntimeSessionContext = {
   agentArgv?: string[];
 };
 
-export type AcpRuntimeSessionPermissions = Partial<
-  Pick<
-    AcpRuntimeOptions,
-    "permissionMode" | "nonInteractivePermissions" | "permissionPolicy" | "onPermissionRequest"
-  >
->;
-
 export type AcpRuntimeOptions = {
   cwd: string;
   /** Trusted child-only environment, snapshotted at construction and never persisted. */
@@ -466,18 +445,6 @@ export type AcpRuntimeOptions = {
    * probes do not call the resolver.
    */
   mcpServers?: McpServer[] | ((session: AcpRuntimeSessionContext) => McpServer[]);
-  /**
-   * Client permissions for new and reconnected sessions, resolved from stored
-   * identity. Unspecified fields inherit runtime defaults. Retained clients keep
-   * their original policy; health probes do not call this resolver. Neither the
-   * policy nor its callback is persisted.
-   */
-  sessionPermissions?: (
-    session: AcpRuntimeSessionContext,
-  ) => AcpRuntimeSessionPermissions | undefined;
-  permissionMode: PermissionMode;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: PermissionPolicy;
   timeoutMs?: number;
   probeAgent?: string;
   verbose?: boolean;
@@ -492,7 +459,6 @@ export type AcpRuntimeOptions = {
   onAcpMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
   /** Optional lifecycle observer for ACP agent processes owned by this runtime. */
   processLifecycle?: AcpProcessLifecycle;
-  onPermissionRequest?: AcpPermissionHandler;
   /**
    * ACP filesystem callback capability for new and reconnected session clients.
    * Omitted defaults to enabled, matching `AcpClientOptions`. Retained clients

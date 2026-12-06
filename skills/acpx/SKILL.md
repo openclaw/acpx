@@ -91,7 +91,7 @@ Friendly agent names resolve to commands:
 - `cursor` -> `cursor-agent acp`
 - `copilot` -> `copilot --acp --stdio`
 - `ante` -> `ante acp` (experimental). Requires Ante 0.2.1 or newer and a separately installed `ante-acp` on `PATH`. Prefer `exec` for fresh work; context is limited to the live ACP connection, with no reopening after disconnect. AskUser is excluded, and client-supplied MCP servers and extra directories are ignored. See [Ante](https://github.com/openclaw/acpx/blob/main/agents/Ante.md).
-- `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice interaction questions from the `antigravity-acp` identity are cancelled, including with `--approve-all`, host permission callbacks, and custom launchers; a differently identified CLI server may use another question protocol. acpx cannot supply user answers through permission approval.
+- `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice interaction questions from the `antigravity-acp` identity are cancelled and fail the prompt, including with custom launchers; a differently identified CLI server may use another question protocol. acpx cannot supply user answers through permission approval.
 - `deepseek-harness` -> `dsh --profile acp` (DeepSeek Harness, separate from DeepSeek models; configure the provider in dsh first. Uses advertised `session/resume` without transcript replay, not `session/load`; see the [DeepSeek Harness guide](https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md))
 - `devin` -> `devin acp`
 - `droid` -> `droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
@@ -202,7 +202,7 @@ Behavior:
 
 - Runs the same temporary-session prompt against each listed agent
 - Runs agents serially in the requested workspace
-- Reuses the global `exec` controls: cwd, timeout, permissions, `--policy`, auth, terminal, retries, model/system options, and output format
+- Reuses the global `exec` controls: cwd, timeout, auth, terminal, retries, model/system options, and output format
 - `--format text` prints one summary table row per agent
 - `--format json` or `--json` prints `CompareRow[]`
 - `--format quiet` prints `<agent>\t<status>` per row
@@ -298,11 +298,6 @@ Behavior:
 
 - `--agent <command>`: raw ACP agent command (escape hatch)
 - `--cwd <dir>`: working directory for session scope (default: current directory)
-- `--approve-all`: approve tool permission requests not resolved by a per-tool policy
-- `--approve-reads`: approve remaining read/search requests and prompt for other tools (default mode)
-- `--deny-all`: deny tool permission requests not resolved by a per-tool policy
-- `--non-interactive-permissions <policy>`: choose `deny` or `fail` when the permission mode requires a prompt but stdin or stderr is not a TTY
-- `--permission-policy <json-or-file>` / `--policy`: per-tool ACP permission rules that take precedence over the permission mode
 - `--format <fmt>`: output format (`text`, `json`, `quiet`)
 - `--json-strict`: strict JSON mode; requires `--format json` and suppresses non-JSON stderr output
 - `--suppress-reads`: suppress raw read-file contents while preserving the selected format
@@ -392,8 +387,6 @@ Config files are merged in this order (later wins):
 Supported keys:
 
 - `defaultAgent`
-- `defaultPermissions` (`approve-all`, `approve-reads`, `deny-all`)
-- `nonInteractivePermissions` (`deny`, `fail`)
 - `ttl` (seconds)
 - `timeout` (seconds or `null`)
 - `format` (`text`, `json`, `quiet`)
@@ -508,31 +501,17 @@ acpx --format json codex exec 'review changed files' \
            | [(.status // "-"), (.title // "-")] | @tsv'
 ```
 
-## Permission modes
+## Permissions
 
-For ACP tool permission requests, per-tool policy takes precedence over the permission mode. Rules are evaluated in this order: `autoDeny`, `autoApprove`, `escalate`, then `defaultAction`. The selected mode applies only when the policy does not resolve the request.
+acpx does not gate agent tool permissions. During a prompt it approves each ACP `session/request_permission` with the agent's own allow option; requests outside a prompt are cancelled. Tool approval and sandboxing belong to the agent (or an external sandbox), not acpx.
 
-- `--approve-all`: approve remaining tool permission requests without prompting
-- `--approve-reads` (default): approve remaining read/search requests and prompt for other tools
-- `--deny-all`: deny remaining tool permission requests
-- `--non-interactive-permissions <deny|fail>`: choose what happens when the mode requires a prompt but stdin or stderr is not a TTY
-- `--policy <json-or-file>`: match ACP tool permission requests by kind, title, title head, or raw input tool name
+- `--approve-all` is accepted and ignored. `--approve-reads` and `--deny-all` are usage errors; `--policy`, `--permission-policy`, and `--non-interactive-permissions` no longer exist.
+- Config `defaultPermissions` other than `approve-all` is a config error; flow `permissions` requirements are ignored.
+- Agent questions encoded as permission requests (Antigravity `interaction_`) are cancelled and fail the prompt with a clear error.
+- If every permission request is cancelled and none approved, `acpx` exits with permission-denied status (`5`).
+- For Claude, restrict native tools through Claude's own settings; see the [Claude approval boundary](../../agents/Claude.md#permission-approval-boundary).
 
-An `autoApprove` rule can approve a tool request under `--deny-all`. An `escalate` rule can prompt under `--approve-all` when stdin and stderr are TTYs. Without both TTYs, escalation denies or cancels the current request and adds `_meta.acpx.permissionEscalation` to the ACP response, even when `--non-interactive-permissions fail` is selected.
-
-For Claude, native approvals from `sessionOptions.allowedTools`, skill `allowed-tools`, and other settings can resolve calls before these ACP permission controls; see the [Claude approval boundary](../../agents/Claude.md#permission-approval-boundary) for native enforcement guidance.
-
-Per-tool policies govern `session/request_permission`. ACP filesystem and terminal operations use the client's permission mode separately; a tool approval does not bypass those operation checks.
-
-If every permission request is denied/cancelled and none approved, `acpx` exits with permission-denied status.
-
-Interactive tool, file-write, and terminal questions are serialized within each acpx process. Each question needs a separate answer; EOF denies active and waiting questions.
-
-Pending permissions, file operations, and terminal creation retain their admitting prompt's lifetime. Cancelled, completed, timed-out, superseded, or closed prompts cannot gain new mutation/spawn authority from late answers. Individual ACP request cancellation stays local to that request. Already-dispatched OS work is not rolled back.
-
-When a tool kind is absent, read/search approval is inferred only from complete leading action words. Filenames or substrings in other action titles do not grant approval; ambiguous titles still require the normal permission decision.
-
-Codex refusals prefer an offered non-cancelling one-time rejection. If safe refusal uses cancellation, acpx explains the possible turn termination in text output, quiet stderr, JSON response `_meta.acpx.permissionNotice`, and embedded status events. Permission denial never grants the requested operation. See [Codex](https://github.com/openclaw/acpx/blob/main/agents/Codex.md#permission-refusals).
+File operations and terminal creation retain their admitting prompt's lifetime. Cancelled, completed, timed-out, superseded, or closed prompts cannot start new writes or spawns. Already-dispatched OS work is not rolled back. `--cwd` filesystem checks are guardrails, not an OS sandbox.
 
 ## Flows (multi-agent workflows)
 
@@ -543,12 +522,12 @@ Flows let you declare a multi-agent workflow as a graph of typed nodes connected
 ```bash
 acpx flow run ./my-flow.flow.ts --input-file ./flow-input.json
 acpx flow run ./my-flow.flow.ts --input-json '{"task":"FIX: add a regression test"}'
-acpx --approve-all flow run examples/flows/pr-triage/pr-triage.flow.ts \
+acpx flow run examples/flows/pr-triage/pr-triage.flow.ts \
   --input-json '{"repo":"openclaw/acpx","prNumber":150}'
 acpx flow run ./my-flow.flow.ts --default-agent claude
 ```
 
-Run artifacts persist under `~/.acpx/flows/runs/<runId>/`. Default per-step timeout is 15 minutes when `--timeout` is unset; flows that declare permission requirements fail fast before starting.
+Run artifacts persist under `~/.acpx/flows/runs/<runId>/`. Default per-step timeout is 15 minutes when `--timeout` is unset.
 
 Each attempt has one deadline across preparation, execution, and parsing. Callbacks receive `context.signal`; function actions also receive `context.runShell` to run commands whose processes and output streams the runner owns. A command's own timeout returns partial output with `timedOut: true`; enclosing node cancellation rejects after cleanup and prevents later managed commands. Admitted runtime writes finish before routing or final publication. Check the signal around custom asynchronous side effects: arbitrary JavaScript cannot be forcibly stopped, and completed effects are not rolled back. Persistent reconnects must load the same backend session or fail. See `docs/flows.md` for the command result and cancellation contracts.
 
@@ -715,12 +694,12 @@ acpx codex sessions prune --older-than 30 --include-history
 Multi-agent triage flow:
 
 ```bash
-acpx --approve-all flow run ./pr-triage.flow.ts --input-json '{"prNumber": 842}'
+acpx flow run ./pr-triage.flow.ts --input-json '{"prNumber": 842}'
 ```
 
-Repo-scoped review with permissive mode:
+Repo-scoped review:
 
 ```bash
-acpx --cwd ~/repos/shop --approve-all codex -s pr-842 \
+acpx --cwd ~/repos/shop codex -s pr-842 \
   'review PR #842 for regressions and propose minimal patch'
 ```

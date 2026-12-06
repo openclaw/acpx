@@ -71,7 +71,6 @@ const runtime = createAcpRuntime({
   cwd,
   sessionStore,
   agentRegistry,
-  permissionMode: "approve-reads",
   agentProcessEnv: { ADAPTER_EXECUTABLE: "/opt/agent/bin/agent" },
   agentProcessEnvBlock: ["HOST_SERVICE_TOKEN"],
 });
@@ -84,7 +83,6 @@ const runtime = createAcpRuntime({
   cwd,
   sessionStore,
   agentRegistry,
-  permissionMode: "approve-reads",
   agentProcessEnvAllow: ["ANTHROPIC_API_KEY", "NODE_EXTRA_CA_CERTS"],
 });
 ```

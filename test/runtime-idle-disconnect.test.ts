@@ -55,7 +55,6 @@ for (const mode of ["idle-eof", "idle-limit-error", "idle-exit"]) {
           ],
         },
       }),
-      permissionMode: "approve-all",
       timeoutMs: 5_000,
       processLifecycle: {
         onSpawned: ({ pid }) => {

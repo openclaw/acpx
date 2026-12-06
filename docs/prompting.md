@@ -217,12 +217,7 @@ reports the adapter error and does not start the prompt.
 
 ## Permissions inside a prompt
 
-Prompts can trigger permission requests for tool calls. The default policy auto-approves reads and prompts for writes; non-interactive runs default to deny. See [Permissions](permissions.md).
-
-```bash
-acpx --approve-all codex 'apply the patch and run tests'
-acpx --deny-all    codex 'analyze without using any tools'
-```
+Prompts can trigger permission requests for tool calls. acpx approves them with the agent's own allow option; tool approval and sandboxing belong to the agent. See [Permissions](permissions.md).
 
 ## Reading prompt text
 

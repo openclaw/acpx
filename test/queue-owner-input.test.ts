@@ -7,7 +7,6 @@ describe("parseQueueOwnerPayload", () => {
     const parsed = parseQueueOwnerPayload(
       JSON.stringify({
         sessionId: "session-1",
-        permissionMode: "approve-reads",
         mcpConfigPath: "/tmp/job-mcp.json",
         mcpConfigFingerprint: "fingerprint-v1",
         mcpServers: [
@@ -39,7 +38,6 @@ describe("parseQueueOwnerPayload", () => {
       }),
     );
     assert.equal(parsed.sessionId, "session-1");
-    assert.equal(parsed.permissionMode, "approve-reads");
     assert.equal(parsed.mcpConfigPath, "/tmp/job-mcp.json");
     assert.equal(parsed.mcpConfigFingerprint, "fingerprint-v1");
     assert.equal(parsed.ttlMs, 1234);
@@ -86,19 +84,6 @@ describe("parseQueueOwnerPayload", () => {
         parseQueueOwnerPayload(
           JSON.stringify({
             sessionId: "session-1",
-            permissionMode: "invalid",
-          }),
-        ),
-      {
-        message: "queue owner payload has invalid permissionMode",
-      },
-    );
-    assert.throws(
-      () =>
-        parseQueueOwnerPayload(
-          JSON.stringify({
-            sessionId: "session-1",
-            permissionMode: "approve-all",
             mcpServers: [{ name: "broken", type: "http", url: 123 }],
           }),
         ),

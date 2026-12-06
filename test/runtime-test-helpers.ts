@@ -157,7 +157,6 @@ export function createRuntimeOptions(params: {
   cwd: string;
   sessionStore: AcpSessionStore;
   agentRegistry?: AcpAgentRegistry;
-  permissionPolicy?: AcpRuntimeOptions["permissionPolicy"];
   agentProcessEnv?: AcpRuntimeOptions["agentProcessEnv"];
   agentProcessEnvAllow?: AcpRuntimeOptions["agentProcessEnvAllow"];
   agentProcessEnvBlock?: AcpRuntimeOptions["agentProcessEnvBlock"];
@@ -178,8 +177,6 @@ export function createRuntimeOptions(params: {
         return ["codex"];
       },
     },
-    permissionMode: "approve-reads",
-    permissionPolicy: params.permissionPolicy,
     agentProcessEnv: params.agentProcessEnv,
     ...(params.agentProcessEnvAllow === undefined
       ? {}

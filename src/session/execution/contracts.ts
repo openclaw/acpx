@@ -6,12 +6,8 @@ import type {
   AuthPolicy,
   ClientOperation,
   McpServer,
-  NonInteractivePermissionPolicy,
   OutputErrorEmissionPolicy,
   OutputFormatter,
-  PermissionEscalationEvent,
-  PermissionMode,
-  PermissionPolicy,
   PermissionStats,
   PromptInput,
   AgentSessionListResult,
@@ -23,7 +19,6 @@ import type { SessionConfigurationOptions } from "../configuration.js";
 
 export type SessionConnectionOptions = {
   mcpServers?: McpServer[];
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -52,14 +47,11 @@ export type RunOnceOptions = {
   agentArgv?: string[];
   cwd: string;
   prompt: PromptInput;
-  permissionMode: PermissionMode;
-  permissionPolicy?: PermissionPolicy;
   outputFormatter: OutputFormatter;
   errorEmissionPolicy?: OutputErrorEmissionPolicy;
   onAcpMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
   onSessionUpdate?: (notification: SessionNotification) => void;
   onClientOperation?: (operation: ClientOperation) => void;
-  onPermissionEscalation?: (event: PermissionEscalationEvent) => void;
   onPermissionStats?: (stats: PermissionStats) => void;
   suppressSdkConsoleErrors?: boolean;
   sessionOptions?: SessionAgentOptions;
@@ -74,8 +66,6 @@ export type SessionCreateOptions = {
   cwd: string;
   name?: string;
   resumeSessionId?: string;
-  permissionMode: PermissionMode;
-  permissionPolicy?: PermissionPolicy;
   sessionOptions?: SessionAgentOptions;
   onModelWarning?: (message: string) => void;
   handleProcessInterrupts?: boolean;
@@ -96,13 +86,10 @@ export type SessionSendOptions = {
   resumePolicy?: SessionResumePolicy;
   mcpConfigPath?: string;
   mcpConfigFingerprint?: string;
-  permissionMode: PermissionMode;
-  permissionPolicy?: PermissionPolicy;
   outputFormatter: OutputFormatter;
   onAcpMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
   onSessionUpdate?: (notification: SessionNotification) => void;
   onClientOperation?: (operation: ClientOperation) => void;
-  onPermissionEscalation?: (event: PermissionEscalationEvent) => void;
   errorEmissionPolicy?: OutputErrorEmissionPolicy;
   suppressSdkConsoleErrors?: boolean;
   waitForCompletion?: boolean;
@@ -127,8 +114,6 @@ export type SessionListOptions = {
   cwd: string;
   cursor?: string;
   filterCwd?: string;
-  permissionMode: PermissionMode;
-  permissionPolicy?: PermissionPolicy;
 } & SessionConnectionOptions;
 
 export type SessionListResult = AgentSessionListResult | undefined;

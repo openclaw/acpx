@@ -181,7 +181,7 @@ test(
     await withFixtureHome(async (home) => {
       const sessionId = "watch-reused-owner";
       const original = await startLeaseOwner(sessionId);
-      const runtime = createSharedAcpRuntime({ cwd: home, permissionMode: "deny-all" });
+      const runtime = createSharedAcpRuntime({ cwd: home });
       const abort = new AbortController();
       let sentinel: Actor | undefined;
       try {

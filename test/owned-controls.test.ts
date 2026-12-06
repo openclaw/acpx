@@ -35,7 +35,6 @@ function context() {
   const client = new AcpClient({
     agentCommand: record.agentCommand,
     cwd: record.cwd,
-    permissionMode: "deny-all",
   });
   return { record, client, sessionId: () => record.acpSessionId };
 }
@@ -226,7 +225,6 @@ test("owner shutdown aborts an idle lock waiter without starting or closing the 
     const client = new AcpClient({
       agentCommand: record.agentCommand,
       cwd: home,
-      permissionMode: "deny-all",
     });
     t.mock.method(client, "start", async () => {
       starts++;

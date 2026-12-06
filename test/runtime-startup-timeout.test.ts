@@ -69,7 +69,6 @@ test(
       cwd: rootDir,
       sessionStore: createFileSessionStore({ stateDir: path.join(rootDir, "state") }),
       agentRegistry: createAgentRegistry({ overrides }),
-      permissionMode: "deny-all",
       timeoutMs: 500,
     });
     t.after(() => runtime.shutdown());
@@ -131,7 +130,6 @@ test(
         pidFile,
       ],
       cwd: rootDir,
-      permissionMode: "deny-all",
       processLifecycle: {
         // Hold the launch just before spawn, where a startup deadline can expire first.
         onBeforeSpawn: async () => {
@@ -186,7 +184,6 @@ test(
         pidFile,
       ],
       cwd: rootDir,
-      permissionMode: "deny-all",
       processLifecycle: {
         onBeforeSpawn: async () => {
           if (!firstLaunch) {

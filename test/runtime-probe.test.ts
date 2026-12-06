@@ -12,17 +12,11 @@ test("probeRuntime uses the default agent override and reports protocol details"
   const store = new InMemorySessionStore();
   const constructed: Array<Record<string, unknown>> = [];
   const agentProcessEnv = { ACPX_TEST_RUNTIME_OVERLAY: "probe-only" };
-  const permissionPolicy = {
-    autoApprove: ["read", "search"],
-    escalate: ["execute"],
-    defaultAction: "deny" as const,
-  };
   const processLifecycle = {};
   const report = await probeRuntime(
     createRuntimeOptions({
       cwd: "/workspace",
       sessionStore: store,
-      permissionPolicy,
       agentProcessEnv,
       agentProcessEnvAllow: ["ACPX_TEST_ALLOWED"],
       agentProcessEnvBlock: ["ACPX_TEST_HOST_TOKEN"],
@@ -50,7 +44,6 @@ test("probeRuntime uses the default agent override and reports protocol details"
 
   assert.equal(report.ok, true);
   assert.equal(constructed[0]?.agentCommand, "codex-override --acp");
-  assert.deepEqual(constructed[0]?.permissionPolicy, permissionPolicy);
   assert.deepEqual(constructed[0]?.agentProcessEnv, agentProcessEnv);
   assert.deepEqual(constructed[0]?.agentProcessEnvAllow, ["ACPX_TEST_ALLOWED"]);
   assert.deepEqual(constructed[0]?.agentProcessEnvBlock, ["ACPX_TEST_HOST_TOKEN"]);

@@ -35,7 +35,6 @@ async function withSharedSession(
     pidFile: string;
     command: string;
   }) => Promise<void>,
-  permissionMode: "deny-all" | "approve-reads" = "deny-all",
   agentArgs: string[] = [],
 ): Promise<void> {
   await withTempHome("acpx-shared-runtime-", async (home) => {
@@ -57,15 +56,13 @@ async function withSharedSession(
     const runtime = createSharedAcpRuntime({
       cwd: home,
       agentRegistry: createAgentRegistry({ overrides: { mock: argv } }),
-      permissionMode,
       ttlMs: 60_000,
     });
     const cli = async (...args: string[]) => {
-      const result = await run(
-        process.execPath,
-        [CLI, "--cwd", home, `--${permissionMode}`, ...args],
-        { env: process.env, timeout: 15_000 },
-      );
+      const result = await run(process.execPath, [CLI, "--cwd", home, ...args], {
+        env: process.env,
+        timeout: 15_000,
+      });
       return result.stdout;
     };
     const handle = await runtime.ensureSession({
@@ -418,7 +415,7 @@ test(
       } finally {
         await watcher.stop();
       }
-    }, "approve-reads");
+    });
   },
 );
 
@@ -609,24 +606,17 @@ test("shared ensure reuse ignores creation models; CLI ensure still applies them
       const switched = await findSession({ agentCommand: command, cwd: home, name: "shared" });
       assert.equal(switched?.acpx?.current_model_id, "smart-model");
     },
-    "deny-all",
     ["--advertise-config-options", "--load-session-not-found"],
   );
 });
 
 test("shared mode rejects in-process callbacks and unsupported session modes", async () => {
   await withSharedSession(async ({ runtime, handle, home }) => {
-    for (const callbacks of [
-      { onPermissionRequest: () => "approve" },
-      { sessionPermissions: () => ({ permissionMode: "approve-all" }) },
-      { fs: false },
-      { terminal: false },
-    ]) {
+    for (const callbacks of [{ fs: false }, { terminal: false }]) {
       assert.throws(
         () =>
           createSharedAcpRuntime({
             cwd: home,
-            permissionMode: "deny-all",
             ...callbacks,
           }),
         /in-process/u,
@@ -639,17 +629,6 @@ test("shared mode rejects in-process callbacks and unsupported session modes", a
     assert.throws(
       () => runtime.startTurn({ handle, requestId: "steer", mode: "steer", text: "no" }),
       /steering/u,
-    );
-    assert.throws(
-      () =>
-        runtime.startTurn({
-          handle,
-          requestId: "callback",
-          mode: "prompt",
-          text: "no",
-          onPermissionRequest: async () => ({ outcome: "allow_once" }),
-        }),
-      /callbacks/u,
     );
     assert.throws(
       () =>
@@ -730,7 +709,6 @@ test("shared session controls run on the running owner's connection", async () =
       assert.equal(record.acpx?.current_model_id, "fast-model");
       assert.equal(record.acpx?.desired_mode_id, "plan");
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -756,7 +734,6 @@ test("an idle shared owner serves controls on its retained connection", async ()
         owner,
       );
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -786,7 +763,6 @@ test("shared session controls fail closed when no owner holds the session", asyn
       assert.deepEqual(await runtime.getStatus({ handle }), before);
       assert.equal(await fs.readFile(pidFile, "utf8"), pid);
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -824,7 +800,6 @@ test("shared session controls check local authority before sending", async () =>
       // A rejected control is never sent, so the saved selection is unchanged.
       assert.deepEqual(await runtime.getStatus({ handle }), before);
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -873,7 +848,6 @@ test("shared capabilities report the session's advertised config option keys", a
         configOptionKeys: ["mode", "model", "reasoning_effort"],
       });
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -919,7 +893,6 @@ test("concurrent shared controls persist the last accepted selection", async () 
       });
       assert.equal((await runtime.getStatus({ handle })).models?.currentModelId, "gpt-5.4");
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -950,7 +923,6 @@ test("authority withdrawn during a control's own lookup still blocks the send", 
       assert.ok(checks > 1, `expected a recheck after the lookup, saw ${checks}`);
       assert.deepEqual(await runtime.getStatus({ handle }), before);
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -1000,7 +972,6 @@ test("authority withdrawn during owner lookup and connect blocks the write", asy
 
       assert.deepEqual(await runtime.getStatus({ handle }), before);
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -1061,7 +1032,6 @@ test("shared controls settle accepted state after dispatch authority is revoked"
       assert.equal(record?.acpx?.desired_mode_id, "plan");
       assert.equal(record?.acpx?.desired_config_options?.reasoning_effort, "high");
     },
-    "deny-all",
     ["--advertise-config-options"],
   );
 });
@@ -1084,7 +1054,6 @@ test(
         assert.ok(record);
         assert.notEqual(record.acpSessionId, handle.backendSessionId);
       },
-      "deny-all",
       ["--load-session-fails-on-empty"],
     );
   },
@@ -1120,7 +1089,6 @@ test(
         const after = await findSession({ agentCommand: command, cwd: home, name: "shared" });
         assert.equal(after?.acpSessionId, before.acpSessionId);
       },
-      "deny-all",
       ["--load-session-fails-on-empty"],
     );
   },
@@ -1173,7 +1141,6 @@ test(
         const after = await findSession({ agentCommand: command, cwd: home, name: "shared" });
         assert.equal(after?.acpSessionId, before.acpSessionId);
       },
-      "deny-all",
       ["--load-session-fails-on-empty"],
     );
   },

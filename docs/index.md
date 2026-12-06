@@ -40,7 +40,7 @@ acpx flow run examples/flows/branch.flow.ts \
 - **Queue-aware prompts.** Submit while a turn is running; new prompts queue and drain in order. `--no-wait` enqueues and returns. `cancel` aborts cooperatively without tearing the session down.
 - **Crash-resistant.** Dead agent processes are detected and reloaded automatically. `Ctrl+C` sends ACP `session/cancel` before any force-kill.
 - **Structured output.** `text`, `json`, and `quiet` modes. Strict JSON mode keeps stderr quiet so machines can parse stdout cleanly.
-- **Permission policy as a flag.** `--approve-all`, `--approve-reads` (default), `--deny-all`. Non-interactive policy is configurable. `--cwd` selects the working directory and root for ACP filesystem guardrails; it is not an OS sandbox.
+- **Agents own their permissions.** acpx approves agent permission requests during a prompt; tool approval and sandboxing belong to the agent. `--cwd` selects the working directory and root for ACP filesystem guardrails; it is not an OS sandbox.
 - **Flows.** `acpx flow run <file>` executes a TypeScript workflow over multiple ACP turns plus deterministic `action` and `compute` steps. Run state persists under `~/.acpx/flows/runs/`.
 - **Embeddable.** `acpx/runtime` and `acpx/flows` are public exports — build higher-level tools without re-implementing session storage, queue ownership, or ACP wire handling.
 

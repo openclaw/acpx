@@ -35,14 +35,12 @@ test("sendSessionDirect closes a shared client after reconnect preference failur
     const client = new AcpClient({
       agentCommand: record.agentCommand,
       cwd,
-      permissionMode: "approve-all",
     });
     try {
       await assert.rejects(
         sendSessionDirect({
           sessionId: record.acpxRecordId,
           prompt: [{ type: "text", text: "hello" }],
-          permissionMode: "approve-all",
           outputFormatter: createOutputFormatter("quiet"),
           client,
           timeoutMs: 5_000,
@@ -99,13 +97,11 @@ test("sendSessionDirect preserves delivered metadata while replaying the saved m
     const client = new NotifyingClient({
       agentCommand: record.agentCommand,
       cwd: homeDir,
-      permissionMode: "approve-all",
     });
     try {
       const result = await sendSessionDirect({
         sessionId: record.acpxRecordId,
         prompt: [{ type: "text", text: "echo ordered-reconnect" }],
-        permissionMode: "approve-all",
         outputFormatter: createOutputFormatter("quiet"),
         client,
         timeoutMs: 5_000,
@@ -153,7 +149,6 @@ test("sendSessionDirect keeps fresh fallback model removals", async () => {
     const result = await sendSessionDirect({
       sessionId: record.acpxRecordId,
       prompt: [{ type: "text", text: "echo fresh-model" }],
-      permissionMode: "approve-all",
       outputFormatter: createOutputFormatter("quiet"),
       timeoutMs: 5_000,
     });

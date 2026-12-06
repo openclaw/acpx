@@ -23,7 +23,6 @@ type Capture = {
 
 function createCapture(append: () => Promise<number>): Capture {
   const runner = new FlowRunner({
-    permissionMode: "deny-all",
     resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: process.cwd() }),
   });
   const harness = runner as unknown as {

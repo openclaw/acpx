@@ -37,8 +37,6 @@ created `.acpx` directory uses `0700`. Existing config files are never replaced.
 ```json
 {
   "defaultAgent": "codex",
-  "defaultPermissions": "approve-all",
-  "nonInteractivePermissions": "deny",
   "authPolicy": "skip",
   "ttl": 300,
   "timeout": null,
@@ -59,20 +57,20 @@ created `.acpx` directory uses `0700`. Existing config files are never replaced.
 }
 ```
 
-| Key                         | Type             | Default           | Notes                                                                                              |
-| --------------------------- | ---------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
-| `defaultAgent`              | string           | `"codex"`         | Used when top-level `prompt`, `exec`, `cancel`, `set*`, `sessions` runs without an explicit agent. |
-| `defaultPermissions`        | enum             | `"approve-reads"` | `approve-all` / `approve-reads` / `deny-all`.                                                      |
-| `nonInteractivePermissions` | enum             | `"deny"`          | `deny` or `fail` when no TTY is present.                                                           |
-| `authPolicy`                | enum             | `"skip"`          | Controls when ACP `authenticate` is attempted.                                                     |
-| `ttl`                       | integer          | `300`             | Queue owner idle TTL in seconds. `0` disables idle shutdown.                                       |
-| `timeout`                   | number \| `null` | `null`            | Default `--timeout` in seconds (decimal allowed).                                                  |
-| `format`                    | enum             | `"text"`          | Default `--format`.                                                                                |
-| `mcpServers`                | array            | `[]`              | MCP servers sent to new and loaded ACP sessions. Project values replace global values.             |
-| `agents`                    | object           | `{}`              | Override or add agent commands (see below).                                                        |
-| `auth`                      | object           | `{}`              | ACP auth-method credential map (see below).                                                        |
+| Key            | Type             | Default   | Notes                                                                                              |
+| -------------- | ---------------- | --------- | -------------------------------------------------------------------------------------------------- |
+| `defaultAgent` | string           | `"codex"` | Used when top-level `prompt`, `exec`, `cancel`, `set*`, `sessions` runs without an explicit agent. |
+| `authPolicy`   | enum             | `"skip"`  | Controls when ACP `authenticate` is attempted.                                                     |
+| `ttl`          | integer          | `300`     | Queue owner idle TTL in seconds. `0` disables idle shutdown.                                       |
+| `timeout`      | number \| `null` | `null`    | Default `--timeout` in seconds (decimal allowed).                                                  |
+| `format`       | enum             | `"text"`  | Default `--format`.                                                                                |
+| `mcpServers`   | array            | `[]`      | MCP servers sent to new and loaded ACP sessions. Project values replace global values.             |
+| `agents`       | object           | `{}`      | Override or add agent commands (see below).                                                        |
+| `auth`         | object           | `{}`      | ACP auth-method credential map (see below).                                                        |
 
-CLI flags always override these values. For example, `--approve-all` wins over `defaultPermissions: "deny-all"`.
+CLI flags always override these values.
+
+`defaultPermissions` and `nonInteractivePermissions` are retired: acpx no longer gates agent tool permissions. A leftover `defaultPermissions: "approve-all"` and any `nonInteractivePermissions` value are ignored; any other `defaultPermissions` value is a config error. See [Permissions](permissions.md#retired-permission-flags).
 
 Use `--mcp-config <path>` when MCP servers belong to a session or automation job rather than the
 working tree. The file must contain the same top-level `mcpServers` array shown above; it replaces
@@ -175,16 +173,6 @@ Other ACP-relevant behavior:
 
 ## Practical config recipes
 
-### Make CI fail rather than deny
-
-```json
-{
-  "defaultPermissions": "approve-reads",
-  "nonInteractivePermissions": "fail",
-  "format": "json"
-}
-```
-
 ### Default to Claude with a longer timeout
 
 ```json
@@ -235,14 +223,13 @@ Initialization-only health probes do not invoke the resolver.
 
 The runtime does not store the resolver or its result in session records. Hosts
 must supply it again after restart. Configuration files continue to accept arrays
-only. See [Permissions](permissions.md#per-tool-policy) for turn-owned permission
-callbacks on a shared runtime.
+only.
 
 ## See also
 
 - [Agents](agents.md) — built-in registry and per-agent notes.
 - [Custom agents](custom-agents.md) — `--agent` escape hatch and unknown positional names.
-- [Permissions](permissions.md) — `defaultPermissions` and non-interactive policy.
+- [Permissions](permissions.md) — how acpx answers agent permission requests.
 - [Output formats](output-formats.md) — `format` default and `--json-strict`.
 
 Embedded hosts can also supply a [transient runtime environment](runtime-environment.md)

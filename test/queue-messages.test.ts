@@ -2,14 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseQueueOwnerMessage, parseQueueRequest } from "../src/session/queue/messages.js";
 
-test("parseQueueRequest accepts submit_prompt with nonInteractivePermissions", () => {
+test("parseQueueRequest accepts submit_prompt", () => {
   const parsed = parseQueueRequest({
     type: "submit_prompt",
     requestId: "req-1",
     ownerGeneration: 123,
     message: "hello",
-    permissionMode: "approve-reads",
-    nonInteractivePermissions: "fail",
     timeoutMs: 1_500,
     promptRetries: 2,
     waitForCompletion: true,
@@ -21,25 +19,10 @@ test("parseQueueRequest accepts submit_prompt with nonInteractivePermissions", (
     ownerGeneration: 123,
     message: "hello",
     prompt: [{ type: "text", text: "hello" }],
-    permissionMode: "approve-reads",
-    nonInteractivePermissions: "fail",
     timeoutMs: 1_500,
     promptRetries: 2,
     waitForCompletion: true,
   });
-});
-
-test("parseQueueRequest rejects invalid nonInteractivePermissions value", () => {
-  const parsed = parseQueueRequest({
-    type: "submit_prompt",
-    requestId: "req-2",
-    message: "hello",
-    permissionMode: "approve-reads",
-    nonInteractivePermissions: "invalid",
-    waitForCompletion: false,
-  });
-
-  assert.equal(parsed, null);
 });
 
 test("parseQueueRequest rejects invalid promptRetries value", () => {
@@ -47,7 +30,6 @@ test("parseQueueRequest rejects invalid promptRetries value", () => {
     type: "submit_prompt",
     requestId: "req-invalid-prompt-retries",
     message: "hello",
-    permissionMode: "approve-reads",
     promptRetries: -1,
     waitForCompletion: false,
   });
@@ -60,7 +42,6 @@ test("parseQueueRequest accepts prompt session options", () => {
     type: "submit_prompt",
     requestId: "req-session-options",
     message: "hello",
-    permissionMode: "approve-reads",
     sessionOptions: {
       model: "fast-model",
       allowedTools: ["Read", "Grep"],
@@ -79,8 +60,6 @@ test("parseQueueRequest accepts prompt session options", () => {
     ownerGeneration: undefined,
     message: "hello",
     prompt: [{ type: "text", text: "hello" }],
-    permissionMode: "approve-reads",
-    nonInteractivePermissions: undefined,
     timeoutMs: undefined,
     waitForCompletion: true,
     sessionOptions: {
@@ -101,7 +80,6 @@ test("parseQueueRequest rejects invalid prompt session options", () => {
       type: "submit_prompt",
       requestId: "req-session-options-invalid-model",
       message: "hello",
-      permissionMode: "approve-reads",
       sessionOptions: {
         model: "   ",
       },
@@ -114,7 +92,6 @@ test("parseQueueRequest rejects invalid prompt session options", () => {
       type: "submit_prompt",
       requestId: "req-session-options-invalid-tools",
       message: "hello",
-      permissionMode: "approve-reads",
       sessionOptions: {
         allowedTools: ["Read", 123],
       },
@@ -238,7 +215,6 @@ test("parseQueueRequest accepts control requests and explicit prompt blocks", ()
         { type: "text", text: "structured" },
         { type: "audio", mimeType: "audio/wav", data: "UklGRg==" },
       ],
-      permissionMode: "approve-all",
       suppressSdkConsoleErrors: false,
       waitForCompletion: false,
     }),
@@ -251,8 +227,6 @@ test("parseQueueRequest accepts control requests and explicit prompt blocks", ()
         { type: "text", text: "structured" },
         { type: "audio", mimeType: "audio/wav", data: "UklGRg==" },
       ],
-      permissionMode: "approve-all",
-      nonInteractivePermissions: undefined,
       timeoutMs: undefined,
       suppressSdkConsoleErrors: false,
       waitForCompletion: false,
@@ -284,7 +258,6 @@ test("parseQueueRequest rejects invalid control and prompt payload shapes", () =
       type: "submit_prompt",
       requestId: "req-prompt",
       message: "hello",
-      permissionMode: "approve-reads",
       prompt: [{ type: "image", mimeType: "text/plain", data: "bad" }],
       waitForCompletion: true,
     }),
@@ -295,7 +268,6 @@ test("parseQueueRequest rejects invalid control and prompt payload shapes", () =
       type: "submit_prompt",
       requestId: "req-prompt",
       message: "hello",
-      permissionMode: "approve-reads",
       suppressSdkConsoleErrors: "nope",
       waitForCompletion: true,
     }),

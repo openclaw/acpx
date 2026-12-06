@@ -16,19 +16,14 @@ import type {
   WaitForTerminalExitResponse,
 } from "@agentclientprotocol/sdk";
 import { assertControlAuthority, type AcpControlAuthority } from "../async-control.js";
-import {
-  describeSpawnEnoent,
-  PermissionDeniedError,
-  PermissionPromptUnavailableError,
-} from "../errors.js";
-import { promptForPermission } from "../permission-prompt.js";
+import { describeSpawnEnoent } from "../errors.js";
 import {
   buildSpawnCommandOptions,
   buildTerminalShellSpawnCommand,
   buildTerminalSpawnCommand,
   type TerminalSpawnCommand,
 } from "../spawn-command-options.js";
-import type { ClientOperation, NonInteractivePermissionPolicy, PermissionMode } from "../types.js";
+import type { ClientOperation } from "../types.js";
 import { PROCESS_HELPER_TIMEOUT_MS, runTimedExecFile, waitForSpawn } from "./client-process.js";
 import {
   hasInheritedEnvPolicy,
@@ -64,10 +59,7 @@ export type TerminalManagerOptions = {
   cwd: string;
   /** Which parent environment names terminal commands inherit, as for agent children. */
   inheritedEnv?: InheritedEnvPolicy;
-  permissionMode: PermissionMode;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
   onOperation?: (operation: ClientOperation) => void;
-  confirmExecute?: (commandLine: string, signal?: AbortSignal) => Promise<boolean>;
   killGraceMs?: number;
   processHelperTimeoutMs?: number;
 };
@@ -177,17 +169,6 @@ function trimToUtf8Boundary(buffer: Buffer, limit: number): Buffer {
   return buffer.subarray(start);
 }
 
-async function defaultConfirmExecute(commandLine: string, signal?: AbortSignal): Promise<boolean> {
-  return await promptForPermission({
-    prompt: `\n[permission] Allow terminal command "${commandLine}"? (y/N) `,
-    signal,
-  });
-}
-
-function canPromptForPermission(): boolean {
-  return process.stdin.isTTY && process.stderr.isTTY;
-}
-
 function waitMs(ms: number): Promise<void> {
   return new Promise<void>((resolve) => {
     setTimeout(resolve, Math.max(0, ms));
@@ -201,11 +182,7 @@ function onStreamError(): void {
 export class TerminalManager {
   private readonly cwd: string;
   private readonly inheritedEnv: InheritedEnvPolicy | undefined;
-  private permissionMode: PermissionMode;
-  private nonInteractivePermissions: NonInteractivePermissionPolicy;
   private readonly onOperation?: (operation: ClientOperation) => void;
-  private readonly usesDefaultConfirmExecute: boolean;
-  private readonly confirmExecute: NonNullable<TerminalManagerOptions["confirmExecute"]>;
   private readonly killGraceMs: number;
   private readonly processHelperTimeoutMs: number;
   private readonly outputCeilingBytes: number | undefined;
@@ -216,11 +193,7 @@ export class TerminalManager {
     this.outputCeilingBytes = readTerminalOutputCeiling();
     this.cwd = options.cwd;
     this.inheritedEnv = options.inheritedEnv;
-    this.permissionMode = options.permissionMode;
-    this.nonInteractivePermissions = options.nonInteractivePermissions ?? "deny";
     this.onOperation = options.onOperation;
-    this.usesDefaultConfirmExecute = options.confirmExecute == null;
-    this.confirmExecute = options.confirmExecute ?? defaultConfirmExecute;
     const killGraceMs = Math.max(0, Math.round(options.killGraceMs ?? DEFAULT_KILL_GRACE_MS));
     // Match Node's timer clamp so invalid delays cannot create an infinite deadline.
     this.killGraceMs =
@@ -229,14 +202,6 @@ export class TerminalManager {
       1,
       Math.round(options.processHelperTimeoutMs ?? PROCESS_HELPER_TIMEOUT_MS),
     );
-  }
-
-  updatePermissionPolicy(
-    permissionMode: PermissionMode,
-    nonInteractivePermissions?: NonInteractivePermissionPolicy,
-  ): void {
-    this.permissionMode = permissionMode;
-    this.nonInteractivePermissions = nonInteractivePermissions ?? "deny";
   }
 
   createTerminal(
@@ -269,12 +234,6 @@ export class TerminalManager {
     });
 
     try {
-      const approved = await this.isExecuteApproved(commandLine, authority?.signal);
-      assertControlAuthority(authority);
-      if (!approved) {
-        throw new PermissionDeniedError("Permission denied for terminal/create");
-      }
-
       const outputByteLimit = resolveTerminalOutputLimit(
         params.outputByteLimit,
         this.outputCeilingBytes,
@@ -538,23 +497,6 @@ export class TerminalManager {
 
   private emitOperation(operation: ClientOperation): void {
     this.onOperation?.(operation);
-  }
-
-  private async isExecuteApproved(commandLine: string, signal?: AbortSignal): Promise<boolean> {
-    if (this.permissionMode === "approve-all") {
-      return true;
-    }
-    if (this.permissionMode === "deny-all") {
-      return false;
-    }
-    if (
-      this.usesDefaultConfirmExecute &&
-      this.nonInteractivePermissions === "fail" &&
-      !canPromptForPermission()
-    ) {
-      throw new PermissionPromptUnavailableError();
-    }
-    return await this.confirmExecute(commandLine, signal);
   }
 
   private isRunning(terminal: ManagedTerminal): boolean {

@@ -19,13 +19,7 @@ import { ensureSession } from "../session/execution/session-management.js";
 import { findSession, readSessionRecord, resolveSessionRecord } from "../session/persistence.js";
 import { tryCancelOnRunningOwner } from "../session/queue/ipc.js";
 import { watchSession } from "../session/watch.js";
-import type {
-  AuthPolicy,
-  NonInteractivePermissionPolicy,
-  PermissionMode,
-  PermissionPolicy,
-  SessionRecord,
-} from "../types.js";
+import type { AuthPolicy, SessionRecord } from "../types.js";
 import { capabilitiesFromRecord, resolveSupportedConfigOptionId } from "./engine/controls.js";
 import { runtimeStatusFromRecord } from "./engine/status.js";
 import {
@@ -48,9 +42,6 @@ import { runtimeEventFromMessage } from "./public/events.js";
 export type SharedAcpRuntimeOptions = {
   cwd: string;
   agentRegistry?: AcpAgentRegistry;
-  permissionMode: PermissionMode;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: PermissionPolicy;
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   timeoutMs?: number;
@@ -136,9 +127,7 @@ export class SharedAcpRuntime {
       "agentProcessEnvAllow",
       "agentProcessEnvBlock",
       "mcpServers",
-      "sessionPermissions",
       "processLifecycle",
-      "onPermissionRequest",
       "onAcpMessage",
       "elicitationModes",
       "fs",
@@ -221,14 +210,9 @@ export class SharedAcpRuntime {
 
   startTurn(input: AcpRuntimeTurnInput): AcpRuntimeTurn {
     this.assertOpen();
-    if (
-      input.mode !== "prompt" ||
-      input.assertActive ||
-      input.onPermissionRequest ||
-      input.onElicitation
-    ) {
+    if (input.mode !== "prompt" || input.assertActive || input.onElicitation) {
       invalidOption(
-        "Shared turns support prompt mode and the client's static permission policy; in-process callbacks and steering are unsupported.",
+        "Shared turns support prompt mode only; in-process callbacks and steering are unsupported.",
       );
     }
     const requestId = input.requestId;

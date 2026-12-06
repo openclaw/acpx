@@ -30,17 +30,9 @@ export function parseQueueOwnerPayload(raw: string): QueueOwnerRuntimeOptions {
   if (typeof record.sessionId !== "string" || record.sessionId.trim().length === 0) {
     throw new Error("queue owner payload missing sessionId");
   }
-  if (
-    record.permissionMode !== "approve-all" &&
-    record.permissionMode !== "approve-reads" &&
-    record.permissionMode !== "deny-all"
-  ) {
-    throw new Error("queue owner payload has invalid permissionMode");
-  }
 
   const options: QueueOwnerRuntimeOptions = {
     sessionId: record.sessionId,
-    permissionMode: record.permissionMode,
   };
 
   assignQueueOwnerTransportOptions(options, record);
@@ -77,9 +69,6 @@ function assignQueueOwnerScalarOptions(
   options: QueueOwnerRuntimeOptions,
   record: UnknownRecord,
 ): void {
-  if (record.nonInteractivePermissions === "deny" || record.nonInteractivePermissions === "fail") {
-    options.nonInteractivePermissions = record.nonInteractivePermissions;
-  }
   if (record.authPolicy === "skip" || record.authPolicy === "fail") {
     options.authPolicy = record.authPolicy;
   }

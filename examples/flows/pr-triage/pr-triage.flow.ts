@@ -14,12 +14,6 @@ const flow = defineFlow({
   run: {
     title: ({ input }) => formatPrTriageRunTitle(loadPullRequestInput(input)),
   },
-  permissions: {
-    requiredMode: "approve-all",
-    requireExplicitGrant: true,
-    reason:
-      "This flow edits files, pushes commits, comments on pull requests, and may approve CI workflow runs.",
-  },
   startAt: "load_pr",
   nodes: {
     load_pr: {

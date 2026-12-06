@@ -46,7 +46,7 @@ test(
   async (t) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-descendants-"));
     const pidFile = path.join(cwd, "child.pid");
-    const manager = new TerminalManager({ cwd, permissionMode: "approve-all", killGraceMs: 200 });
+    const manager = new TerminalManager({ cwd, killGraceMs: 200 });
     const sibling = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
       stdio: "ignore",
     });

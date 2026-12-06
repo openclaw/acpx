@@ -51,8 +51,6 @@ export async function inspectAgentModels(
     agentProcessEnv: options.agentProcessEnv,
     agentProcessEnvAllow: options.agentProcessEnvAllow,
     agentProcessEnvBlock: options.agentProcessEnvBlock,
-    permissionMode: "deny-all",
-    nonInteractivePermissions: "deny",
     fs: false,
     terminal: false,
     processLifecycle: {
@@ -207,9 +205,6 @@ function createProbeClient(
     agentProcessEnvAllow: options.agentProcessEnvAllow,
     agentProcessEnvBlock: options.agentProcessEnvBlock,
     mcpServers: typeof options.mcpServers === "function" ? [] : [...(options.mcpServers ?? [])],
-    permissionMode: options.permissionMode,
-    nonInteractivePermissions: options.nonInteractivePermissions,
-    permissionPolicy: options.permissionPolicy,
     fs: false,
     terminal: false,
     processLifecycle: options.processLifecycle,

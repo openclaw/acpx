@@ -171,7 +171,6 @@ describe("hung Windows taskkill", { concurrency: false }, () => {
       const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
       const manager = new TerminalManager({
         cwd: tmp,
-        permissionMode: "approve-all",
         killGraceMs: 200,
         processHelperTimeoutMs: 200,
       });

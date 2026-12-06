@@ -181,7 +181,6 @@ test("SessionQueueOwner enqueues fire-and-forget prompts and rejects invalid own
           requestId: "req-submit",
           ownerGeneration: lease.ownerGeneration,
           message: "hello from queue",
-          permissionMode: "approve-reads",
           waitForCompletion: false,
         })}\n`,
       );
@@ -212,7 +211,6 @@ test("SessionQueueOwner enqueues fire-and-forget prompts and rejects invalid own
           requestId: "req-bad-generation",
           ownerGeneration: lease.ownerGeneration + 1,
           message: "stale",
-          permissionMode: "approve-reads",
           waitForCompletion: true,
         })}\n`,
       );
@@ -294,7 +292,7 @@ test(
             // Start the acknowledgement deadline after the large upload drains.
             await new Promise<void>((resolve, reject) => {
               socket.write(
-                `${JSON.stringify({ type: "submit_prompt", requestId: "large", message: "x".repeat(10 * 1024 * 1024 + 1), prompt: [{ type: "text", text: "small" }], permissionMode: "deny-all", waitForCompletion: false })}\n`,
+                `${JSON.stringify({ type: "submit_prompt", requestId: "large", message: "x".repeat(10 * 1024 * 1024 + 1), prompt: [{ type: "text", text: "small" }], waitForCompletion: false })}\n`,
                 (error) => {
                   if (error) {
                     reject(error);

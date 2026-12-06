@@ -33,14 +33,11 @@ import type {
   AcpMessageDirection,
   AuthPolicy,
   McpServer,
-  NonInteractivePermissionPolicy,
   OutputErrorAcpPayload,
   OutputErrorCode,
   OutputErrorEmissionPolicy,
   OutputErrorOrigin,
   OutputFormatter,
-  PermissionEscalationEvent,
-  PermissionPolicy,
   PermissionStats,
   RunPromptResult,
   SessionRecord,
@@ -142,14 +139,6 @@ class QueueTaskOutputFormatter implements OutputFormatter {
       message: params.message,
       retryable: params.retryable,
       acp: params.acp,
-    });
-  }
-
-  onPermissionEscalation(event: PermissionEscalationEvent): void {
-    this.send({
-      type: "permission_escalation",
-      requestId: this.requestId,
-      event,
     });
   }
 
@@ -494,10 +483,7 @@ function buildQueuedTaskRunOptions(
     requestId: task.requestId,
     mcpServers: options.mcpServers,
     prompt: task.prompt ?? textPrompt(task.message),
-    permissionMode: task.permissionMode,
     resumePolicy: task.resumePolicy,
-    nonInteractivePermissions: task.nonInteractivePermissions ?? options.nonInteractivePermissions,
-    permissionPolicy: task.permissionPolicy,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     outputFormatter,
@@ -564,8 +550,6 @@ export async function runQueuedTask(
     sharedClient?: AcpClient;
     verbose?: boolean;
     mcpServers?: McpServer[];
-    nonInteractivePermissions?: NonInteractivePermissionPolicy;
-    permissionPolicy?: PermissionPolicy;
     authCredentials?: Record<string, string>;
     authPolicy?: AuthPolicy;
     suppressSdkConsoleErrors?: boolean;
@@ -859,9 +843,6 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       agentArgv: record.agentArgv,
       cwd: absolutePath(record.cwd),
       mcpServers: options.mcpServers,
-      permissionMode: options.permissionMode,
-      nonInteractivePermissions: options.nonInteractivePermissions,
-      permissionPolicy: options.permissionPolicy,
       authCredentials: options.authCredentials,
       authPolicy: options.authPolicy,
       fs: options.fs,
@@ -872,9 +853,6 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     });
   const permissionStatsBefore = client.getPermissionStats();
   client.updateRuntimeOptions({
-    permissionMode: options.permissionMode,
-    nonInteractivePermissions: options.nonInteractivePermissions,
-    permissionPolicy: options.permissionPolicy,
     fs: options.fs,
     terminal: options.terminal,
     suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,
@@ -909,10 +887,6 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       record.acpx = recordConversationClientOperation(conversation, record.acpx, operation);
       liveCheckpoint.request();
       options.onClientOperation?.(operation);
-    },
-    onPermissionEscalation: (event) => {
-      output.onPermissionEscalation(event);
-      options.onPermissionEscalation?.(event);
     },
   });
   let activeSessionIdForControl = record.acpSessionId;
@@ -1274,9 +1248,6 @@ export async function runOnce(
     agentArgv: options.agentArgv,
     cwd: absolutePath(options.cwd),
     mcpServers: options.mcpServers,
-    permissionMode: options.permissionMode,
-    nonInteractivePermissions: options.nonInteractivePermissions,
-    permissionPolicy: options.permissionPolicy,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,
@@ -1306,10 +1277,6 @@ export async function runOnce(
       }
       options.onClientOperation?.(operation);
     },
-    onPermissionEscalation: (event) => {
-      output.onPermissionEscalation(event);
-      options.onPermissionEscalation?.(event);
-    },
     sessionOptions: options.sessionOptions,
   });
   const permissionStatsBefore = client.getPermissionStats();
@@ -1330,7 +1297,7 @@ export async function runOnce(
     acpErrors.reset();
     return await measurePerf("runtime.exec.prompt", async () => {
       return await withTimeout(
-        client.prompt(sessionId, options.prompt, undefined, undefined, undefined, {
+        client.prompt(sessionId, options.prompt, undefined, undefined, {
           signal: control?.signal,
         }),
         options.timeoutMs,
@@ -1479,10 +1446,7 @@ export async function sendSessionDirect(
       sessionRecordId: options.sessionId,
       prompt: options.prompt,
       mcpServers: options.mcpServers,
-      permissionMode: options.permissionMode,
       resumePolicy: options.resumePolicy,
-      nonInteractivePermissions: options.nonInteractivePermissions,
-      permissionPolicy: options.permissionPolicy,
       authCredentials: options.authCredentials,
       authPolicy: options.authPolicy,
       fs: options.fs,
@@ -1492,7 +1456,6 @@ export async function sendSessionDirect(
       onAcpMessage: options.onAcpMessage,
       onSessionUpdate: options.onSessionUpdate,
       onClientOperation: options.onClientOperation,
-      onPermissionEscalation: options.onPermissionEscalation,
       timeoutMs: options.timeoutMs,
       suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,
       verbose: options.verbose,

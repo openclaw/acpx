@@ -470,7 +470,6 @@ async function runScenario(t: TestContext, scenario: Scenario): Promise<void> {
       ...normalizeAgentCommandInput([process.execPath, peer, directory]),
       cwd: directory,
       prompt: [{ type: "text", text: "synthetic catalog ordering proof" }],
-      permissionMode: "deny-all",
       outputFormatter: DISCARD_OUTPUT_FORMATTER,
       promptRetries: 0,
       ...selection,

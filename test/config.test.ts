@@ -45,8 +45,6 @@ test("loadResolvedConfig merges global and project config with project priority"
       `${JSON.stringify(
         {
           defaultAgent: "codex",
-          defaultPermissions: "deny-all",
-          nonInteractivePermissions: "fail",
           authPolicy: "fail",
           ttl: 15,
           timeout: 30,
@@ -76,8 +74,6 @@ test("loadResolvedConfig merges global and project config with project priority"
       path.join(cwd, ".acpxrc.json"),
       `${JSON.stringify(
         {
-          defaultPermissions: "approve-all",
-          nonInteractivePermissions: "deny",
           authPolicy: "skip",
           ttl: 42,
           timeout: null,
@@ -109,8 +105,6 @@ test("loadResolvedConfig merges global and project config with project priority"
 
     const config = await loadResolvedConfig(cwd);
     assert.equal(config.defaultAgent, "codex");
-    assert.equal(config.defaultPermissions, "approve-all");
-    assert.equal(config.nonInteractivePermissions, "deny");
     assert.equal(config.authPolicy, "skip");
     assert.equal(config.ttlMs, 42_000);
     assert.equal(config.timeoutMs, undefined);
@@ -146,8 +140,6 @@ test("project scalar values skip invalid shadowed global values", async () => {
     await fs.mkdir(path.dirname(globalPath), { recursive: true });
     const project = {
       defaultAgent: "custom",
-      defaultPermissions: "deny-all",
-      nonInteractivePermissions: "fail",
       authPolicy: "fail",
       ttl: 2,
       queueMaxDepth: 3,
@@ -188,6 +180,26 @@ test("loadResolvedConfig normalizes timer values through the CLI timer boundary"
 
     await fs.writeFile(configPath, `${JSON.stringify({ timeout: 2_147_483.648 })}\n`);
     await assert.rejects(loadResolvedConfig(cwd), /timeout.*maximum supported timer delay/u);
+  });
+});
+
+test("loadResolvedConfig accepts legacy approve-all and rejects restrictive defaultPermissions", async () => {
+  await withTempEnv(async ({ homeDir }) => {
+    const cwd = path.join(homeDir, "workspace");
+    const configPath = path.join(homeDir, ".acpx", "config.json");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.dirname(configPath), { recursive: true });
+
+    await fs.writeFile(configPath, `${JSON.stringify({ defaultPermissions: "approve-all" })}\n`);
+    await loadResolvedConfig(cwd);
+
+    for (const mode of ["approve-reads", "deny-all"]) {
+      await fs.writeFile(configPath, `${JSON.stringify({ defaultPermissions: mode })}\n`);
+      await assert.rejects(
+        loadResolvedConfig(cwd),
+        /Unsupported config defaultPermissions in .*no longer gates agent tool permissions/u,
+      );
+    }
   });
 });
 
@@ -313,14 +325,12 @@ test("initGlobalConfigFile creates the config once and then reports existing fil
 
     const payload = JSON.parse(await fs.readFile(first.path, "utf8")) as {
       defaultAgent: string;
-      defaultPermissions: string;
-      nonInteractivePermissions: string;
+      defaultPermissions?: string;
       authPolicy: string;
       queueMaxDepth: number;
     };
     assert.equal(payload.defaultAgent, "codex");
-    assert.equal(payload.defaultPermissions, "approve-all");
-    assert.equal(payload.nonInteractivePermissions, "deny");
+    assert.equal(payload.defaultPermissions, undefined);
     assert.equal(payload.authPolicy, "skip");
     assert.equal(payload.queueMaxDepth, 16);
   });

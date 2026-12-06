@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Breaking
+
+- Permissions: acpx no longer gates agent tool permissions. During a prompt it approves each ACP permission request with the agent's own allow option and cancels requests outside a prompt; tool approval and sandboxing belong to the agent. `--approve-all` is accepted and ignored; `--approve-reads`, `--deny-all`, and a restrictive config `defaultPermissions` now fail instead of being ignored. `--permission-policy`/`--policy`, `--non-interactive-permissions`, flow `permissions` requirements, and the runtime `permissionMode`, `permissionPolicy`, `onPermissionRequest`, and `sessionPermissions` options are removed.
+
 ### Fixes
 
 - Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.

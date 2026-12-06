@@ -46,7 +46,6 @@ async function withRuntime(
         fixture: [process.execPath, MOCK_AGENT_PATH, "--supports-close-session", ...mockAgentArgs],
       },
     }),
-    permissionMode: "approve-reads",
     ...(modes ? { elicitationModes: modes } : {}),
   };
   const runtime = createAcpRuntime(options);
@@ -343,7 +342,6 @@ test("client taps omit elicitation forms and answers", async () => {
     agentCommand: process.execPath,
     agentArgv: [process.execPath, MOCK_AGENT_PATH],
     cwd: rootDir,
-    permissionMode: "approve-reads",
     elicitationModes: ["form"],
     onAcpMessage: (_direction, message) => tapped.push(message),
   });

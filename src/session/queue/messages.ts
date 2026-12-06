@@ -9,14 +9,10 @@ import {
   type OutputErrorAcpPayload,
   type OutputErrorCode,
   type OutputErrorOrigin,
-  type PermissionEscalationEvent,
-  type PermissionPolicy,
 } from "../../types.js";
 import type {
   AcpJsonRpcMessage,
   AcpMessageDirection,
-  NonInteractivePermissionPolicy,
-  PermissionMode,
   PromptInput,
   SessionResumePolicy,
   SessionSendResult,
@@ -30,10 +26,7 @@ export type QueueSubmitRequest = {
   ownerGeneration?: number;
   message: string;
   prompt?: PromptInput;
-  permissionMode: PermissionMode;
   resumePolicy?: SessionResumePolicy;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: PermissionPolicy;
   timeoutMs?: number;
   suppressSdkConsoleErrors?: boolean;
   promptRetries?: number;
@@ -103,13 +96,6 @@ export type QueueOwnerEventMessage = {
   message: AcpJsonRpcMessage;
 };
 
-export type QueueOwnerPermissionEscalationMessage = {
-  type: "permission_escalation";
-  requestId: string;
-  ownerGeneration?: number;
-  event: PermissionEscalationEvent;
-};
-
 export type QueueOwnerResultMessage = {
   type: "result";
   requestId: string;
@@ -169,7 +155,6 @@ export type QueueOwnerErrorMessage = {
 export type QueueOwnerMessage =
   | QueueOwnerAcceptedMessage
   | QueueOwnerEventMessage
-  | QueueOwnerPermissionEscalationMessage
   | QueueOwnerResultMessage
   | QueueOwnerCancelResultMessage
   | QueueOwnerSetModeResultMessage
@@ -185,47 +170,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
-function isPermissionMode(value: unknown): value is PermissionMode {
-  return value === "approve-all" || value === "approve-reads" || value === "deny-all";
-}
-
 function isSessionResumePolicy(value: unknown): value is SessionResumePolicy {
   return value === "allow-new" || value === "same-session-only";
-}
-
-function isNonInteractivePermissionPolicy(value: unknown): value is NonInteractivePermissionPolicy {
-  return value === "deny" || value === "fail";
-}
-
-function isPermissionPolicy(value: unknown): value is PermissionPolicy {
-  const record = asRecord(value);
-  if (!record) {
-    return false;
-  }
-  return hasValidPermissionRuleLists(record) && hasValidPermissionDefaultAction(record);
-}
-
-function hasValidPermissionRuleLists(record: Record<string, unknown>): boolean {
-  const stringListKeys = ["autoApprove", "autoDeny", "escalate"] as const;
-  for (const key of stringListKeys) {
-    if (!isOptionalStringList(record[key])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isOptionalStringList(value: unknown): boolean {
-  return value == null || (Array.isArray(value) && value.every((item) => typeof item === "string"));
-}
-
-function hasValidPermissionDefaultAction(record: Record<string, unknown>): boolean {
-  return (
-    record.defaultAction == null ||
-    record.defaultAction === "approve" ||
-    record.defaultAction === "deny" ||
-    record.defaultAction === "escalate"
-  );
 }
 
 function isOutputErrorCode(value: unknown): value is OutputErrorCode {
@@ -234,34 +180,6 @@ function isOutputErrorCode(value: unknown): value is OutputErrorCode {
 
 function isOutputErrorOrigin(value: unknown): value is OutputErrorOrigin {
   return typeof value === "string" && OUTPUT_ERROR_ORIGINS.includes(value as OutputErrorOrigin);
-}
-
-function isPermissionEscalationEvent(value: unknown): value is PermissionEscalationEvent {
-  const event = asRecord(value);
-  return (
-    !!event &&
-    hasRequiredPermissionEscalationFields(event) &&
-    hasOptionalStringFields(event, ["toolName", "toolKind", "matchedRule"])
-  );
-}
-
-function hasRequiredPermissionEscalationFields(event: Record<string, unknown>): boolean {
-  return (
-    event.type === "permission_escalation" &&
-    typeof event.sessionId === "string" &&
-    typeof event.toolCallId === "string" &&
-    typeof event.toolTitle === "string" &&
-    event.action === "escalate" &&
-    typeof event.message === "string" &&
-    typeof event.timestamp === "string"
-  );
-}
-
-function hasOptionalStringFields(
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): boolean {
-  return keys.every((key) => record[key] == null || typeof record[key] === "string");
 }
 
 function parseSessionOptions(value: unknown): QueueSessionOptions | null | undefined {
@@ -482,10 +400,7 @@ type ParsedSubmitRequestFields = Pick<
   QueueSubmitRequest,
   | "message"
   | "prompt"
-  | "permissionMode"
   | "resumePolicy"
-  | "nonInteractivePermissions"
-  | "permissionPolicy"
   | "suppressSdkConsoleErrors"
   | "promptRetries"
   | "waitForCompletion"
@@ -499,13 +414,7 @@ function parseSubmitRequestFields(
   const parsed = {
     message: typeof request.message === "string" ? request.message : null,
     prompt: parseOptionalValue(request.prompt, isPromptInput),
-    permissionMode: parseRequiredValue(request.permissionMode, isPermissionMode),
     resumePolicy: parseOptionalValue(request.resumePolicy, isSessionResumePolicy),
-    nonInteractivePermissions: parseOptionalValue(
-      request.nonInteractivePermissions,
-      isNonInteractivePermissionPolicy,
-    ),
-    permissionPolicy: parseOptionalValue(request.permissionPolicy, isPermissionPolicy),
     suppressSdkConsoleErrors: parseOptionalBoolean(request.suppressSdkConsoleErrors),
     promptRetries: parseNonNegativeInteger(request.promptRetries),
     waitForCompletion:
@@ -518,7 +427,6 @@ function parseSubmitRequestFields(
   }
   for (const key of [
     "resumePolicy",
-    "permissionPolicy",
     "suppressSdkConsoleErrors",
     "promptRetries",
     "reportPromptStarted",
@@ -538,10 +446,6 @@ function parseOptionalValue<T>(
   if (value == null) {
     return undefined;
   }
-  return guard(value) ? value : null;
-}
-
-function parseRequiredValue<T>(value: unknown, guard: (value: unknown) => value is T): T | null {
   return guard(value) ? value : null;
 }
 
@@ -685,7 +589,6 @@ const QUEUE_OWNER_MESSAGE_PARSERS: Record<string, QueueOwnerMessageParser> = {
   accepted: (_message, context) => ({ type: "accepted", ...context }),
   prompt_started: (_message, context) => ({ type: "prompt_started", ...context }),
   event: parseEventOwnerMessage,
-  permission_escalation: parsePermissionEscalationOwnerMessage,
   result: parseResultOwnerMessage,
   cancel_result: (message, context) =>
     parseBooleanResultOwnerMessage(message, context, "cancel_result", "cancelled"),
@@ -721,16 +624,6 @@ function parseEventOwnerMessage(
     ...(direction === undefined ? {} : { direction }),
     message: message.message,
   };
-}
-
-function parsePermissionEscalationOwnerMessage(
-  message: Record<string, unknown>,
-  context: QueueOwnerMessageContext,
-): QueueOwnerPermissionEscalationMessage | null {
-  if (!isPermissionEscalationEvent(message.event)) {
-    return null;
-  }
-  return { type: "permission_escalation", ...context, event: message.event };
 }
 
 function parseResultOwnerMessage(

@@ -1,20 +1,13 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import type { SessionAgentOptions } from "../../runtime/engine/session-options.js";
-import type {
-  AuthPolicy,
-  McpServer,
-  NonInteractivePermissionPolicy,
-  PermissionMode,
-} from "../../types.js";
+import type { AuthPolicy, McpServer } from "../../types.js";
 
 export type QueueOwnerRuntimeOptions = {
   sessionId: string;
   mcpServers?: McpServer[];
   mcpConfigPath?: string;
   mcpConfigFingerprint?: string;
-  permissionMode: PermissionMode;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -138,8 +131,6 @@ export function queueOwnerRuntimeOptionsFromSend(
     mcpServers: options.mcpServers,
     ...(options.mcpConfigPath ? { mcpConfigPath: options.mcpConfigPath } : {}),
     ...(options.mcpConfigFingerprint ? { mcpConfigFingerprint: options.mcpConfigFingerprint } : {}),
-    permissionMode: options.permissionMode,
-    nonInteractivePermissions: options.nonInteractivePermissions,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

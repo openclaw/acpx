@@ -32,7 +32,6 @@ function queueRequest(prompt: unknown) {
     requestId: "resource-title-request",
     message: "fallback must not replace the resource link",
     prompt,
-    permissionMode: "deny-all",
     waitForCompletion: true,
   };
 }

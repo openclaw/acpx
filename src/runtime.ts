@@ -58,9 +58,6 @@ export type {
   AcpElicitationRequest,
   AcpElicitationResponse,
   AcpFileSessionStoreOptions,
-  AcpPermissionDecision,
-  AcpPermissionHandler,
-  AcpPermissionRequest,
   AcpProcessExit,
   AcpProcessLaunch,
   AcpProcessLaunchScope,
@@ -80,7 +77,6 @@ export type {
   AcpRuntimePromptMode,
   AcpRuntimeSessionMode,
   AcpRuntimeSessionContext,
-  AcpRuntimeSessionPermissions,
   AcpRuntimeSessionModels,
   AcpRuntimeSessionUsage,
   AcpRuntimeStatus,
@@ -94,7 +90,6 @@ export type {
   AcpSessionRecord,
   AcpSessionStore,
   AcpSessionUpdateTag,
-  PermissionPolicy,
   SessionAgentOptions,
   SystemPromptOption,
 } from "./runtime/public/contract.js";
@@ -263,7 +258,6 @@ export class AcpxRuntime implements AcpxRuntimeLike {
         signal: input.signal,
         assertActive: input.assertActive,
         onElicitation: input.onElicitation,
-        onPermissionRequest: input.onPermissionRequest,
       }),
     );
     // Callers may hold the turn before reading its lazy promises or events.
@@ -307,7 +301,6 @@ export class AcpxRuntime implements AcpxRuntimeLike {
       signal: input.signal,
       assertActive: input.assertActive,
       onElicitation: input.onElicitation,
-      onPermissionRequest: input.onPermissionRequest,
     });
   }
 

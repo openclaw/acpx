@@ -101,7 +101,7 @@ Session state lives under `~/.acpx/`. The [sessions guide](docs/sessions.md) cov
 
 Text output is the default. `--format json` emits NDJSON ACP events for automation, while `--format quiet` prints only the final assistant text. Output events retain structured thinking, tool calls, diffs, and completion state instead of terminal escape sequences.
 
-Permission modes range from read approval to explicit deny or approve-all policies. Use `--cwd` to set the session scope and filesystem boundary. Global and project JSON configuration can provide defaults; command-line flags take precedence.
+acpx approves agent permission requests during a prompt; tool approval and sandboxing belong to the agent. Use `--cwd` to set the session scope and filesystem boundary. Global and project JSON configuration can provide defaults; command-line flags take precedence.
 
 - [Output formats](docs/output-formats.md)
 - [Permissions](docs/permissions.md)

@@ -31,12 +31,10 @@ const BOUNDARIES: Boundary[] = [
       const result = parseQueueOwnerPayload(
         JSON.stringify({
           sessionId: "synthetic-mcp-values",
-          permissionMode: "deny-all",
           mcpServers: servers,
         }),
       );
       assert.equal(result.sessionId, "synthetic-mcp-values");
-      assert.equal(result.permissionMode, "deny-all");
       assert.ok(result.mcpServers);
       return result.mcpServers;
     },
@@ -172,7 +170,6 @@ test("config-normalized MCP values survive the actual queue-owner JSON bootstrap
   const queued = parseQueueOwnerPayload(
     JSON.stringify({
       sessionId: "synthetic-mcp-values",
-      permissionMode: "deny-all",
       mcpServers: configured,
     }),
   );

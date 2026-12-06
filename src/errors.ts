@@ -286,9 +286,3 @@ export class QueueConnectionError extends AcpxOperationalError {}
 export class QueueProtocolError extends AcpxOperationalError {}
 
 export class PermissionDeniedError extends AcpxOperationalError {}
-
-export class PermissionPromptUnavailableError extends AcpxOperationalError {
-  constructor(message = "Permission prompt unavailable in non-interactive mode") {
-    super(message);
-  }
-}

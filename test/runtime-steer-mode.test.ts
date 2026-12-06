@@ -28,7 +28,6 @@ test("in-process steer turns queue behind the active prompt instead of entering 
       agentRegistry: createAgentRegistry({
         overrides: { fixture: [process.execPath, peer] },
       }),
-      permissionMode: "deny-all",
       processLifecycle: {
         onSpawned: async ({ pid }: { pid: number }) => {
           pids.push(pid);

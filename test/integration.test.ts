@@ -810,53 +810,6 @@ test("integration: flow run fails ACP nodes promptly when the agent disconnects 
   });
 });
 
-test("integration: flow run fails fast when a flow requires an explicit approve-all grant", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-permission-cwd-"));
-    const flowDir = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-permission-"));
-    const flowPath = path.join(flowDir, "requires-approve-all.flow.ts");
-
-    try {
-      await fs.writeFile(
-        flowPath,
-        [
-          'import { compute, defineFlow } from "acpx/flows";',
-          "",
-          "export default defineFlow({",
-          '  name: "requires-explicit-approve-all",',
-          "  permissions: {",
-          '    requiredMode: "approve-all",',
-          "    requireExplicitGrant: true,",
-          '    reason: "This flow writes to the repo and needs full ACP permissions.",',
-          "  },",
-          '  startAt: "done",',
-          "  nodes: {",
-          "    done: compute({",
-          "      run: () => ({ ok: true }),",
-          "    }),",
-          "  },",
-          "  edges: [],",
-          "});",
-          "",
-        ].join("\n"),
-        "utf8",
-      );
-
-      const result = await runCli(
-        ["--agent", MOCK_AGENT_COMMAND, "--cwd", cwd, "flow", "run", flowPath],
-        homeDir,
-      );
-
-      assert.equal(result.code, 2);
-      assert.match(result.stderr, /requires an explicit approve-all grant/i);
-      assert.match(result.stderr, /Rerun with --approve-all/i);
-    } finally {
-      await fs.rm(flowDir, { recursive: true, force: true });
-      await fs.rm(cwd, { recursive: true, force: true });
-    }
-  });
-});
-
 test("integration: flow run requires defineFlow before permission gating", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-permission-cwd-"));
@@ -968,78 +921,6 @@ test("integration: flow run preserves approve-all through persistent ACP writes"
       assert.equal(payload.status, "completed");
       assert.match(payload.outputs?.write_file?.reply ?? "", /wrote /i);
       assert.equal(await fs.readFile(writePath, "utf8"), "hello");
-    } finally {
-      await fs.rm(flowDir, { recursive: true, force: true });
-      await fs.rm(cwd, { recursive: true, force: true });
-    }
-  });
-});
-
-test("integration: flow run applies permission policy to ACP permission requests", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-policy-cwd-"));
-    const flowDir = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-policy-"));
-    const flowPath = path.join(flowDir, "permission-policy.flow.ts");
-
-    try {
-      await fs.writeFile(
-        flowPath,
-        [
-          'import { acp, defineFlow } from "acpx/flows";',
-          "",
-          "export default defineFlow({",
-          '  name: "permission-policy-flow",',
-          "  permissions: {",
-          '    requiredMode: "approve-all",',
-          "    requireExplicitGrant: true,",
-          '    reason: "This flow intentionally requests a write-like ACP permission.",',
-          "  },",
-          '  startAt: "permission",',
-          "  nodes: {",
-          "    permission: acp({",
-          '      prompt: () => "permission execute Bash",',
-          "      parse: (text) => ({ reply: text }),",
-          "    }),",
-          "  },",
-          "  edges: [],",
-          "});",
-          "",
-        ].join("\n"),
-        "utf8",
-      );
-
-      const result = await runCli(
-        [
-          "--agent",
-          LOAD_CAPABLE_MOCK_AGENT_COMMAND,
-          "--approve-all",
-          "--policy",
-          '{"autoDeny":["execute"]}',
-          "--cwd",
-          cwd,
-          "--format",
-          "json",
-          "flow",
-          "run",
-          flowPath,
-        ],
-        homeDir,
-      );
-
-      assert.equal(result.code, 0, result.stderr);
-      const payload = JSON.parse(result.stdout.trim()) as {
-        action?: string;
-        status?: string;
-        outputs?: {
-          permission?: {
-            reply?: string;
-          };
-        };
-      };
-
-      assert.equal(payload.action, "flow_run_result");
-      assert.equal(payload.status, "completed");
-      assert.equal(payload.outputs?.permission?.reply, "permission selected:reject");
     } finally {
       await fs.rm(flowDir, { recursive: true, force: true });
       await fs.rm(cwd, { recursive: true, force: true });
@@ -1515,7 +1396,6 @@ for (const command of ["qodercli", "qoder"] as const) {
             agentCommand: `${command} --acp`,
             agentArgv: [command, "--acp"],
             cwd,
-            permissionMode: "approve-reads",
             timeoutMs: 10_000,
             sessionOptions: {
               allowedTools: ["Read", "Grep"],
@@ -3616,7 +3496,6 @@ test("integration: claude ACP session creation timeout is surfaced as actionable
       assert.equal(timeoutError.error?.data?.acpxCode, "TIMEOUT");
       assert.equal(timeoutError.error?.data?.detailCode, "CLAUDE_ACP_SESSION_CREATE_TIMEOUT");
       assert.match(timeoutError.error?.message ?? "", /Claude ACP session creation timed out/i);
-      assert.match(timeoutError.error?.message ?? "", /nonInteractivePermissions=deny/i);
       assert.match(timeoutError.error?.message ?? "", /acpx claude exec/i);
     } finally {
       if (previousTimeout == null) {
@@ -3630,139 +3509,26 @@ test("integration: claude ACP session creation timeout is surfaced as actionable
   });
 });
 
-test("integration: non-interactive fail emits structured permission error", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
-    const writePath = path.join(cwd, "blocked.txt");
-
-    try {
-      const result = await runCli(
-        [
-          "--agent",
-          MOCK_AGENT_COMMAND,
-          "--approve-reads",
-          "--non-interactive-permissions",
-          "fail",
-          "--cwd",
-          cwd,
-          "--format",
-          "json",
-          "exec",
-          `write ${writePath} hello`,
-        ],
-        homeDir,
-      );
-
-      assert.equal(result.code, 5, result.stderr);
-      const payloads = result.stdout
-        .trim()
-        .split("\n")
-        .filter((line) => line.trim().length > 0)
-        .map((line) => JSON.parse(line) as { jsonrpc?: string; error?: { code?: unknown } });
-      assert(payloads.length > 0, "expected at least one JSON payload");
-      const permissionError = payloads.find(
-        (payload) => payload.jsonrpc === "2.0" && typeof payload.error?.code === "number",
-      );
-      assert(permissionError, `expected ACP error response in output:\n${result.stdout}`);
-    } finally {
-      await fs.rm(cwd, { recursive: true, force: true });
-    }
-  });
-});
-
-test("integration: permission policy emits structured escalation event", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
-    const policyPath = path.join(cwd, "permission-policy.json");
-
-    try {
-      await fs.writeFile(policyPath, JSON.stringify({ escalate: ["execute"] }), "utf8");
-      const result = await runCli(
-        [
-          "--agent",
-          MOCK_AGENT_COMMAND,
-          "--permission-policy",
-          policyPath,
-          "--cwd",
-          cwd,
-          "--format",
-          "json",
-          "exec",
-          "permission execute Bash",
-        ],
-        homeDir,
-      );
-
-      assert.equal(result.code, 5, result.stderr);
-      const payloads = result.stdout
-        .trim()
-        .split("\n")
-        .filter((line) => line.trim().length > 0)
-        .map((line) => JSON.parse(line) as { result?: unknown; type?: string });
-      assert.equal(
-        payloads.some((payload) => payload.type === "permission_escalation"),
-        false,
-        result.stdout,
-      );
-      const escalation = payloads
-        .map((payload) => {
-          const resultPayload =
-            payload.result && typeof payload.result === "object"
-              ? (payload.result as { _meta?: unknown })
-              : undefined;
-          const meta =
-            resultPayload?._meta && typeof resultPayload._meta === "object"
-              ? (resultPayload._meta as { acpx?: unknown })
-              : undefined;
-          const acpx =
-            meta?.acpx && typeof meta.acpx === "object"
-              ? (meta.acpx as { permissionEscalation?: unknown })
-              : undefined;
-          return acpx?.permissionEscalation as
-            | { toolKind?: string; toolName?: string; toolTitle?: string }
-            | undefined;
-        })
-        .find(Boolean);
-      assert.deepEqual(
-        {
-          toolKind: escalation?.toolKind,
-          toolName: escalation?.toolName,
-          toolTitle: escalation?.toolTitle,
-        },
-        { toolKind: "execute", toolName: "Bash", toolTitle: "Bash" },
-        result.stdout,
-      );
-    } finally {
-      await fs.rm(cwd, { recursive: true, force: true });
-    }
-  });
-});
-
 test("integration: json-strict suppresses runtime stderr diagnostics", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
-    const writePath = path.join(cwd, "blocked.txt");
-
     try {
       const result = await runCli(
         [
           "--agent",
           MOCK_AGENT_COMMAND,
-          "--approve-reads",
-          "--non-interactive-permissions",
-          "fail",
           "--cwd",
           cwd,
           "--format",
           "json",
           "--json-strict",
           "exec",
-          `write ${writePath} hello`,
+          "partial-retryable-error",
         ],
         homeDir,
       );
 
-      assert.equal(result.code, 5);
+      assert.equal(result.code, 1);
       assert.equal(result.stderr.trim(), "");
 
       const payloads = result.stdout
@@ -3771,10 +3537,10 @@ test("integration: json-strict suppresses runtime stderr diagnostics", async () 
         .filter((line) => line.trim().length > 0)
         .map((line) => JSON.parse(line) as { jsonrpc?: string; error?: { code?: unknown } });
       assert(payloads.length > 0, "expected at least one JSON payload");
-      const permissionError = payloads.find(
+      const promptError = payloads.find(
         (payload) => payload.jsonrpc === "2.0" && typeof payload.error?.code === "number",
       );
-      assert(permissionError, `expected ACP error response in output:\n${result.stdout}`);
+      assert(promptError, `expected ACP error response in output:\n${result.stdout}`);
     } finally {
       await fs.rm(cwd, { recursive: true, force: true });
     }
@@ -4444,60 +4210,6 @@ test("integration helper native: failed queue retirement retains HOME and body f
       await fs.rm(fixtureHome, { recursive: true, force: true });
     }
   }
-});
-
-test("integration: warm queue owner does not retain per-request permission policy", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
-
-    try {
-      const created = await runCli(
-        [...baseAgentArgs(cwd), "--format", "json", "sessions", "new"],
-        homeDir,
-      );
-      assert.equal(created.code, 0, created.stderr);
-
-      const first = await runCli(
-        [
-          ...baseAgentArgs(cwd),
-          "--policy",
-          '{"escalate":["execute"]}',
-          "--format",
-          "quiet",
-          "--ttl",
-          "5",
-          "prompt",
-          "permission execute Bash",
-        ],
-        homeDir,
-      );
-      assert.equal(first.code, 5, first.stderr);
-      assert.match(first.stdout, /permission selected:reject/);
-
-      const second = await runCli(
-        [
-          ...baseAgentArgs(cwd),
-          "--format",
-          "quiet",
-          "--ttl",
-          "5",
-          "prompt",
-          "permission execute Bash",
-        ],
-        homeDir,
-      );
-      assert.equal(second.code, 0, second.stderr);
-      assert.match(second.stdout, /permission selected:allow/);
-
-      const closed = await runCli(
-        [...baseAgentArgs(cwd), "--format", "json", "sessions", "close"],
-        homeDir,
-      );
-      assert.equal(closed.code, 0, closed.stderr);
-    } finally {
-      await fs.rm(cwd, { recursive: true, force: true });
-    }
-  });
 });
 
 test("integration: config agent command with flags is split correctly and stores protocol version", async () => {
@@ -5901,47 +5613,6 @@ test("integration: a warm owner does not reapply its startup model to later turn
     }
   });
 });
-
-for (const [firstApproved, operation] of [
-  [false, "permission"],
-  [true, "permission"],
-  [false, "write"],
-] as const) {
-  test(`integration: warm-owner permission accounting is per turn (${operation}, first approved: ${firstApproved})`, async () => {
-    await withTempHome(async (homeDir) => {
-      const base = [
-        "--agent",
-        LOAD_CAPABLE_MOCK_AGENT_COMMAND,
-        "--cwd",
-        homeDir,
-        "--ttl",
-        "60",
-        "--format",
-        "quiet",
-      ];
-      const created = await runCli([...base, "sessions", "new"], homeDir);
-      assert.equal(created.code, 0, JSON.stringify(created));
-      try {
-        for (const approved of [firstApproved, !firstApproved, firstApproved]) {
-          const result = await runCli(
-            [
-              ...base,
-              approved ? "--approve-all" : "--deny-all",
-              "prompt",
-              operation === "write"
-                ? `write ${path.join(homeDir, "write.txt")} synthetic`
-                : "permission edit synthetic",
-            ],
-            homeDir,
-          );
-          assert.equal(result.code, approved ? 0 : 5, JSON.stringify(result));
-        }
-      } finally {
-        await runCli([...base, "sessions", "close"], homeDir);
-      }
-    });
-  });
-}
 
 test("integration: empty accepted config replies preserve controls across set, prompt, and reconnect", async () => {
   await withTempHome(async (homeDir) => {

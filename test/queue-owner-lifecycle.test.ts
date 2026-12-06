@@ -300,7 +300,6 @@ async function withQueueOwnerHome(
             [CLI_PATH, "__queue-owner"],
             JSON.stringify({
               sessionId: record.acpxRecordId,
-              permissionMode: "approve-reads",
             }),
           );
         },
@@ -765,7 +764,6 @@ describe("queue owner lifecycle — graceful SIGTERM shutdown", () => {
           const running = assert.rejects(
             runSessionQueueOwner({
               sessionId: record.acpxRecordId,
-              permissionMode: "approve-reads",
               ttlMs: 0,
             }),
             QueueLeaseGuardSettlementError,
@@ -778,7 +776,7 @@ describe("queue owner lifecycle — graceful SIGTERM shutdown", () => {
               socket.on("error", () => {});
               socket.resume();
               socket.write(
-                `${JSON.stringify({ type: "submit_prompt", requestId: "guard-failure", message: "sleep 10000", permissionMode: "approve-reads", waitForCompletion: true })}\n`,
+                `${JSON.stringify({ type: "submit_prompt", requestId: "guard-failure", message: "sleep 10000", waitForCompletion: true })}\n`,
               );
             }
             await running;
@@ -797,7 +795,7 @@ describe("queue owner lifecycle — graceful SIGTERM shutdown", () => {
   it("releases its lease when session setup fails before the socket starts", async () => {
     await withTempHome("acpx-lifecycle-setup-", async (homeDir) => {
       const sessionId = "missing-owner-session";
-      await assert.rejects(runSessionQueueOwner({ sessionId, permissionMode: "approve-reads" }));
+      await assert.rejects(runSessionQueueOwner({ sessionId }));
       assert.equal(await fileExists(queueLockFilePath(sessionId, homeDir)), false);
     });
   });
@@ -993,7 +991,7 @@ describe("queue owner lifecycle — bridge process death on SIGTERM", () => {
             const lines = fixture.lines(socket);
             const iter = lines[Symbol.asyncIterator]();
             socket.write(
-              `${JSON.stringify({ type: "submit_prompt", requestId: "rescue", message: "stream-sleep 10000 prompt-ready", permissionMode: "approve-reads", waitForCompletion: true })}\n`,
+              `${JSON.stringify({ type: "submit_prompt", requestId: "rescue", message: "stream-sleep 10000 prompt-ready", waitForCompletion: true })}\n`,
             );
             assert.equal((await waitForQueueMessage(iter, () => true)).type, "accepted");
             state.bridge = await fixture.observeBridge();
@@ -1080,7 +1078,6 @@ describe("queue owner lifecycle — bridge process death on SIGTERM", () => {
           type: "submit_prompt",
           requestId: "req-bridge-test",
           message: "sleep 10000",
-          permissionMode: "approve-reads",
           waitForCompletion: true,
         })}\n`,
       );
@@ -1175,7 +1172,6 @@ describe("queue owner lifecycle — bridge process death on SIGTERM", () => {
           type: "submit_prompt",
           requestId: "req-open-socket-test",
           message: "stream-sleep 10000 prompt-ready",
-          permissionMode: "approve-reads",
           waitForCompletion: true,
         })}\n`,
       );

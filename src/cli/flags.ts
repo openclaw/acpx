@@ -1,5 +1,5 @@
 import path from "node:path";
-import { InvalidArgumentError } from "commander";
+import { InvalidArgumentError, Option } from "commander";
 import type { Command } from "commander";
 import { splitCommandLine } from "../acp/client-process.js";
 import {
@@ -13,32 +13,18 @@ import type { SystemPromptOption } from "../runtime/engine/session-options.js";
 import { DEFAULT_QUEUE_OWNER_TTL_MS } from "../session/session.js";
 import {
   AUTH_POLICIES,
-  NON_INTERACTIVE_PERMISSION_POLICIES,
   OUTPUT_FORMATS,
   type AuthPolicy,
-  type NonInteractivePermissionPolicy,
   type OutputFormat,
   type OutputPolicy,
-  type PermissionMode,
 } from "../types.js";
 import type { ResolvedAcpxConfig } from "./config.js";
 import { toTimerMilliseconds } from "./timer-duration.js";
 
-export type PermissionFlags = {
-  approveAll?: boolean;
-  approveReads?: boolean;
-  denyAll?: boolean;
-};
-
-export function hasExplicitPermissionModeFlag(flags: PermissionFlags): boolean {
-  return flags.approveAll === true || flags.approveReads === true || flags.denyAll === true;
-}
-
-export type GlobalFlags = PermissionFlags & {
+export type GlobalFlags = {
   agent?: string;
   cwd: string;
   authPolicy?: AuthPolicy;
-  nonInteractivePermissions: NonInteractivePermissionPolicy;
   jsonStrict?: boolean;
   suppressReads?: boolean;
   fs?: boolean;
@@ -52,7 +38,6 @@ export type GlobalFlags = PermissionFlags & {
   maxTurns?: number;
   systemPrompt?: SystemPromptOption;
   promptRetries?: number;
-  permissionPolicy?: string;
 };
 
 export type PromptFlags = {
@@ -146,15 +131,6 @@ export function parseAuthPolicy(value: string): AuthPolicy {
     );
   }
   return value as AuthPolicy;
-}
-
-export function parseNonInteractivePermissionPolicy(value: string): NonInteractivePermissionPolicy {
-  if (!NON_INTERACTIVE_PERMISSION_POLICIES.includes(value as NonInteractivePermissionPolicy)) {
-    throw new InvalidArgumentError(
-      `Invalid non-interactive permission policy "${value}". Expected one of: ${NON_INTERACTIVE_PERMISSION_POLICIES.join(", ")}`,
-    );
-  }
-  return value as NonInteractivePermissionPolicy;
 }
 
 export function parseTimeoutSeconds(value: string): number {
@@ -299,33 +275,20 @@ export function parsePromptRetries(value: string): number {
   return parsed;
 }
 
-export function resolvePermissionMode(
-  flags: PermissionFlags,
-  defaultMode: PermissionMode,
-): PermissionMode {
-  const selected = [flags.approveAll, flags.approveReads, flags.denyAll].filter(Boolean).length;
+const RETIRED_PERMISSION_MESSAGE =
+  "acpx no longer gates agent tool permissions; agents run with their own permissions.";
 
-  if (selected > 1) {
-    throw new InvalidArgumentError(
-      "Use only one permission mode: --approve-all, --approve-reads, or --deny-all",
-    );
-  }
-
-  if (flags.approveAll) {
-    return "approve-all";
-  }
-  if (flags.approveReads) {
-    return "approve-reads";
-  }
-  if (flags.denyAll) {
-    return "deny-all";
-  }
-
-  return defaultMode;
+// Retired permission modes. --approve-all matches the only behavior and stays accepted;
+// restrictive modes fail in resolveGlobalFlags so a read-only run never silently gains write access.
+export function addRetiredPermissionFlags(command: Command): Command {
+  return command
+    .addOption(new Option("--approve-all").hideHelp())
+    .addOption(new Option("--approve-reads").hideHelp())
+    .addOption(new Option("--deny-all").hideHelp());
 }
 
 export function addGlobalFlags(command: Command): Command {
-  return command
+  return addRetiredPermissionFlags(command)
     .option("--agent <command>", "Raw ACP agent command (escape hatch)")
     .option("--cwd <dir>", "Working directory", process.cwd())
     .option(
@@ -333,19 +296,6 @@ export function addGlobalFlags(command: Command): Command {
       "Authentication policy: skip or fail when auth is required",
       parseAuthPolicy,
     )
-    .option("--approve-all", "Auto-approve all permission requests")
-    .option("--approve-reads", "Auto-approve read/search requests and prompt for writes")
-    .option("--deny-all", "Deny all permission requests")
-    .option(
-      "--non-interactive-permissions <policy>",
-      "When prompting is unavailable: deny or fail",
-      parseNonInteractivePermissionPolicy,
-    )
-    .option(
-      "--permission-policy <json-or-file>",
-      "Permission policy JSON or path (autoApprove, autoDeny, escalate, defaultAction)",
-    )
-    .option("--policy <json-or-file>", "Alias for --permission-policy")
     .option("--format <fmt>", "Output format: text, json, quiet", parseOutputFormat)
     .option("--suppress-reads", "Suppress raw read-file contents in output")
     .option("--model <id>", "Agent model id")
@@ -481,6 +431,14 @@ export function addExecConfigOption(
 
 export function resolveGlobalFlags(command: Command, config: ResolvedAcpxConfig): GlobalFlags {
   const opts = command.optsWithGlobals<Record<string, unknown>>();
+  for (const [key, flag] of [
+    ["approveReads", "--approve-reads"],
+    ["denyAll", "--deny-all"],
+  ] as const) {
+    if (opts[key] === true) {
+      throw new InvalidArgumentError(`${RETIRED_PERMISSION_MESSAGE} Remove ${flag}.`);
+    }
+  }
   const format = parseOutputFormat(
     opts.json === true ? "json" : (stringOption(opts.format) ?? config.format ?? "text"),
   );
@@ -492,11 +450,6 @@ export function resolveGlobalFlags(command: Command, config: ResolvedAcpxConfig)
     agent: resolveAgentOverride(stringOption(opts.agent)),
     cwd: resolveCwdOption(opts.cwd),
     authPolicy: resolveAuthPolicy(opts.authPolicy, config),
-    nonInteractivePermissions: resolveNonInteractivePermissions(
-      opts.nonInteractivePermissions,
-      config,
-    ),
-    permissionPolicy: resolvePermissionPolicyOption(opts),
     jsonStrict,
     suppressReads: opts.suppressReads === true,
     fs: resolveCapabilityOption(opts.fs),
@@ -510,9 +463,6 @@ export function resolveGlobalFlags(command: Command, config: ResolvedAcpxConfig)
     maxTurns: numberOption(opts.maxTurns),
     systemPrompt: resolveSystemPromptFlag(opts),
     promptRetries: numberOption(opts.promptRetries),
-    approveAll: opts.approveAll ? true : undefined,
-    approveReads: opts.approveReads ? true : undefined,
-    denyAll: opts.denyAll ? true : undefined,
   };
 }
 
@@ -523,27 +473,6 @@ function resolveCwdOption(value: unknown): string {
 function resolveAuthPolicy(optsValue: unknown, config: ResolvedAcpxConfig): AuthPolicy {
   const value = stringOption(optsValue);
   return value === undefined ? config.authPolicy : parseAuthPolicy(value);
-}
-
-function resolveNonInteractivePermissions(
-  optsValue: unknown,
-  config: ResolvedAcpxConfig,
-): NonInteractivePermissionPolicy {
-  const value = stringOption(optsValue);
-  return value === undefined
-    ? config.nonInteractivePermissions
-    : parseNonInteractivePermissionPolicy(value);
-}
-
-function resolvePermissionPolicyOption(opts: Record<string, unknown>): string | undefined {
-  const primary = stringOption(opts.permissionPolicy);
-  const alias = stringOption(opts.policy);
-  if (primary !== undefined && alias !== undefined && primary !== alias) {
-    throw new InvalidArgumentError(
-      "Use only one permission policy flag: --permission-policy or --policy",
-    );
-  }
-  return primary ?? alias;
 }
 
 function resolveCapabilityOption(value: unknown): boolean | undefined {

@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { root, type Root } from "@openclaw/fs-safe/root";
-import { PermissionPromptUnavailableError } from "../src/errors.js";
 import { FileSystemHandlers } from "../src/filesystem.js";
 import type { ClientOperation } from "../src/types.js";
 
@@ -32,7 +31,7 @@ for (const rootSpelling of ["temporary", "canonical", "symlink"] as const) {
           }
           // path.join would erase the traversal before it reaches the handler.
           const requested = `${cwd}/alias/../target.txt`;
-          const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-all" });
+          const handlers = new FileSystemHandlers({ cwd });
           if (operation === "read") {
             const result = await handlers.readTextFile({ sessionId: "synthetic", path: requested });
             assert.equal(result.content, await fs.readFile(requested, "utf8"));
@@ -61,7 +60,7 @@ test("file handlers retain ordinary parent traversal without a symlink", async (
     const target = path.join(cwd, "target.txt");
     await fs.writeFile(target, "root target");
     const requested = `${cwd}${path.sep}nested${path.sep}..${path.sep}target.txt`;
-    const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-all" });
+    const handlers = new FileSystemHandlers({ cwd });
     assert.equal(
       (await handlers.readTextFile({ sessionId: "synthetic", path: requested })).content,
       "root target",
@@ -88,7 +87,7 @@ for (const existing of [true, false]) {
       const controller = new AbortController();
       const revoked = new Error("write authority revoked");
       const workspace = await root(cwd, { assertBeforeMutation: () => controller.abort(revoked) });
-      const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-all" });
+      const handlers = new FileSystemHandlers({ cwd });
       (handlers as unknown as { workspace: Promise<Root> }).workspace = Promise.resolve(workspace);
       await assert.rejects(
         handlers.writeTextFile(
@@ -122,7 +121,7 @@ test("writeTextFile closes an admitted handle without writing after authority ex
       controller.abort(new Error("expired after open"));
       return opened;
     };
-    const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-all" });
+    const handlers = new FileSystemHandlers({ cwd });
     (handlers as unknown as { workspace: Promise<Root> }).workspace = Promise.resolve(workspace);
     await assert.rejects(
       handlers.writeTextFile(
@@ -155,7 +154,7 @@ for (const kind of ["file", "directory"] as const) {
         const alias = path.join(cwd, "alias");
         await fs.symlink(kind === "file" ? target : outside, alias);
         const requested = kind === "file" ? alias : path.join(alias, "target.txt");
-        const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-all" });
+        const handlers = new FileSystemHandlers({ cwd });
         await assert.rejects(handlers.readTextFile({ sessionId: "synthetic", path: requested }));
         await assert.rejects(
           handlers.writeTextFile({
@@ -188,7 +187,7 @@ test(
   async () => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-fs-compatible-"));
     try {
-      const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-all" });
+      const handlers = new FileSystemHandlers({ cwd });
       for (const name of ["..notes", "~/notes", "c:notes"]) {
         const file = path.join(cwd, name);
         await fs.mkdir(path.dirname(file), { recursive: true });
@@ -232,7 +231,7 @@ test("ACP file reads preserve content larger than fs-safe's default limit", asyn
     const content = "x".repeat(16 * 1024 * 1024 + 1);
     const file = path.join(cwd, "large.txt");
     await fs.writeFile(file, content);
-    const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-reads" });
+    const handlers = new FileSystemHandlers({ cwd });
     assert.equal(
       (await handlers.readTextFile({ sessionId: "synthetic", path: file })).content,
       content,
@@ -251,7 +250,6 @@ test("readTextFile respects line/limit and logs operations", async () => {
     const ops: ClientOperation[] = [];
     const handlers = new FileSystemHandlers({
       cwd: tmp,
-      permissionMode: "approve-reads",
       onOperation: (operation) => ops.push(operation),
     });
 
@@ -278,7 +276,7 @@ test("readTextFile preserves window defaults and newline bytes", async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-fs-read-window-"));
   try {
     const file = path.join(cwd, "notes.txt");
-    const handlers = new FileSystemHandlers({ cwd, permissionMode: "approve-reads" });
+    const handlers = new FileSystemHandlers({ cwd });
     const content = "one\ntwo\nthree\nfour\n";
     await fs.writeFile(file, content);
     for (const { selectors, expected } of [
@@ -314,85 +312,12 @@ test("readTextFile preserves window defaults and newline bytes", async () => {
   }
 });
 
-test("readTextFile is denied in deny-all mode", async () => {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-fs-test-"));
-  try {
-    const filePath = path.join(tmp, "notes.txt");
-    await fs.writeFile(filePath, "hello", "utf8");
-
-    const handlers = new FileSystemHandlers({
-      cwd: tmp,
-      permissionMode: "deny-all",
-    });
-
-    await assert.rejects(
-      handlers.readTextFile({
-        sessionId: "session-1",
-        path: filePath,
-      }),
-      /Permission denied for fs\/read_text_file/,
-    );
-  } finally {
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test("writeTextFile prompts in approve-reads mode and can deny", async () => {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-fs-test-"));
-  try {
-    let confirmCalls = 0;
-    const handlers = new FileSystemHandlers({
-      cwd: tmp,
-      permissionMode: "approve-reads",
-      confirmWrite: async () => {
-        confirmCalls += 1;
-        return false;
-      },
-    });
-
-    await assert.rejects(
-      handlers.writeTextFile({
-        sessionId: "session-1",
-        path: path.join(tmp, "blocked.txt"),
-        content: "blocked",
-      }),
-      /Permission denied for fs\/write_text_file/,
-    );
-    assert.equal(confirmCalls, 1);
-  } finally {
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test("writeTextFile fails when prompt is unavailable and policy is fail", async () => {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-fs-test-"));
-  try {
-    const handlers = new FileSystemHandlers({
-      cwd: tmp,
-      permissionMode: "approve-reads",
-      nonInteractivePermissions: "fail",
-    });
-
-    await assert.rejects(
-      handlers.writeTextFile({
-        sessionId: "session-1",
-        path: path.join(tmp, "blocked.txt"),
-        content: "blocked",
-      }),
-      PermissionPromptUnavailableError,
-    );
-  } finally {
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
-});
-
 test("writeTextFile blocks paths outside cwd subtree", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-fs-test-"));
   try {
     const outside = path.resolve(tmp, "..", "outside.txt");
     const handlers = new FileSystemHandlers({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     await assert.rejects(
@@ -413,7 +338,6 @@ test("readTextFile requires absolute paths", async () => {
   try {
     const handlers = new FileSystemHandlers({
       cwd: tmp,
-      permissionMode: "approve-reads",
     });
 
     await assert.rejects(

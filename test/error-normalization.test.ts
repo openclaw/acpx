@@ -5,12 +5,7 @@ import {
   normalizeOutputError,
   isAcpResourceNotFoundError,
 } from "../src/acp/error-normalization.js";
-import {
-  AgentSpawnError,
-  PermissionPromptUnavailableError,
-  QueueConnectionError,
-  AuthPolicyError,
-} from "../src/errors.js";
+import { AgentSpawnError, QueueConnectionError, AuthPolicyError } from "../src/errors.js";
 
 test("normalizeOutputError preserves spawn ENOENT as an additive detail", () => {
   const cause = Object.assign(new Error("spawn custom-agent ENOENT"), {
@@ -40,16 +35,6 @@ test("normalizeOutputError keeps non-ENOENT spawn failures generic", () => {
   assert.equal(normalized.code, "RUNTIME");
   assert.equal(normalized.detailCode, undefined);
   assert.equal(normalized.message, "Failed to spawn agent command: custom-agent");
-});
-
-test("normalizeOutputError maps permission prompt unavailable errors", () => {
-  const normalized = normalizeOutputError(new PermissionPromptUnavailableError(), {
-    origin: "runtime",
-  });
-
-  assert.equal(normalized.code, "PERMISSION_PROMPT_UNAVAILABLE");
-  assert.equal(normalized.origin, "runtime");
-  assert.match(normalized.message, /Permission prompt unavailable/i);
 });
 
 test("normalizeOutputError maps ACP resource not found errors to NO_SESSION", () => {
@@ -184,6 +169,5 @@ test("exitCodeForOutputErrorCode maps machine codes to stable exits", () => {
   assert.equal(exitCodeForOutputErrorCode("TIMEOUT"), 3);
   assert.equal(exitCodeForOutputErrorCode("NO_SESSION"), 4);
   assert.equal(exitCodeForOutputErrorCode("PERMISSION_DENIED"), 5);
-  assert.equal(exitCodeForOutputErrorCode("PERMISSION_PROMPT_UNAVAILABLE"), 5);
   assert.equal(exitCodeForOutputErrorCode("RUNTIME"), 1);
 });

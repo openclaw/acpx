@@ -9,6 +9,10 @@ date: 2026-03-28
 
 ## Status
 
+Superseded. acpx no longer gates agent tool permissions, and flow `permissions`
+requirements are ignored. See [Permissions](permissions.md). The rest of this
+document is kept as history.
+
 This document specifies the intended flow permission model.
 
 It is a design target for `acpx` flows and should not be read as if every part

@@ -49,7 +49,6 @@ async function captureLaunch(
     client = new AcpClient({
       ...normalizeAgentCommandInput([command, ...literalArgs]),
       cwd,
-      permissionMode: "deny-all",
       agentProcessEnv: env,
       processLifecycle: {
         onBeforeSpawn(launch) {

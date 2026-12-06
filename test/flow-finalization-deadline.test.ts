@@ -21,7 +21,6 @@ for (const boundary of ["serialization", "artifact"] as const) {
     await withTempHome("acpx-flow-finalization-", async (home) => {
       const runner = new FlowRunner({
         outputRoot: path.join(home, "runs"),
-        permissionMode: "deny-all",
         resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: home }),
       });
       const entered = gate();

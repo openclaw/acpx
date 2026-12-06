@@ -116,17 +116,11 @@ Use `quiet` when you only want the final assistant text:
 SUMMARY=$(acpx --format quiet codex exec 'one-line summary of this branch')
 ```
 
-## 9. Lock down permissions
+## 9. Permissions
 
-By default, `acpx` auto-approves reads and prompts for writes. Tighten or relax:
-
-```bash
-acpx --approve-all  codex 'apply the patch and run tests'
-acpx --deny-all     codex 'analyze this code without using any tools'
-acpx --non-interactive-permissions fail codex …   # fail instead of deny when no TTY
-```
-
-[Permissions](permissions.md) has the full policy table.
+`acpx` approves the agent's permission requests during a prompt. Tool approval
+and sandboxing belong to the agent itself; configure them there, or run the
+agent inside an external sandbox. See [Permissions](permissions.md).
 
 ## Where to next
 

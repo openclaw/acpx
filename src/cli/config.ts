@@ -5,13 +5,7 @@ import path from "node:path";
 import { renderArgvIdentity } from "../acp/client-process.js";
 import { DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
-import type {
-  AuthPolicy,
-  McpServer,
-  NonInteractivePermissionPolicy,
-  OutputFormat,
-  PermissionMode,
-} from "../types.js";
+import type { AuthPolicy, McpServer, OutputFormat } from "../types.js";
 import { toTimerMilliseconds } from "./timer-duration.js";
 
 export type ResolvedAgentConfig = {
@@ -23,8 +17,6 @@ type ConfigAgentEntry = { command: string } | { argv: string[] };
 
 type ConfigFileShape = {
   defaultAgent?: unknown;
-  defaultPermissions?: unknown;
-  nonInteractivePermissions?: unknown;
   authPolicy?: unknown;
   ttl?: unknown;
   timeout?: unknown;
@@ -38,8 +30,6 @@ type ConfigFileShape = {
 
 export type ResolvedAcpxConfig = {
   defaultAgent: string;
-  defaultPermissions: PermissionMode;
-  nonInteractivePermissions: NonInteractivePermissionPolicy;
   authPolicy: AuthPolicy;
   ttlMs: number;
   timeoutMs?: number;
@@ -63,21 +53,10 @@ export type LoadResolvedConfigOptions = {
 
 const DEFAULT_TIMEOUT_MS = undefined;
 const DEFAULT_TTL_MS = 300_000;
-const DEFAULT_PERMISSION_MODE: PermissionMode = "approve-reads";
-const DEFAULT_NON_INTERACTIVE_PERMISSION_POLICY: NonInteractivePermissionPolicy = "deny";
 const DEFAULT_AUTH_POLICY: AuthPolicy = "skip";
 const DEFAULT_OUTPUT_FORMAT: OutputFormat = "text";
 const DEFAULT_QUEUE_MAX_DEPTH = 16;
 const DEFAULT_DISABLE_EXEC = false;
-const VALID_PERMISSION_MODES = new Set<PermissionMode>([
-  "approve-all",
-  "approve-reads",
-  "deny-all",
-]);
-const VALID_NON_INTERACTIVE_PERMISSION_POLICIES = new Set<NonInteractivePermissionPolicy>([
-  "deny",
-  "fail",
-]);
 const VALID_AUTH_POLICIES = new Set<AuthPolicy>(["skip", "fail"]);
 const VALID_OUTPUT_FORMATS = new Set<OutputFormat>(["text", "json", "quiet"]);
 
@@ -131,36 +110,6 @@ function parseQueueMaxDepth(value: unknown, sourcePath: string): number | undefi
     throw new Error(`Invalid config queueMaxDepth in ${sourcePath}: expected positive integer`);
   }
   return value as number;
-}
-
-function parsePermissionMode(value: unknown, sourcePath: string): PermissionMode | undefined {
-  if (value == null) {
-    return undefined;
-  }
-  if (typeof value !== "string" || !VALID_PERMISSION_MODES.has(value as PermissionMode)) {
-    throw new Error(
-      `Invalid config defaultPermissions in ${sourcePath}: expected approve-all, approve-reads, or deny-all`,
-    );
-  }
-  return value as PermissionMode;
-}
-
-function parseNonInteractivePermissionPolicy(
-  value: unknown,
-  sourcePath: string,
-): NonInteractivePermissionPolicy | undefined {
-  if (value == null) {
-    return undefined;
-  }
-  if (
-    typeof value !== "string" ||
-    !VALID_NON_INTERACTIVE_PERMISSION_POLICIES.has(value as NonInteractivePermissionPolicy)
-  ) {
-    throw new Error(
-      `Invalid config nonInteractivePermissions in ${sourcePath}: expected deny or fail`,
-    );
-  }
-  return value as NonInteractivePermissionPolicy;
 }
 
 function parseAuthPolicy(value: unknown, sourcePath: string): AuthPolicy | undefined {
@@ -341,6 +290,16 @@ function parseDisableExec(value: unknown, sourcePath: string): boolean | undefin
   return value;
 }
 
+// A restrictive retired mode must not silently become approve-all.
+function assertNoRestrictivePermissions(config: Record<string, unknown>, filePath: string): void {
+  const mode = config.defaultPermissions;
+  if (mode != null && mode !== "approve-all") {
+    throw new Error(
+      `Unsupported config defaultPermissions in ${filePath}: acpx no longer gates agent tool permissions. Remove defaultPermissions.`,
+    );
+  }
+}
+
 async function readConfigFile(filePath: string): Promise<ConfigFileShape | undefined> {
   try {
     const payload = await fs.readFile(filePath, "utf8");
@@ -357,6 +316,7 @@ async function readConfigFile(filePath: string): Promise<ConfigFileShape | undef
     if (!isObject(parsed)) {
       throw new Error(`Invalid config in ${filePath}: expected top-level JSON object`);
     }
+    assertNoRestrictivePermissions(parsed, filePath);
     return parsed;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
@@ -409,16 +369,6 @@ export async function loadResolvedConfig(
 
   const scalar = {
     defaultAgent: resolveScalar("defaultAgent", parseDefaultAgent, DEFAULT_AGENT_NAME),
-    defaultPermissions: resolveScalar(
-      "defaultPermissions",
-      parsePermissionMode,
-      DEFAULT_PERMISSION_MODE,
-    ),
-    nonInteractivePermissions: resolveScalar(
-      "nonInteractivePermissions",
-      parseNonInteractivePermissionPolicy,
-      DEFAULT_NON_INTERACTIVE_PERMISSION_POLICY,
-    ),
     authPolicy: resolveScalar("authPolicy", parseAuthPolicy, DEFAULT_AUTH_POLICY),
     ttlMs: resolveScalar("ttl", parseTtlMs, DEFAULT_TTL_MS),
     timeoutMs: resolveTimeoutMs(projectConfig, projectPath, globalConfig, globalPath),
@@ -503,8 +453,6 @@ function resolveMcpServers(
 
 export function toConfigDisplay(config: ResolvedAcpxConfig): {
   defaultAgent: string;
-  defaultPermissions: PermissionMode;
-  nonInteractivePermissions: NonInteractivePermissionPolicy;
   authPolicy: AuthPolicy;
   ttl: number;
   timeout: number | null;
@@ -523,8 +471,6 @@ export function toConfigDisplay(config: ResolvedAcpxConfig): {
 
   return {
     defaultAgent: config.defaultAgent,
-    defaultPermissions: config.defaultPermissions,
-    nonInteractivePermissions: config.nonInteractivePermissions,
     authPolicy: config.authPolicy,
     ttl: config.ttlMs / 1_000,
     timeout: config.timeoutMs == null ? null : config.timeoutMs / 1_000,
@@ -555,8 +501,6 @@ export async function initGlobalConfigFile(): Promise<{
 
   const payload = {
     defaultAgent: DEFAULT_AGENT_NAME,
-    defaultPermissions: "approve-all",
-    nonInteractivePermissions: "deny",
     authPolicy: "skip",
     ttl: 300,
     timeout: null,

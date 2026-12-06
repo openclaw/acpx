@@ -1,8 +1,4 @@
-import {
-  AuthPolicyError,
-  PermissionDeniedError,
-  PermissionPromptUnavailableError,
-} from "../errors.js";
+import { AuthPolicyError, PermissionDeniedError } from "../errors.js";
 import {
   EXIT_CODES,
   OUTPUT_ERROR_CODES,
@@ -159,9 +155,6 @@ export function formatErrorMessage(error: unknown): string {
 export { extractAcpError, isAcpResourceNotFoundError };
 
 function mapErrorCode(error: unknown): OutputErrorCode | undefined {
-  if (error instanceof PermissionPromptUnavailableError) {
-    return "PERMISSION_PROMPT_UNAVAILABLE";
-  }
   if (error instanceof PermissionDeniedError) {
     return "PERMISSION_DENIED";
   }
@@ -248,7 +241,6 @@ export function isRetryablePromptError(error: unknown): boolean {
 function isNonRetryablePromptError(error: unknown): boolean {
   return (
     error instanceof PermissionDeniedError ||
-    error instanceof PermissionPromptUnavailableError ||
     isTimeoutLike(error) ||
     isNoSessionLike(error) ||
     isUsageLike(error)
@@ -264,7 +256,6 @@ export function exitCodeForOutputErrorCode(code: OutputErrorCode): ExitCode {
     case "NO_SESSION":
       return EXIT_CODES.NO_SESSION;
     case "PERMISSION_DENIED":
-    case "PERMISSION_PROMPT_UNAVAILABLE":
       return EXIT_CODES.PERMISSION_DENIED;
     case "RUNTIME":
     default:

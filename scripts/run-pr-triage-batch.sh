@@ -96,7 +96,7 @@ for raw in "$@"; do
   run_cmd=$(
     cat <<EOF
 cd $(printf '%q' "$REPO_ROOT") && \
-pnpm exec tsx src/cli.ts --approve-all flow run $(printf '%q' "$FLOW_FILE") --input-file $(printf '%q' "$input_file")
+pnpm exec tsx src/cli.ts flow run $(printf '%q' "$FLOW_FILE") --input-file $(printf '%q' "$input_file")
 EOF
   )
 

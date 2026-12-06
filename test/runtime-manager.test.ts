@@ -227,11 +227,6 @@ test("AcpRuntimeManager creates and resumes sessions through the client", async 
   const agentProcessEnv = { ACPX_TEST_RUNTIME_OVERLAY: "runtime-only" };
   const agentProcessEnvAllow = ["ACPX_TEST_ALLOWED"];
   const agentProcessEnvBlock = ["ACPX_TEST_HOST_TOKEN"];
-  const permissionPolicy = {
-    autoApprove: ["read"],
-    escalate: ["execute"],
-    defaultAction: "deny" as const,
-  };
   const lifecycle = {
     pid: 456,
     startedAt: "2026-01-01T00:00:00.000Z",
@@ -297,7 +292,6 @@ test("AcpRuntimeManager creates and resumes sessions through the client", async 
     createRuntimeOptions({
       cwd: "/workspace",
       sessionStore: store,
-      permissionPolicy,
       agentProcessEnv,
       agentProcessEnvAllow,
       agentProcessEnvBlock,
@@ -356,10 +350,6 @@ test("AcpRuntimeManager creates and resumes sessions through the client", async 
   );
   assert.equal(JSON.stringify(created).includes("runtime-only"), false);
   assert.equal(JSON.stringify(resumed).includes("runtime-only"), false);
-  assert.deepEqual(
-    constructedOptions.map((options) => options.permissionPolicy),
-    [permissionPolicy, permissionPolicy],
-  );
   assert.deepEqual(
     constructedOptions.map((options) => options.processLaunchScope),
     [
@@ -1195,10 +1185,6 @@ test("AcpRuntimeManager persists prompt response usage and surfaces it in status
 });
 
 test("AcpRuntimeManager restores persisted session env when reconnecting startTurn", async () => {
-  const permissionPolicy = {
-    autoDeny: ["execute"],
-    defaultAction: "approve" as const,
-  };
   const record = makeSessionRecord({
     acpxRecordId: "turn-env-session",
     acpSessionId: "turn-env-sid",
@@ -1237,7 +1223,7 @@ test("AcpRuntimeManager restores persisted session env when reconnecting startTu
     setEventHandlers: () => {},
   };
   const manager = new AcpRuntimeManager(
-    createRuntimeOptions({ cwd: "/workspace", sessionStore: store, permissionPolicy }),
+    createRuntimeOptions({ cwd: "/workspace", sessionStore: store }),
     {
       clientFactory: (options) => {
         factoryCalls.push(options);
@@ -1261,10 +1247,6 @@ test("AcpRuntimeManager restores persisted session env when reconnecting startTu
       GIT_AUTHOR_EMAIL: "turn-env@example.local",
     },
   });
-  assert.deepEqual(
-    (factoryCalls[0] as { permissionPolicy?: unknown }).permissionPolicy,
-    permissionPolicy,
-  );
 });
 
 test("AcpRuntimeManager keeps reusable persistent clients pooled across turns and closes them on runtime close", async () => {
@@ -3514,10 +3496,6 @@ test("AcpRuntimeManager honors aborts requested before prompt starts after onesh
 });
 
 test("AcpRuntimeManager handles offline oneshot controls, status, close, and missing records", async () => {
-  const permissionPolicy = {
-    autoDeny: ["execute"],
-    defaultAction: "approve" as const,
-  };
   const record = makeSessionRecord({
     acpxRecordId: "offline-session:oneshot:1",
     acpSessionId: "offline-sid",
@@ -3529,7 +3507,7 @@ test("AcpRuntimeManager handles offline oneshot controls, status, close, and mis
   const setConfigSessions: string[] = [];
   const constructedOptions: Array<Record<string, unknown>> = [];
   const manager = new AcpRuntimeManager(
-    createRuntimeOptions({ cwd: "/workspace", sessionStore: store, permissionPolicy }),
+    createRuntimeOptions({ cwd: "/workspace", sessionStore: store }),
     {
       clientFactory: (options) => {
         constructedOptions.push(options);
@@ -3572,10 +3550,6 @@ test("AcpRuntimeManager handles offline oneshot controls, status, close, and mis
 
   assert.deepEqual(setModeSessions, ["fresh-offline", "fresh-offline"]);
   assert.deepEqual(setConfigSessions, ["fresh-offline"]);
-  assert.deepEqual(
-    constructedOptions.map((options) => options.permissionPolicy),
-    [permissionPolicy, permissionPolicy],
-  );
 
   const closed = await store.load("offline-session:oneshot:1");
   assert.equal(closed?.closed, true);
@@ -3588,10 +3562,6 @@ test("AcpRuntimeManager handles offline oneshot controls, status, close, and mis
 });
 
 test("AcpRuntimeManager closes the backend session when discarding persistent state", async () => {
-  const permissionPolicy = {
-    autoApprove: ["read"],
-    defaultAction: "deny" as const,
-  };
   const record = makeSessionRecord({
     acpxRecordId: "discard-session",
     acpSessionId: "discard-sid",
@@ -3604,7 +3574,7 @@ test("AcpRuntimeManager closes the backend session when discarding persistent st
   const closedSessionIds: string[] = [];
   const constructedOptions: Array<Record<string, unknown>> = [];
   const manager = new AcpRuntimeManager(
-    createRuntimeOptions({ cwd: "/workspace", sessionStore: store, permissionPolicy }),
+    createRuntimeOptions({ cwd: "/workspace", sessionStore: store }),
     {
       clientFactory: (options) => {
         constructedOptions.push(options);
@@ -3645,7 +3615,6 @@ test("AcpRuntimeManager closes the backend session when discarding persistent st
   assert.equal(startCalls, 1);
   assert.equal(closeCalls, 1);
   assert.deepEqual(closedSessionIds, ["discard-sid"]);
-  assert.deepEqual(constructedOptions[0]?.permissionPolicy, permissionPolicy);
   const closed = await store.load("discard-session");
   assert.equal(closed?.closed, true);
   assert.equal(typeof closed?.closedAt, "string");

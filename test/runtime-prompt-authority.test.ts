@@ -46,7 +46,6 @@ async function fixture(t: TestContext) {
     cwd: root,
     sessionStore: store,
     agentRegistry: createAgentRegistry({ overrides: { fixture: agentArgv } }),
-    permissionMode: "deny-all",
     processLifecycle,
   });
   const logs = async (name: string) =>
@@ -85,7 +84,6 @@ async function fixture(t: TestContext) {
         agentCommand: process.execPath,
         agentArgv,
         cwd: root,
-        permissionMode: "deny-all",
         processLifecycle,
       });
       clients.push(client);
@@ -283,7 +281,6 @@ test(
         () => {
           ready = true;
         },
-        undefined,
         undefined,
         {
           assertActive: () => {

@@ -24,7 +24,6 @@ test(
           fixture: [process.execPath, peer, "idle-eof", pidFile, path.join(cwd, "unused-trigger")],
         },
       }),
-      permissionMode: "approve-all",
       timeoutMs: 5_000,
     });
     const children: ChildProcess[] = [];

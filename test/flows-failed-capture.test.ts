@@ -248,7 +248,6 @@ async function fixture(home: string) {
       agentArgv: [process.execPath, PEER, receiptPath, path.join(home, "peer-session.json")],
       cwd,
     }),
-    permissionMode: "deny-all",
     defaultNodeTimeoutMs: 10_000,
     outputRoot,
   });

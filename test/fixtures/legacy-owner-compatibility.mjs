@@ -65,14 +65,12 @@ for (const supportsClose of [false, true]) {
       setContext() {},
       onAcpMessage() {},
       onError() {},
-      onPermissionEscalation() {},
       flush() {},
     };
     const prompt = () =>
       sendSession({
         sessionId,
         prompt: [{ type: "text", text: "compatibility" }],
-        permissionMode: "deny-all",
         ttlMs: 20_000,
         timeoutMs: 8_000,
         outputFormatter: formatter,

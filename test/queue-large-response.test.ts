@@ -97,7 +97,6 @@ async function withResponse(
         sessionId: lease.sessionId,
         requestId: "response-request",
         message: "small prompt",
-        permissionMode: "deny-all",
         waitForCompletion: true,
         signal: abort.signal,
         outputFormatter: {
@@ -106,7 +105,6 @@ async function withResponse(
             messages.push(message);
           },
           onError() {},
-          onPermissionEscalation() {},
           flush() {},
         },
       });

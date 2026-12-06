@@ -40,7 +40,6 @@ function queueRequest(prompt: unknown) {
     requestId: "resource-validation-request",
     message: "must not replace an invalid provided prompt",
     prompt,
-    permissionMode: "deny-all",
     waitForCompletion: true,
   };
 }

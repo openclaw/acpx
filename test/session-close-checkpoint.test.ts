@@ -293,7 +293,6 @@ for (const leaseReleased of [false, true]) {
             output.push(message);
           },
           onError() {},
-          onPermissionEscalation() {},
           flush() {},
         };
         let promptStarted!: () => void;
@@ -304,7 +303,6 @@ for (const leaseReleased of [false, true]) {
           sessionId: record.acpxRecordId,
           requestId: "closing-turn",
           prompt: [{ type: "text", text: "hold" }],
-          permissionMode: "deny-all",
           outputFormatter: formatter,
           resumePolicy: "same-session-only",
           onPromptStarted: promptStarted,

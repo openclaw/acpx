@@ -59,7 +59,6 @@ function capture(messages: AcpJsonRpcMessage[]): OutputFormatter {
       messages.push(message);
     },
     onError() {},
-    onPermissionEscalation() {},
     flush() {},
   };
 }
@@ -146,7 +145,6 @@ async function fixture(
               sendSession({
                 sessionId: record.acpxRecordId,
                 prompt: [{ type: "text", text }],
-                permissionMode: "deny-all",
                 resumePolicy: "same-session-only",
                 ttlMs: scenario === "ttl" ? 150 : 60_000,
                 timeoutMs: 6000,

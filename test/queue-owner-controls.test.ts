@@ -121,7 +121,6 @@ function capture(
       deliveries?.push({ message, direction });
     },
     onError() {},
-    onPermissionEscalation() {},
     flush() {},
   };
 }
@@ -180,7 +179,6 @@ for (const control of ["mode", "model", "effort"]) {
         sendSession({
           sessionId: record.acpxRecordId,
           prompt: [{ type: "text", text: "state" }],
-          permissionMode: "deny-all",
           ttlMs: 60_000,
           queueOwnerArgs: [
             fileURLToPath(new URL("../src/cli.js", import.meta.url)),
@@ -262,7 +260,6 @@ test(
       const prompt = sendSession({
         sessionId: record.acpxRecordId,
         prompt: [{ type: "text", text: "hold" }],
-        permissionMode: "deny-all",
         ttlMs: 60_000,
         queueOwnerArgs: [fileURLToPath(new URL("../src/cli.js", import.meta.url)), "__queue-owner"],
         timeoutMs: 5_000,

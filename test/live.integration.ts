@@ -86,7 +86,6 @@ async function runLivePrompt(agent: string, prompt: unknown[]): Promise<string> 
       process.execPath,
       [
         CLI_PATH,
-        "--deny-all",
         "--no-fs",
         "--no-terminal",
         "--cwd",

@@ -1,12 +1,14 @@
 import { Command } from "commander";
-import { parseNonEmptyValue, parseOutputFormat, parseTimeoutSeconds } from "./flags.js";
+import {
+  addRetiredPermissionFlags,
+  parseNonEmptyValue,
+  parseOutputFormat,
+  parseTimeoutSeconds,
+} from "./flags.js";
 
 export function addCompareOptions(command: Command): Command {
-  return command
+  return addRetiredPermissionFlags(command)
     .option("--cwd <dir>", "Target workspace")
-    .option("--approve-all", "Auto-approve all permission requests")
-    .option("--approve-reads", "Auto-approve read/search requests and prompt for writes")
-    .option("--deny-all", "Deny all permission requests")
     .option("--timeout <seconds>", "Per-agent timeout in seconds", parseTimeoutSeconds)
     .option("--format <fmt>", "Output format: text, json, quiet", parseOutputFormat)
     .option("--json", "Alias for --format json")

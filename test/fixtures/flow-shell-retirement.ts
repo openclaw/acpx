@@ -190,7 +190,6 @@ async function runHost(): Promise<void> {
       });
       const runner = new FlowRunner({
         resolveAgent: () => ({ agentName: "synthetic", agentCommand: "unused", cwd: root }),
-        permissionMode: "deny-all",
         outputRoot: path.join(root, "runs"),
         defaultNodeTimeoutMs: 0,
       });

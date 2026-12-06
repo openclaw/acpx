@@ -5,14 +5,11 @@ import { createSharedAcpRuntime } from "../src/runtime.js";
 
 for (const ttlMs of [MAX_TIMER_DELAY_MS + 1, MAX_TIMER_DELAY_MS + 0.5, Number.MAX_VALUE]) {
   test(`shared runtime rejects unsupported rounded TTL ${ttlMs} before session work`, () => {
-    assert.throws(
-      () => createSharedAcpRuntime({ cwd: process.cwd(), permissionMode: "deny-all", ttlMs }),
-      {
-        name: "AcpRuntimeError",
-        code: "ACP_INVALID_RUNTIME_OPTION",
-        message: /ttlMs.*maximum supported timer delay/,
-      },
-    );
+    assert.throws(() => createSharedAcpRuntime({ cwd: process.cwd(), ttlMs }), {
+      name: "AcpRuntimeError",
+      code: "ACP_INVALID_RUNTIME_OPTION",
+      message: /ttlMs.*maximum supported timer delay/,
+    });
   });
 }
 
@@ -31,7 +28,6 @@ test("shared runtime retains existing TTL defaults, sentinels, and fractional ad
   ]) {
     const runtime = createSharedAcpRuntime({
       cwd: process.cwd(),
-      permissionMode: "deny-all",
       ttlMs,
     });
     await runtime.shutdown();

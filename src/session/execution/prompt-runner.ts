@@ -55,7 +55,6 @@ function buildDirectConnectedSessionOptions<T>(
     loadRecord: resolveSessionRecord,
     saveRecord: writeSessionRecord,
     mcpServers: options.mcpServers,
-    nonInteractivePermissions: options.nonInteractivePermissions,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

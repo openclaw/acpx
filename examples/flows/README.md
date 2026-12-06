@@ -26,7 +26,7 @@ acpx flow run examples/flows/echo.flow.ts \
 acpx flow run examples/flows/branch.flow.ts \
   --input-json '{"task":"FIX: add a regression test for the reconnect bug"}'
 
-acpx --approve-all flow run examples/flows/pr-triage/pr-triage.flow.ts \
+acpx flow run examples/flows/pr-triage/pr-triage.flow.ts \
   --input-json '{"repo":"openclaw/acpx","prNumber":150}'
 
 acpx flow run examples/flows/shell.flow.ts \
@@ -50,8 +50,8 @@ retain their repository. The launcher removes leading zeros, deduplicates each
 repository/PR pair, and validates the entire list before starting any run. PR
 numbers must be positive and no greater than `9007199254740991`, so the flow can
 represent their identity exactly. Each job gets separate input and log files.
-Like the direct PR-triage invocation, these jobs use `--approve-all` and can
-modify the selected GitHub PRs.
+Like the direct PR-triage invocation, these jobs can modify the selected GitHub
+PRs.
 
 Run the replay viewer from the repo root:
 
@@ -64,6 +64,3 @@ behavior.
 
 The PR-triage example can comment on or close real GitHub PRs if you run it
 against a live repository.
-
-The PR-triage example declares an explicit `approve-all` requirement, so it
-must be run with `--approve-all`.

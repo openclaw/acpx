@@ -27,7 +27,6 @@ function flushRunnableWork(): Promise<void> {
 function makeRunner(outputRoot: string): FlowRunner {
   return new FlowRunner({
     outputRoot,
-    permissionMode: "deny-all",
     resolveAgent: () => ({
       agentName: "unused",
       agentCommand: "unused",

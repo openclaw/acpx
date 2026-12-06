@@ -141,7 +141,7 @@ SessionQueueOwner.start = async (...args: Parameters<typeof SessionQueueOwner.st
 };
 
 try {
-  await runSessionQueueOwner({ sessionId, permissionMode: "deny-all", ttlMs: 0 });
+  await runSessionQueueOwner({ sessionId, ttlMs: 0 });
   await send({
     type: "done",
     phase,

@@ -39,7 +39,6 @@ async function fixture(t: TestContext, route: "config" | "legacy", holdFirst = t
         fixture: [process.execPath, "--import", import.meta.resolve("tsx"), peer, root, route],
       },
     }),
-    permissionMode: "deny-all",
     processLifecycle: {
       onSpawned: async ({ pid }) => {
         pids.push(pid);
@@ -323,7 +322,6 @@ for (const route of ["config", "legacy"] as const) {
         agentCommand: process.execPath,
         agentArgv: [process.execPath, "--import", import.meta.resolve("tsx"), peer, root, route],
         cwd: root,
-        permissionMode: "deny-all",
       });
       t.after(async () => {
         const pid = client.getAgentPid();

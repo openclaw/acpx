@@ -23,7 +23,6 @@ for (const launch of ["argv", "shell"] as const) {
     async (t) => {
       const manager = new TerminalManager({
         cwd: os.tmpdir(),
-        permissionMode: "approve-all",
         killGraceMs: 150,
       });
       const sibling = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {

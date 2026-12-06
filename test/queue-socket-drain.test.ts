@@ -57,7 +57,7 @@ async function withOwner(
 
 function submit(client: net.Socket, requestId: string): void {
   client.write(
-    `${JSON.stringify({ type: "submit_prompt", requestId, message: "fixture", permissionMode: "deny-all", waitForCompletion: true })}\n`,
+    `${JSON.stringify({ type: "submit_prompt", requestId, message: "fixture", waitForCompletion: true })}\n`,
   );
 }
 

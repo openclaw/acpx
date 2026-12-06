@@ -22,7 +22,6 @@ async function fixture(t: TestContext) {
   t.after(() => fs.rm(outputRoot, { recursive: true, force: true }));
   const runner = new FlowRunner({
     outputRoot,
-    permissionMode: "deny-all",
     resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: outputRoot }),
   });
   const store = (runner as unknown as { store: FlowRunStore }).store;

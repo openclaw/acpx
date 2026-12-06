@@ -7,8 +7,6 @@ import type { ResolvedAcpxConfig } from "../src/cli/config.js";
 
 const config: ResolvedAcpxConfig = {
   defaultAgent: "fast",
-  defaultPermissions: "deny-all",
-  nonInteractivePermissions: "deny",
   authPolicy: "skip",
   ttlMs: 0,
   queueMaxDepth: 16,

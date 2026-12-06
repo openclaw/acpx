@@ -6,14 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { TerminalManager } from "../src/acp/terminal-manager.js";
-import { PermissionPromptUnavailableError } from "../src/errors.js";
 
 test(
   "revoked terminal authority prevents a shell fallback spawn",
   { skip: process.platform === "win32", timeout: 10_000 },
   async () => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-fallback-authority-"));
-    const manager = new TerminalManager({ cwd, permissionMode: "approve-all" });
+    const manager = new TerminalManager({ cwd });
     const closed: Array<Promise<void>> = [];
     try {
       const marker = path.join(cwd, "fallback.txt");
@@ -65,7 +64,7 @@ test(
   { timeout: 10_000 },
   async (t) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-adoption-authority-"));
-    const manager = new TerminalManager({ cwd, permissionMode: "approve-all", killGraceMs: 10 });
+    const manager = new TerminalManager({ cwd, killGraceMs: 10 });
     let spawned: ChildProcess | undefined;
     let closed: Promise<void> | undefined;
     t.after(async () => {
@@ -132,7 +131,6 @@ test("terminal creation is admitted before operation callbacks can start shutdow
   let closing: Promise<void> | undefined;
   const manager = new TerminalManager({
     cwd,
-    permissionMode: "approve-all",
     onOperation: (operation) => {
       if (operation.method === "terminal/create" && operation.status === "running") {
         closing = manager.shutdown();
@@ -163,7 +161,7 @@ for (const failure of [new Error("synthetic adoption cleanup failure"), undefine
     { timeout: 10_000 },
     async () => {
       const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-adoption-failure-"));
-      const manager = new TerminalManager({ cwd, permissionMode: "approve-all", killGraceMs: 10 });
+      const manager = new TerminalManager({ cwd, killGraceMs: 10 });
       const controller = new AbortController();
       const release = manager.releaseTerminal.bind(manager);
       let firstRelease = true;
@@ -229,13 +227,10 @@ for (const failure of [new Error("synthetic adoption cleanup failure"), undefine
   );
 }
 
-for (const outcome of ["denied", "spawn-error", "cancelled"] as const) {
+for (const outcome of ["spawn-error", "cancelled"] as const) {
   test(`ordinary ${outcome} terminal creation does not fail shutdown`, async () => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-create-error-"));
-    const manager = new TerminalManager({
-      cwd,
-      permissionMode: outcome === "denied" ? "deny-all" : "approve-all",
-    });
+    const manager = new TerminalManager({ cwd });
     const controller = new AbortController();
     if (outcome === "cancelled") {
       controller.abort();
@@ -252,55 +247,6 @@ for (const outcome of ["denied", "spawn-error", "cancelled"] as const) {
     }
   });
 }
-
-test("shutdown joins another admitted creation after one creation fails", async () => {
-  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-create-cohort-"));
-  let approve = (_approved: boolean) => {};
-  const approval = new Promise<boolean>((resolve) => {
-    approve = resolve;
-  });
-  let entered = () => {};
-  const question = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const manager = new TerminalManager({
-    cwd,
-    permissionMode: "approve-reads",
-    confirmExecute: async (command) => {
-      if (command.includes("denied-first")) {
-        return false;
-      }
-      entered();
-      return await approval;
-    },
-  });
-  const denied = manager.createTerminal({ sessionId: "first", command: "denied-first", args: [] });
-  const pending = manager.createTerminal({
-    sessionId: "second",
-    command: process.execPath,
-    args: ["-e", "process.exit(0)"],
-  });
-  let settled = false;
-  const closing = manager.shutdown().then(() => {
-    settled = true;
-  });
-  try {
-    await Promise.all([assert.rejects(denied), question]);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(settled, false, "an earlier failure must not abandon the other creation");
-    approve(true);
-    const [created] = await Promise.all([pending, closing]);
-    await assert.rejects(
-      manager.terminalOutput({ sessionId: "second", ...created }),
-      /Unknown terminal/u,
-    );
-  } finally {
-    approve(false);
-    await Promise.allSettled([denied, pending, closing]);
-    await manager.shutdown();
-    await fs.rm(cwd, { recursive: true, force: true });
-  }
-});
 
 function getManagedStdio(
   manager: TerminalManager,
@@ -333,7 +279,6 @@ test("terminal commands do not inherit names the client blocks", async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-env-block-"));
   const manager = new TerminalManager({
     cwd,
-    permissionMode: "approve-all",
     inheritedEnv: { block: ["ACPX_TEST_TERMINAL_HOST_TOKEN"] },
   });
   try {
@@ -362,7 +307,6 @@ test("terminal manager create/output/wait/release lifecycle", async () => {
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -409,7 +353,7 @@ function createManagerWithOutputCeiling(raw: string | undefined): TerminalManage
     } else {
       process.env.ACPX_TERMINAL_MAX_OUTPUT_BYTES = raw;
     }
-    return new TerminalManager({ cwd: os.tmpdir(), permissionMode: "approve-all" });
+    return new TerminalManager({ cwd: os.tmpdir() });
   } finally {
     if (previous === undefined) {
       delete process.env.ACPX_TERMINAL_MAX_OUTPUT_BYTES;
@@ -632,7 +576,6 @@ test("terminal manager ignores child stdout and stderr pipe-death errors", async
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -673,7 +616,6 @@ test("terminal manager runs a no-arg shell command line from command", async (t)
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -706,7 +648,6 @@ test("terminal manager runs no-arg command lines with path arguments", async (t)
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -739,7 +680,6 @@ test("terminal manager runs no-arg command lines with shell quoting", async (t) 
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -772,7 +712,6 @@ test("terminal manager runs no-arg command lines with env assignments", async (t
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -805,7 +744,6 @@ test("terminal manager runs no-arg command lines with redirection", async (t) =>
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -833,7 +771,6 @@ test("terminal manager runs no-arg command lines with newline separators", async
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -868,7 +805,6 @@ test("terminal manager preserves explicit empty argv", async (t) => {
     await fs.writeFile(executable, "#!/bin/sh\necho empty-argv\n", { mode: 0o755 });
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -904,7 +840,6 @@ test("terminal manager preserves omitted argv for executable paths", async (t) =
     await fs.writeFile(executable, "#!/bin/sh\necho omitted-argv\n", { mode: 0o755 });
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -939,7 +874,6 @@ test("terminal manager parses quoted no-arg executable paths", async (t) => {
     await fs.writeFile(executable, "#!/bin/sh\necho quoted-no-arg-path\n", { mode: 0o755 });
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -974,7 +908,6 @@ test("terminal manager parses no-arg executable path command lines", async (t) =
     await fs.writeFile(executable, "#!/bin/sh\necho parsed-arg=$1\n", { mode: 0o755 });
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     const created = await manager.createTerminal({
@@ -1011,7 +944,6 @@ test("terminal manager does not shell fallback executable path spawn errors", as
     });
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     await assert.rejects(
@@ -1032,7 +964,7 @@ test(
   async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
     try {
-      const manager = new TerminalManager({ cwd: tmp, permissionMode: "approve-all" });
+      const manager = new TerminalManager({ cwd: tmp });
       const fileCwd = path.join(tmp, "cwd-file");
       await fs.writeFile(fileCwd, "not a directory\n");
       const cases = [
@@ -1089,7 +1021,6 @@ test("terminal manager does not split existing executable paths after spawn erro
     });
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
     });
 
     await assert.rejects(
@@ -1117,7 +1048,6 @@ test("terminal manager kills descendants of no-arg shell command lines", async (
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
       killGraceMs: 200,
     });
 
@@ -1162,7 +1092,6 @@ test("terminal manager releases shell command groups after wrapper exit", async 
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
       killGraceMs: 200,
     });
 
@@ -1207,7 +1136,6 @@ test("terminal manager preserves SIGTERM grace for shell groups after wrapper ex
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
       killGraceMs: 1_000,
     });
 
@@ -1248,7 +1176,6 @@ test("terminal manager kill sends termination and process exits", async () => {
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
       killGraceMs: 200,
     });
 
@@ -1404,55 +1331,6 @@ async function withHangingProcessListCommand<T>(run: () => Promise<T>): Promise<
   }
 }
 
-test("terminal manager prompts in approve-reads mode and can deny", async () => {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
-  try {
-    let confirmations = 0;
-    const manager = new TerminalManager({
-      cwd: tmp,
-      permissionMode: "approve-reads",
-      confirmExecute: async () => {
-        confirmations += 1;
-        return false;
-      },
-    });
-
-    await assert.rejects(
-      manager.createTerminal({
-        sessionId: "session-1",
-        command: process.execPath,
-        args: ["-e", "console.log('blocked')"],
-      }),
-      /Permission denied for terminal\/create/,
-    );
-    assert.equal(confirmations, 1);
-  } finally {
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test("terminal manager fails when prompt is unavailable and policy is fail", async () => {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
-  try {
-    const manager = new TerminalManager({
-      cwd: tmp,
-      permissionMode: "approve-reads",
-      nonInteractivePermissions: "fail",
-    });
-
-    await assert.rejects(
-      manager.createTerminal({
-        sessionId: "session-1",
-        command: process.execPath,
-        args: ["-e", "console.log('blocked')"],
-      }),
-      PermissionPromptUnavailableError,
-    );
-  } finally {
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
-});
-
 test("terminal manager wait_for_exit and release finish when process listing hangs", async (t) => {
   if (process.platform === "win32") {
     t.skip("POSIX process list hang assertion");
@@ -1463,7 +1341,6 @@ test("terminal manager wait_for_exit and release finish when process listing han
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
       processHelperTimeoutMs: 200,
     });
     const created = await manager.createTerminal({
@@ -1504,7 +1381,6 @@ test("terminal manager kill finishes when process listing hangs", async (t) => {
   try {
     const manager = new TerminalManager({
       cwd: tmp,
-      permissionMode: "approve-all",
       killGraceMs: 200,
       processHelperTimeoutMs: 200,
     });
@@ -1541,7 +1417,7 @@ test(
   { timeout: 10_000 },
   async (t) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-shutdown-"));
-    const manager = new TerminalManager({ cwd, permissionMode: "approve-all", killGraceMs: 10 });
+    const manager = new TerminalManager({ cwd, killGraceMs: 10 });
     const children: ChildProcess[] = [];
     const closed: Promise<void>[] = [];
     let enterSecond = () => {};

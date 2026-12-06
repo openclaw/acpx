@@ -98,7 +98,6 @@ export type {
   FlowShellExecution,
   FlowShellResult,
   FlowNodeDefinition,
-  FlowPermissionRequirements,
   FlowNodeOutcome,
   FlowNodeResult,
   FlowRunResult,
@@ -192,10 +191,7 @@ export class FlowRunner {
     this.resolveAgent = options.resolveAgent;
     this.defaultCwd = options.resolveAgent(undefined).cwd;
     this.connectionOptions = {
-      permissionMode: options.permissionMode,
       mcpServers: options.mcpServers,
-      nonInteractivePermissions: options.nonInteractivePermissions,
-      permissionPolicy: options.permissionPolicy,
       authCredentials: options.authCredentials,
       authPolicy: options.authPolicy,
       fs: options.fs,

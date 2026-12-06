@@ -98,11 +98,6 @@ test("FlowRunStore writes manifest, projections, flow snapshot, and trace events
       run: {
         title: () => "Dynamic title",
       },
-      permissions: {
-        requiredMode: "approve-all",
-        requireExplicitGrant: true,
-        reason: "store test",
-      },
       startAt: "prepare",
       nodes: {
         prepare: action({
@@ -159,11 +154,6 @@ test("FlowRunStore writes manifest, projections, flow snapshot, and trace events
     const flowSnapshot = JSON.parse(await fs.readFile(path.join(runDir, "flow.json"), "utf8")) as {
       schema: string;
       run?: { hasTitle?: boolean };
-      permissions?: {
-        requiredMode?: string;
-        requireExplicitGrant?: boolean;
-        reason?: string;
-      };
       nodes: Record<
         string,
         {
@@ -223,11 +213,6 @@ test("FlowRunStore writes manifest, projections, flow snapshot, and trace events
     assert.equal(manifest.paths.runProjection, "projections/run.json");
     assert.equal(flowSnapshot.schema, "acpx.flow-definition-snapshot.v1");
     assert.deepEqual(flowSnapshot.run, { hasTitle: true });
-    assert.deepEqual(flowSnapshot.permissions, {
-      requiredMode: "approve-all",
-      requireExplicitGrant: true,
-      reason: "store test",
-    });
     assert.equal(flowSnapshot.nodes.prepare?.nodeType, "action");
     assert.equal(flowSnapshot.nodes.prepare?.actionExecution, "function");
     assert.equal(flowSnapshot.nodes.prepare?.timeoutMs, 500);

@@ -51,9 +51,6 @@ const NOOP_OUTPUT_FORMATTER: OutputFormatter = {
   onError() {
     // no-op
   },
-  onPermissionEscalation() {
-    // no-op
-  },
   flush() {
     // no-op
   },
@@ -89,7 +86,6 @@ test(
           requestId,
           requireSharedRuntime: true,
           message: requestId,
-          permissionMode: "deny-all",
           outputFormatter: NOOP_OUTPUT_FORMATTER,
           waitForCompletion: true,
           onQueueAccepted: accept,
@@ -196,7 +192,6 @@ test(
         requestId: "host-request",
         requireSharedRuntime: true,
         message: "hello",
-        permissionMode: "deny-all",
         resumePolicy: "same-session-only",
         outputFormatter: NOOP_OUTPUT_FORMATTER,
         waitForCompletion: true,
@@ -248,7 +243,6 @@ test("pre-aborted shared submissions do not start an owner", async () => {
       sendSession({
         sessionId: "never-started",
         prompt: [{ type: "text", text: "hello" }],
-        permissionMode: "deny-all",
         outputFormatter: NOOP_OUTPUT_FORMATTER,
         signal: AbortSignal.abort(reason),
         queueOwnerArgs: ["missing-owner-entry.js"],
@@ -287,7 +281,6 @@ test(
         requestId: "host-request-survives-rpc-ids",
         requireSharedRuntime: true,
         prompt: [{ type: "text", text: "stream-sleep 100 shared-live" }],
-        permissionMode: "deny-all",
         outputFormatter: NOOP_OUTPUT_FORMATTER,
         resumePolicy: "same-session-only",
         ttlMs: 1,
@@ -354,7 +347,6 @@ test(
         const outcome = await sendSession({
           sessionId,
           prompt: [{ type: "text", text: "echo slow-owner-ok" }],
-          permissionMode: "deny-all",
           outputFormatter: NOOP_OUTPUT_FORMATTER,
           resumePolicy: "same-session-only",
           ttlMs: 1,
@@ -396,7 +388,6 @@ test("legacy owners reject shared submission and targeted cancellation before re
           sessionId,
           requestId: "new-request",
           message: "must not run",
-          permissionMode: "deny-all",
           outputFormatter: NOOP_OUTPUT_FORMATTER,
           waitForCompletion: true,
           requireSharedRuntime: true,
@@ -581,7 +572,6 @@ test("trySubmitToRunningOwner propagates typed queue prompt errors", async () =>
           await trySubmitToRunningOwner({
             sessionId,
             message: "hello",
-            permissionMode: "approve-reads",
             outputFormatter: NOOP_OUTPUT_FORMATTER,
             waitForCompletion: true,
           }),
@@ -746,7 +736,6 @@ test("trySubmitToRunningOwner surfaces protocol invalid JSON detail code", async
           await trySubmitToRunningOwner({
             sessionId,
             message: "hello",
-            permissionMode: "approve-reads",
             outputFormatter: NOOP_OUTPUT_FORMATTER,
             waitForCompletion: true,
           }),
@@ -790,7 +779,6 @@ test("trySubmitToRunningOwner surfaces disconnect-before-ack detail code", async
           await trySubmitToRunningOwner({
             sessionId,
             message: "hello",
-            permissionMode: "approve-reads",
             outputFormatter: NOOP_OUTPUT_FORMATTER,
             waitForCompletion: true,
           }),
@@ -841,7 +829,6 @@ test("trySubmitToRunningOwner rejects malformed JSON above the former response c
           await trySubmitToRunningOwner({
             sessionId,
             message: "hello",
-            permissionMode: "approve-reads",
             outputFormatter: NOOP_OUTPUT_FORMATTER,
             waitForCompletion: true,
           }),
@@ -921,9 +908,6 @@ test("trySubmitToRunningOwner streams queued lifecycle and returns result", asyn
       onError(params) {
         events.push(`error:${params.code}`);
       },
-      onPermissionEscalation(event) {
-        events.push(`permission:${event.toolCallId}`);
-      },
       flush() {
         events.push("flush");
       },
@@ -991,7 +975,6 @@ test("trySubmitToRunningOwner streams queued lifecycle and returns result", asyn
       const result = await trySubmitToRunningOwner({
         sessionId,
         message: "hello",
-        permissionMode: "approve-reads",
         outputFormatter: formatter,
         waitForCompletion: true,
       });
@@ -1101,7 +1084,6 @@ test("SessionQueueOwner emits typed shutdown errors for pending prompts", async 
         type: "submit_prompt",
         requestId: "req-pending",
         message: "sleep 5000",
-        permissionMode: "approve-reads",
         waitForCompletion: true,
       })}\n`,
     );
@@ -1170,7 +1152,6 @@ test("SessionQueueOwner preserves request ids for clients arriving during shutdo
           requestId: "req-during-shutdown",
           ownerGeneration: lease.ownerGeneration,
           message: "arrived during shutdown",
-          permissionMode: "approve-reads",
           waitForCompletion: true,
         })}\n`,
       );
@@ -1230,7 +1211,6 @@ test("SessionQueueOwner rejects no-wait prompts when queue depth exceeds the lim
         requestId: "req-first",
         ownerGeneration: lease.ownerGeneration,
         message: "first",
-        permissionMode: "approve-reads",
         waitForCompletion: true,
       })}\n`,
     );
@@ -1242,7 +1222,6 @@ test("SessionQueueOwner rejects no-wait prompts when queue depth exceeds the lim
         requestId: "req-second",
         ownerGeneration: lease.ownerGeneration,
         message: "second",
-        permissionMode: "approve-reads",
         waitForCompletion: false,
       })}\n`,
     );
@@ -1321,7 +1300,6 @@ for (const replaceOwner of [false, true]) {
           trySubmitToRunningOwner({
             sessionId,
             message: "hello",
-            permissionMode: "approve-reads",
             outputFormatter: NOOP_OUTPUT_FORMATTER,
             waitForCompletion: true,
           }),
@@ -1363,7 +1341,6 @@ test("trySubmitToRunningOwner rejects MCP config changes for a live owner", asyn
             message: "hello",
             mcpConfigPath: "/tmp/job-mcp.json",
             mcpConfigFingerprint: "fingerprint-v2",
-            permissionMode: "approve-reads",
             outputFormatter: NOOP_OUTPUT_FORMATTER,
             waitForCompletion: true,
           }),
@@ -1406,7 +1383,6 @@ test("trySubmitToRunningOwner recovers stale owners before MCP conflict checks",
         message: "hello",
         mcpConfigPath: "/tmp/new-mcp.json",
         mcpConfigFingerprint: "fingerprint-v2",
-        permissionMode: "approve-reads",
         outputFormatter: NOOP_OUTPUT_FORMATTER,
         waitForCompletion: true,
       });
@@ -1476,9 +1452,6 @@ test("trySubmitToRunningOwner marks quiet errors as outputAlreadyEmitted after f
       onError(params) {
         onErrorCalls.push(params.code);
       },
-      onPermissionEscalation() {
-        // no-op
-      },
       flush() {
         // no-op
       },
@@ -1490,7 +1463,6 @@ test("trySubmitToRunningOwner marks quiet errors as outputAlreadyEmitted after f
           await trySubmitToRunningOwner({
             sessionId,
             message: "hello",
-            permissionMode: "approve-reads",
             outputFormatter: spyFormatter,
             errorEmissionPolicy: { queueErrorAlreadyEmitted: true },
             waitForCompletion: true,

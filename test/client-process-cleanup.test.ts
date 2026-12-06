@@ -134,7 +134,6 @@ for (const mode of [
         pidFile,
       ],
       cwd,
-      permissionMode: "deny-all",
       processLifecycle:
         mode === "admission-fail"
           ? {
@@ -429,7 +428,7 @@ test(
     assert.deepEqual(capabilities?.fs, { readTextFile: false, writeTextFile: false });
     assert.deepEqual(messages[1]?.params?.mcpServers, []);
     assert.deepEqual(messages.find((message) => message.id === "inspection-permission")?.result, {
-      outcome: { outcome: "selected", optionId: "deny" },
+      outcome: { outcome: "cancelled" },
     });
     const pids = await readPids(fixture.pidFile);
     assert.equal(isRunning(pids.bridge), false, "inspection returned before bridge cleanup");

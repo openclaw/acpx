@@ -127,7 +127,6 @@ for (const mode of ["backoff", "active-error", "cooperative", "gap", "settled", 
         const formatter: OutputFormatter = {
           setContext() {},
           onError() {},
-          onPermissionEscalation() {},
           flush() {},
           onAcpMessage(message) {
             if (JSON.stringify(message).includes("synthetic retry failure")) {
@@ -137,7 +136,6 @@ for (const mode of ["backoff", "active-error", "cooperative", "gap", "settled", 
         };
         const owner = runSessionQueueOwner({
           sessionId: record.acpxRecordId,
-          permissionMode: "deny-all",
           ttlMs: 200,
           suppressSdkConsoleErrors: true,
         });
@@ -150,7 +148,6 @@ for (const mode of ["backoff", "active-error", "cooperative", "gap", "settled", 
               message: successor ? "successor" : mode,
               requireSharedRuntime: true,
               resumePolicy: "same-session-only",
-              permissionMode: "deny-all",
               outputFormatter: formatter,
               waitForCompletion: true,
               timeoutMs: 5000,

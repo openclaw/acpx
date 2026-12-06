@@ -7,7 +7,6 @@ import {
 import { recordPromptResponseUsage } from "../../session/conversation-model.js";
 import type {
   AcpElicitationHandler,
-  AcpPermissionHandler,
   PromptInput,
   RunPromptResult,
   SessionConversation,
@@ -28,7 +27,6 @@ type PromptTurnClient = {
     prompt: PromptInput | string,
     onRequestWritten?: () => Promise<void> | void,
     onElicitation?: AcpElicitationHandler,
-    onPermissionRequest?: AcpPermissionHandler,
     authority?: AcpControlAuthority,
   ) => Promise<{
     stopReason: RunPromptResult["stopReason"];
@@ -85,7 +83,6 @@ export async function runPromptTurn(params: {
   onPromptRequestWritten?: () => Promise<void> | void;
   onPromptStarted?: () => Promise<void> | void;
   onElicitation?: AcpElicitationHandler;
-  onPermissionRequest?: AcpPermissionHandler;
   authority?: AcpControlAuthority;
 }): Promise<{
   stopReason: RunPromptResult["stopReason"];
@@ -100,7 +97,6 @@ export async function runPromptTurn(params: {
       params.prompt,
       params.onPromptRequestWritten,
       params.onElicitation,
-      params.onPermissionRequest,
       promptRequestAuthority(lifetime, params.authority),
     );
     void promptPromise.then(

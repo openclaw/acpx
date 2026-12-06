@@ -122,7 +122,6 @@ function runStore(runner: FlowRunner): FlowRunStore {
 function makeRunner(homeDir: string, agentFlags: string[]): FlowRunner {
   return new FlowRunner({
     outputRoot: path.join(homeDir, "runs"),
-    permissionMode: "deny-all",
     suppressSdkConsoleErrors: true,
     defaultNodeTimeoutMs: 20_000,
     resolveAgent: () => ({

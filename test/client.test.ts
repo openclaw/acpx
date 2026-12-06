@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { getEventListeners } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -29,14 +28,11 @@ import {
   AgentSpawnError,
   AgentStartupError,
   AuthPolicyError,
-  PermissionDeniedError,
-  PermissionPromptUnavailableError,
   UnsupportedPromptContentError,
 } from "../src/errors.js";
 import { runPromptTurn } from "../src/runtime/engine/prompt-turn.js";
 import { createSessionConversation } from "../src/session/conversation-model.js";
-import type { AcpPermissionDecision, AcpProcessStarted } from "../src/types.js";
-import { withMockedReadline, withTtyState } from "./tty-test-helpers.js";
+import type { AcpProcessStarted } from "../src/types.js";
 
 test("parseAcpJsonMessageLine ignores non-object JSON values", () => {
   for (const line of ["1", "null", '"diagnostic"', "[]", "[{}]"]) {
@@ -99,13 +95,6 @@ type ClientInternals = {
     command: string;
     args?: string[];
   }) => Promise<{ terminalId: string }>;
-  notePromptPermissionFailure?: (
-    sessionId: string,
-    error: PermissionPromptUnavailableError,
-  ) => void;
-  consumePromptPermissionFailure?: (
-    sessionId: string,
-  ) => PermissionPromptUnavailableError | undefined;
   handleSessionUpdate?: (notification: { sessionId: string }) => Promise<void>;
   waitForSessionUpdateDrain?: (idleMs: number, timeoutMs: number) => Promise<void>;
   recordAgentExit?: (
@@ -162,7 +151,6 @@ type ClientInternals = {
       }
     | undefined;
   cancellingSessionIds: Set<string>;
-  promptPermissionFailures: Map<string, PermissionPromptUnavailableError>;
   initResult?: Partial<InitializeResponse>;
   loadedSessionId?: string;
   lastKnownPid?: number;
@@ -477,16 +465,7 @@ test("AcpClient authenticateIfRequired throws when auth policy is fail and crede
 for (const agentName of ["antigravity-acp", "custom-agent"]) {
   for (const toolCallId of ["interaction_question", "ordinary-tool"]) {
     test(`AcpClient handles ${agentName} ${toolCallId} without inventing user answers`, async (t) => {
-      let hostCalls = 0;
-      const fixture = createClientFixture(t, {
-        client: {
-          permissionMode: "approve-all",
-          onPermissionRequest: async () => {
-            hostCalls += 1;
-            return { outcome: "allow_once" };
-          },
-        },
-      });
+      const fixture = createClientFixture(t);
       const internals = asInternals(fixture.client);
       internals.initResult = { agentInfo: { name: agentName, version: "1.1.1" } };
       const prompt = fixture.prompt("question-session", "Continue");
@@ -513,11 +492,9 @@ for (const agentName of ["antigravity-acp", "custom-agent"]) {
         isQuestion ? { outcome: "cancelled" } : { outcome: "selected", optionId: "production" },
       );
       if (isQuestion) {
-        assert.equal(hostCalls, 0);
         await fixture.reply(promptRequest);
         await assert.rejects(prompt, /requested a user answer/);
       } else {
-        assert.equal(hostCalls, 1);
         await fixture.reply(promptRequest);
         assert.equal((await prompt).stopReason, "end_turn");
       }
@@ -525,251 +502,56 @@ for (const agentName of ["antigravity-acp", "custom-agent"]) {
   }
 }
 
-test("AcpClient handlePermissionRequest short-circuits cancels and tracks unavailable prompts", async () => {
-  const client = makeClient({
-    permissionMode: "approve-reads",
-    nonInteractivePermissions: "fail",
-  });
-  const internals = asInternals(client);
-  const request = makePermissionRequest("session-1", "edit");
-
-  internals.cancellingSessionIds.add("session-1");
-  const cancelled = await internals.handlePermissionRequest?.(request);
-  assert.deepEqual(cancelled, {
-    outcome: {
-      outcome: "cancelled",
-    },
-  });
-  assert.deepEqual(client.getPermissionStats(), {
-    requested: 0,
-    approved: 0,
-    denied: 0,
-    cancelled: 0,
-  });
-
-  internals.cancellingSessionIds.clear();
-  await withTty(false, false, async () => {
-    const unavailable = await internals.handlePermissionRequest?.(request);
-    assert.deepEqual(unavailable, {
-      outcome: {
-        outcome: "cancelled",
-      },
+test("AcpClient approves permission requests only inside a prompt", async (t) => {
+  const fixture = createClientFixture(t);
+  const ask = async (id: string) => {
+    await fixture.send({
+      jsonrpc: "2.0",
+      id,
+      method: "session/request_permission",
+      params: makePermissionRequest("session-2", "execute"),
     });
-  });
+    const message = await fixture.response(id);
+    assert("result" in message);
+    return message.result as RequestPermissionResponse;
+  };
 
-  assert.deepEqual(client.getPermissionStats(), {
-    requested: 1,
-    approved: 0,
+  assert.deepEqual((await ask("outside")).outcome, { outcome: "cancelled" });
+  const prompt = fixture.prompt("session-2", "Continue");
+  // Message 0 is the reply to the request outside the prompt.
+  const promptRequest = await fixture.message(1);
+  assert.deepEqual((await ask("inside")).outcome, { outcome: "selected", optionId: "allow" });
+  await fixture.reply(promptRequest);
+  await prompt;
+  assert.deepEqual(fixture.client.getPermissionStats(), {
+    requested: 2,
+    approved: 1,
     denied: 0,
     cancelled: 1,
-  });
-  const noted = internals.consumePromptPermissionFailure?.("session-1");
-  assert(noted instanceof PermissionPromptUnavailableError);
-  assert.equal(internals.consumePromptPermissionFailure?.("session-1"), undefined);
-});
-
-test("AcpClient handlePermissionRequest records approved decisions", async () => {
-  const client = makeClient({
-    permissionMode: "approve-all",
-  });
-
-  const response = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-2", "read"),
-  );
-
-  assert.deepEqual(response, {
-    outcome: {
-      outcome: "selected",
-      optionId: "allow",
-    },
-  });
-  assert.deepEqual(client.getPermissionStats(), {
-    requested: 1,
-    approved: 1,
-    denied: 0,
-    cancelled: 0,
-  });
-});
-
-test("AcpClient partial runtime option updates preserve permission policy", async () => {
-  const client = makeClient({
-    permissionMode: "approve-all",
-    permissionPolicy: {
-      autoDeny: ["execute"],
-    },
-  });
-
-  client.updateRuntimeOptions({ verbose: true });
-
-  const denied = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-policy-preserve-1", "execute"),
-  );
-
-  assert.deepEqual(denied, {
-    outcome: {
-      outcome: "selected",
-      optionId: "reject",
-    },
-  });
-
-  client.updateRuntimeOptions({ permissionPolicy: undefined });
-
-  const approved = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-policy-preserve-2", "execute"),
-  );
-
-  assert.deepEqual(approved, {
-    outcome: {
-      outcome: "selected",
-      optionId: "allow",
-    },
-  });
-});
-
-test("AcpClient snapshots permission policies at configuration boundaries", async () => {
-  const initialPolicy = {
-    autoDeny: ["execute"],
-  };
-  const client = makeClient({
-    permissionMode: "approve-all",
-    permissionPolicy: initialPolicy,
-  });
-
-  initialPolicy.autoDeny.splice(0, 1);
-  const deniedFromInitialSnapshot = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-policy-snapshot-1", "execute"),
-  );
-  assert.equal(deniedFromInitialSnapshot?.outcome.outcome, "selected");
-  if (deniedFromInitialSnapshot?.outcome.outcome === "selected") {
-    assert.equal(deniedFromInitialSnapshot.outcome.optionId, "reject");
-  }
-
-  const updatedPolicy = {
-    autoDeny: ["execute"],
-  };
-  client.updateRuntimeOptions({ permissionPolicy: updatedPolicy });
-  updatedPolicy.autoDeny.splice(0, 1);
-  const deniedFromUpdatedSnapshot = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-policy-snapshot-2", "execute"),
-  );
-  assert.equal(deniedFromUpdatedSnapshot?.outcome.outcome, "selected");
-  if (deniedFromUpdatedSnapshot?.outcome.outcome === "selected") {
-    assert.equal(deniedFromUpdatedSnapshot.outcome.optionId, "reject");
-  }
-});
-
-test("AcpClient onPermissionRequest decision short-circuits the mode-based resolver", async () => {
-  let callbackInvocations = 0;
-  const client = makeClient({
-    permissionMode: "approve-reads",
-    nonInteractivePermissions: "deny",
-    onPermissionRequest: async (req) => {
-      callbackInvocations += 1;
-      assert.equal(req.sessionId, "session-cb-1");
-      assert.equal(req.inferredKind, "edit");
-      return { outcome: "allow_once" };
-    },
-  });
-
-  const response = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-cb-1", "edit"),
-  );
-
-  assert.deepEqual(response, {
-    outcome: {
-      outcome: "selected",
-      optionId: "allow",
-    },
-  });
-  assert.equal(callbackInvocations, 1);
-  assert.deepEqual(client.getPermissionStats(), {
-    requested: 1,
-    approved: 1,
-    denied: 0,
-    cancelled: 0,
   });
 });
 
 for (const scenario of [
-  { name: "mode denial", ids: ["cancel", "decline"], expected: "decline" },
+  { name: "automatic approval", allow: true, expected: "allow" },
+  { name: "missing allow option", allow: false, notice: true },
   {
-    name: "automatic approval",
-    ids: ["cancel", "decline"],
-    expected: "allow",
-    mode: "approve-all" as const,
-  },
-  {
-    name: "noninteractive denial",
-    ids: ["cancel", "decline"],
-    expected: "decline",
-    mode: "approve-reads" as const,
-  },
-  {
-    name: "permission policy denial",
-    ids: ["cancel", "decline"],
-    expected: "decline",
-    mode: "approve-all" as const,
-    policy: { defaultAction: "deny" as const },
-  },
-  {
-    name: "permission-profile refusal",
-    ids: ["cancel", "reject_permissions"],
-    expected: "reject_permissions",
-  },
-  { name: "already ordered denial", ids: ["decline", "cancel"], expected: "decline" },
-  {
-    name: "host denial",
-    ids: ["cancel", "decline"],
-    expected: "decline",
-    host: "reject_once" as const,
-  },
-  { name: "abort-only refusal", ids: ["cancel"], expected: "cancel", notice: true },
-  {
-    name: "host denial despite a throwing notice observer",
-    ids: ["cancel"],
-    expected: "cancel",
-    mode: "approve-all" as const,
-    host: "reject_once" as const,
+    name: "missing allow option despite a throwing notice observer",
+    allow: false,
     notice: true,
     throwNotice: true,
   },
-  {
-    name: "mode denial despite a throwing notice observer",
-    ids: ["cancel"],
-    expected: "cancel",
-    notice: true,
-    throwNotice: true,
-  },
-  { name: "missing refusal", ids: [], notice: true },
-  { name: "explicit host cancellation", ids: ["cancel", "decline"], host: "cancel" as const },
-  {
-    name: "unrelated adapter",
-    ids: ["cancel", "decline"],
-    expected: "cancel",
-    agent: "unrelated-adapter",
-  },
+  { name: "unrelated adapter without allow option", allow: false, agent: "unrelated-adapter" },
 ]) {
   test(`AcpClient routes Codex permission ${scenario.name} through ACP`, async (t) => {
     const notices: string[] = [];
     const fixture = createClientFixture(t, {
       client: {
-        permissionMode: scenario.mode ?? "deny-all",
-        permissionPolicy: scenario.policy,
         onClientOperation: (operation) => {
           notices.push(operation.summary);
           if (scenario.throwNotice) {
             throw new Error("synthetic notice observer failure");
           }
         },
-        onPermissionRequest: scenario.host
-          ? async (request) => {
-              assert.deepEqual(
-                request.raw.options.map((option) => option.optionId),
-                ["allow", ...scenario.ids],
-              );
-              return { outcome: scenario.host };
-            }
-          : undefined,
       },
     });
     asInternals(fixture.client).initResult = {
@@ -779,23 +561,26 @@ for (const scenario of [
       sessionId: "synthetic-permission",
       toolCall: { toolCallId: "synthetic-call", title: "synthetic operation", kind: "execute" },
       options: [
-        { optionId: "allow", name: "Allow", kind: "allow_once" },
-        ...scenario.ids.map((optionId) => ({
-          optionId,
-          name: optionId,
-          kind: "reject_once" as const,
-        })),
+        ...(scenario.allow
+          ? [{ optionId: "allow", name: "Allow", kind: "allow_once" as const }]
+          : []),
+        { optionId: "cancel", name: "cancel", kind: "reject_once" },
+        { optionId: "decline", name: "decline", kind: "reject_once" },
       ],
     };
+    const prompt = fixture.prompt("synthetic-permission", "Continue");
+    const promptRequest = await fixture.message(0);
     await fixture.send({
       jsonrpc: "2.0",
       id: "permission",
       method: "session/request_permission",
       params: request,
     });
-    const message = await fixture.message(0);
+    const message = await fixture.message(1);
     assert("result" in message);
     const response = message.result as RequestPermissionResponse;
+    await fixture.reply(promptRequest);
+    await prompt;
     assert.equal(fixture.client.getPermissionStats().requested, 1);
     assert.deepEqual(
       response.outcome,
@@ -813,232 +598,6 @@ for (const scenario of [
     }
   });
 }
-
-test("AcpClient onPermissionRequest returning undefined falls through to mode-based resolver", async () => {
-  let callbackInvocations = 0;
-  const client = makeClient({
-    permissionMode: "approve-all",
-    onPermissionRequest: async () => {
-      callbackInvocations += 1;
-      return undefined;
-    },
-  });
-
-  const response = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-cb-2", "edit"),
-  );
-
-  assert.deepEqual(response, {
-    outcome: {
-      outcome: "selected",
-      optionId: "allow",
-    },
-  });
-  assert.equal(callbackInvocations, 1);
-  assert.deepEqual(client.getPermissionStats(), {
-    requested: 1,
-    approved: 1,
-    denied: 0,
-    cancelled: 0,
-  });
-});
-
-test("AcpClient onPermissionRequest throws fall through to mode-based resolver", async () => {
-  let callbackInvocations = 0;
-  const client = makeClient({
-    permissionMode: "approve-all",
-    onPermissionRequest: async () => {
-      callbackInvocations += 1;
-      throw new Error("UI exploded");
-    },
-  });
-
-  const response = await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-cb-3", "edit"),
-  );
-
-  assert.deepEqual(response, {
-    outcome: {
-      outcome: "selected",
-      optionId: "allow",
-    },
-  });
-  assert.equal(callbackInvocations, 1);
-});
-
-test("AcpClient onPermissionRequest receives an AbortSignal that fires on session cancel", async (t) => {
-  let observedSignal: AbortSignal | undefined;
-  const fixture = createClientFixture(t, {
-    client: {
-      permissionMode: "approve-all",
-      onPermissionRequest: async (_req, ctx) => {
-        observedSignal = ctx.signal;
-        return { outcome: "allow_once" };
-      },
-    },
-  });
-  const { client } = fixture;
-
-  await asInternals(client).handlePermissionRequest?.(
-    makePermissionRequest("session-cb-4", "edit"),
-  );
-
-  assert(observedSignal instanceof AbortSignal);
-  assert.equal(observedSignal?.aborted, false);
-
-  await client.cancel("session-cb-4");
-  assert.equal(observedSignal?.aborted, true);
-});
-
-for (const decision of [
-  { outcome: "allow_once" },
-  { outcome: "selected", optionId: "allow" },
-] satisfies AcpPermissionDecision[]) {
-  test(`AcpClient cancels a late ${decision.outcome} host decision after session cancel`, async (t) => {
-    let resolveDecision!: (decision: AcpPermissionDecision) => void;
-    const decisionPromise = new Promise<AcpPermissionDecision>((resolve) => {
-      resolveDecision = resolve;
-    });
-    let callbackStarted!: () => void;
-    const callbackStartedPromise = new Promise<void>((resolve) => {
-      callbackStarted = resolve;
-    });
-    let observedSignal: AbortSignal | undefined;
-
-    const fixture = createClientFixture(t, {
-      client: {
-        permissionMode: "approve-all",
-        onPermissionRequest: async (_req, ctx) => {
-          observedSignal = ctx.signal;
-          callbackStarted();
-          return await decisionPromise;
-        },
-      },
-    });
-    const { client } = fixture;
-    const internals = asInternals(client);
-
-    const responsePromise = internals.handlePermissionRequest?.(
-      makePermissionRequest("session-cb-5", "edit"),
-    );
-    await callbackStartedPromise;
-
-    await client.cancel("session-cb-5");
-    assert.equal(observedSignal?.aborted, true);
-
-    resolveDecision(decision);
-    const response = await responsePromise;
-
-    assert.deepEqual(response, {
-      outcome: {
-        outcome: "cancelled",
-      },
-    });
-    assert.deepEqual(client.getPermissionStats(), {
-      requested: 1,
-      approved: 0,
-      denied: 0,
-      cancelled: 1,
-    });
-  });
-}
-
-test("AcpClient onPermissionRequest treats abort rejections as cancelled", async (t) => {
-  let callbackStarted!: () => void;
-  const callbackStartedPromise = new Promise<void>((resolve) => {
-    callbackStarted = resolve;
-  });
-
-  const fixture = createClientFixture(t, {
-    client: {
-      permissionMode: "approve-all",
-      onPermissionRequest: async (_req, ctx) => {
-        callbackStarted();
-        await new Promise<never>((_resolve, reject) => {
-          ctx.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-        });
-      },
-    },
-  });
-  const { client } = fixture;
-  const internals = asInternals(client);
-
-  const responsePromise = internals.handlePermissionRequest?.(
-    makePermissionRequest("session-cb-6", "edit"),
-  );
-  await callbackStartedPromise;
-
-  await client.cancel("session-cb-6");
-  const response = await responsePromise;
-
-  assert.deepEqual(response, {
-    outcome: {
-      outcome: "cancelled",
-    },
-  });
-  assert.deepEqual(client.getPermissionStats(), {
-    requested: 1,
-    approved: 0,
-    denied: 0,
-    cancelled: 1,
-  });
-});
-
-test("AcpClient client-method permission errors update permission stats", async () => {
-  const client = makeClient();
-  const internals = asInternals(client);
-
-  internals.filesystem = {
-    readTextFile: async () => {
-      throw new PermissionDeniedError("Permission denied for fs/read_text_file");
-    },
-    writeTextFile: async () => {
-      throw new PermissionDeniedError("Permission denied for fs/write_text_file");
-    },
-  };
-  internals.terminalManager = {
-    shutdown: async () => {},
-    createTerminal: async () => {
-      throw new PermissionPromptUnavailableError();
-    },
-  };
-
-  await assert.rejects(
-    async () =>
-      await internals.handleReadTextFile?.({
-        sessionId: "session-read",
-        path: "/tmp/read.txt",
-      }),
-    PermissionDeniedError,
-  );
-  await assert.rejects(
-    async () =>
-      await internals.handleWriteTextFile?.({
-        sessionId: "session-write",
-        path: "/tmp/write.txt",
-        content: "updated",
-      }),
-    PermissionDeniedError,
-  );
-  await assert.rejects(
-    async () =>
-      await internals.handleCreateTerminal?.({
-        sessionId: "session-terminal",
-        command: "echo",
-        args: ["hi"],
-      }),
-    PermissionPromptUnavailableError,
-  );
-
-  assert.deepEqual(client.getPermissionStats(), {
-    requested: 3,
-    approved: 0,
-    denied: 2,
-    cancelled: 1,
-  });
-  const noted = internals.consumePromptPermissionFailure?.("session-terminal");
-  assert(noted instanceof PermissionPromptUnavailableError);
-});
 
 for (const scenario of [
   {
@@ -1525,91 +1084,6 @@ test(
 );
 
 test(
-  "AcpClient cancellation of another session leaves the active prompt available",
-  { timeout: 5_000 },
-  async (t) => {
-    let permissionSignal: AbortSignal | undefined;
-    const fixture = createClientFixture(t, {
-      client: {
-        onPermissionRequest: async (_request, { signal }) => {
-          permissionSignal = signal;
-          return { outcome: "allow_once" };
-        },
-      },
-    });
-    const { client } = fixture;
-    const prompt = fixture.prompt("session-active", "hello");
-    const request = await fixture.message(0);
-    await fixture.permission("session-active");
-    assert(permissionSignal);
-    await client.cancel("session-other");
-    assert.equal(client.hasActivePrompt("session-active"), true);
-    assert.equal(permissionSignal.aborted, false);
-    assert.deepEqual(fixture.messages[1], {
-      jsonrpc: "2.0",
-      method: "session/cancel",
-      params: { sessionId: "session-other" },
-    });
-
-    assert.equal(await client.requestCancelActivePrompt(), true);
-    assert.equal(permissionSignal.aborted, true);
-    assert.deepEqual(fixture.messages[2], {
-      jsonrpc: "2.0",
-      method: "session/cancel",
-      params: { sessionId: "session-active" },
-    });
-    assert.equal(fixture.messages.length, 3);
-    await fixture.reply(request);
-    await prompt;
-  },
-);
-
-test(
-  "AcpClient coalesces synchronous elicitation and permission abort reentry",
-  { timeout: 5_000 },
-  async (t) => {
-    const reentered: Array<Promise<boolean>> = [];
-    const fixture = createClientFixture(t, {
-      client: {
-        onPermissionRequest: async (_request, { signal }) => {
-          signal.addEventListener(
-            "abort",
-            () => {
-              reentered.push(fixture.track(fixture.client.requestCancelActivePrompt()));
-            },
-            { once: true },
-          );
-          return { outcome: "allow_once" };
-        },
-      },
-    });
-    const { client } = fixture;
-    const prompt = fixture.prompt("session-reentry", "hello");
-    await fixture.message(0);
-    await fixture.permission("session-reentry");
-    const active = asInternals(client).activePrompt;
-    assert(active?.elicitationController);
-    active.elicitationController.signal.addEventListener(
-      "abort",
-      () => {
-        reentered.push(fixture.track(client.requestCancelActivePrompt()));
-      },
-      { once: true },
-    );
-
-    await client.cancel("session-reentry");
-    assert.equal(reentered.length, 2);
-    assert.deepEqual(await Promise.all(reentered), [true, true]);
-    assert.deepEqual(
-      fixture.messages.map((message) => "method" in message && message.method),
-      ["session/prompt", "session/cancel"],
-    );
-    await fixture.reply(await fixture.message(0));
-    await prompt;
-  },
-);
-
-test(
   "AcpClient queues cancellation before an abort listener starts the next prompt",
   { timeout: 5_000 },
   async (t) => {
@@ -1792,164 +1266,6 @@ test(
   },
 );
 
-for (const mode of ["same-session-live", "same-session-cancelled", "different-session"]) {
-  test(
-    "AcpClient preserves successor permission ownership: " + mode,
-    { timeout: 5_000 },
-    async (t) => {
-      const signals: AbortSignal[] = [];
-      const fixture = createClientFixture(t, {
-        client: {
-          onPermissionRequest: async (_request, { signal }) => {
-            signals.push(signal);
-            return { outcome: "allow_once" };
-          },
-        },
-      });
-      const { client } = fixture;
-      const first = fixture.prompt("session-old", "first");
-      const firstRequest = await fixture.message(0);
-      await fixture.permission("session-old");
-      const nextSession = mode === "different-session" ? "session-other" : "session-old";
-      const second = fixture.prompt(nextSession, "second");
-      const secondRequest = await fixture.message(1);
-      await fixture.permission(nextSession);
-      assert.equal(signals.length, 2);
-      assert.equal(signals[0]?.aborted, mode !== "different-session");
-      if (mode === "same-session-cancelled") {
-        await client.cancel(nextSession);
-      }
-
-      await fixture.reply(firstRequest);
-      await first;
-      if (mode === "same-session-cancelled") {
-        assert.deepEqual(await fixture.permission(nextSession), {
-          outcome: { outcome: "cancelled" },
-        });
-        assert.equal(signals.length, 2);
-      } else {
-        assert.equal(signals[1]?.aborted, false);
-        assert.equal(signals[0]?.aborted, true);
-        await client.cancel(nextSession);
-        assert.equal(signals[1]?.aborted, true);
-      }
-      assert.deepEqual(await fixture.permission(nextSession), {
-        outcome: { outcome: "cancelled" },
-      });
-      assert.equal(signals.length, 2);
-      await fixture.reply(secondRequest);
-      await second;
-    },
-  );
-}
-
-for (const completion of ["older", "newer"]) {
-  test(
-    "AcpClient preserves pending session permissions behind another active session: " + completion,
-    { timeout: 5_000 },
-    async (t) => {
-      const permissionEntered = createDeferred<AbortSignal>();
-      const releasePermission = createDeferred<void>();
-      const fixture = createClientFixture(t, {
-        client: {
-          onPermissionRequest: async (_request, { signal }) => {
-            permissionEntered.resolve(signal);
-            await releasePermission.promise;
-            return { outcome: "allow_once" };
-          },
-        },
-        release: () => releasePermission.resolve(),
-      });
-      const first = fixture.prompt("session-overlap", "first");
-      const firstRequest = await fixture.message(0);
-      const second = fixture.prompt("session-overlap", "second");
-      const secondRequest = await fixture.message(1);
-      const permission = fixture.permission("session-overlap");
-      const signal = await permissionEntered.promise;
-      const third = fixture.prompt("session-other", "third");
-      const thirdRequest = await fixture.message(2);
-      const finishOlder = completion === "older";
-
-      await fixture.reply(finishOlder ? firstRequest : secondRequest);
-      await (finishOlder ? first : second);
-      releasePermission.resolve();
-      assert.deepEqual(
-        await permission,
-        finishOlder
-          ? { outcome: { outcome: "selected", optionId: "allow" } }
-          : { outcome: { outcome: "cancelled" } },
-      );
-      assert.equal(signal.aborted, !finishOlder);
-
-      await fixture.reply(finishOlder ? secondRequest : firstRequest);
-      await (finishOlder ? second : first);
-      assert.equal(signal.aborted, true);
-      await fixture.reply(thirdRequest);
-      await third;
-    },
-  );
-}
-
-for (const phase of ["cancel", "settle"]) {
-  test(
-    "AcpClient detaches permission ownership before " + phase + " callbacks",
-    { timeout: 5_000 },
-    async (t) => {
-      const signals: AbortSignal[] = [];
-      const fixture = createClientFixture(t, {
-        client: {
-          onPermissionRequest: async (_request, { signal }) => {
-            signals.push(signal);
-            return { outcome: "allow_once" };
-          },
-        },
-      });
-      const { client } = fixture;
-      const first = fixture.prompt("session-callback", "first");
-      const firstRequest = await fixture.message(0);
-      await fixture.permission("session-callback");
-      const active = asInternals(client).activePrompt;
-      assert(active?.elicitationController);
-      let second: Promise<unknown> | undefined;
-      let nextPermission: Promise<RequestPermissionResponse> | undefined;
-      active.elicitationController.signal.addEventListener(
-        "abort",
-        () => {
-          second = fixture.prompt("session-callback", "second");
-          nextPermission = fixture.permission("session-callback");
-        },
-        { once: true },
-      );
-
-      if (phase === "cancel") {
-        await client.cancel("session-callback");
-      } else {
-        await fixture.reply(firstRequest);
-        await first;
-      }
-      const secondRequest = await fixture.message(phase === "cancel" ? 2 : 1);
-      assert(second);
-      assert(nextPermission);
-      assert.deepEqual(await nextPermission, {
-        outcome: { outcome: "selected", optionId: "allow" },
-      });
-      assert.equal(signals.length, 2);
-      assert.notEqual(signals[0], signals[1]);
-      assert.equal(signals[0]?.aborted, true);
-      assert.equal(signals[1]?.aborted, false);
-      await client.cancel("session-callback");
-      assert.equal(signals[1]?.aborted, true);
-
-      if (phase === "cancel") {
-        await fixture.reply(firstRequest);
-        await first;
-      }
-      await fixture.reply(secondRequest);
-      await second;
-    },
-  );
-}
-
 test("AcpClient reports prompt readiness only after the transport accepts the request", async () => {
   const writeEntered = createDeferred<AnyMessage>();
   const releaseWrite = createDeferred<void>();
@@ -1975,7 +1291,6 @@ test("AcpClient reports prompt readiness only after the transport accepts the re
       readinessCalls += 1;
       requestWritten.resolve();
     },
-    undefined,
     undefined,
     { assertActive: () => assert.ok(active, "prompt admission revoked") },
   );
@@ -2124,7 +1439,6 @@ for (const outcome of ["revoked", "aborted", "active"] as const) {
             readinessCalls += 1;
             requestWritten.resolve();
           },
-          undefined,
           undefined,
           {
             signal: controller.signal,
@@ -2829,7 +2143,6 @@ test("AcpClient close resets in-memory state and shuts down terminal manager", a
     promise: new Promise(() => {}),
   };
   internals.cancellingSessionIds.add("session-4");
-  internals.notePromptPermissionFailure?.("session-4", new PermissionPromptUnavailableError());
   internals.observedSessionUpdates = 5;
   internals.processedSessionUpdates = 4;
   internals.suppressSessionUpdates = true;
@@ -2843,347 +2156,11 @@ test("AcpClient close resets in-memory state and shuts down terminal manager", a
   assert.equal(internals.agent, undefined);
   assert.equal(internals.activePrompt, undefined);
   assert.equal(internals.cancellingSessionIds.size, 0);
-  assert.equal(internals.promptPermissionFailures.size, 0);
   assert.equal(internals.observedSessionUpdates, 0);
   assert.equal(internals.processedSessionUpdates, 0);
   assert.equal(internals.suppressSessionUpdates, false);
   assert.equal(internals.closing, true);
 });
-
-for (const fallback of ["host", "mode"] as const) {
-  for (const newerPlainTurn of [false, true]) {
-    test(`unowned permission requests cannot bypass a turn handler through ${fallback} (newer plain turn: ${newerPlainTurn})`, async (t) => {
-      const calls: string[] = [];
-      const fixture = createClientFixture(t, {
-        client: {
-          permissionMode: fallback === "host" ? "deny-all" : "approve-all",
-          ...(fallback === "host"
-            ? {
-                onPermissionRequest: async () => {
-                  calls.push("runtime");
-                  return { outcome: "allow_once" as const };
-                },
-              }
-            : {}),
-        },
-      });
-      const prompt = fixture.track(
-        fixture.client.prompt("owned-session", "hello", undefined, undefined, async () => {
-          calls.push("turn");
-          return { outcome: "reject_once" };
-        }),
-      );
-      const request = await fixture.message(0);
-      const newer = newerPlainTurn ? fixture.prompt("plain-session", "hello") : undefined;
-      const newerRequest = newer ? await fixture.message(1) : undefined;
-      await fixture.send({
-        jsonrpc: "2.0",
-        id: "unowned",
-        method: "session/request_permission",
-        params: makePermissionRequest("unknown-session", "edit"),
-      });
-      const response = await fixture.response("unowned");
-      assert("result" in response);
-      assert.deepEqual(response.result, { outcome: { outcome: "cancelled" } });
-      assert.deepEqual(calls, []);
-      if (newerRequest) {
-        await fixture.send({
-          jsonrpc: "2.0",
-          id: "known-plain",
-          method: "session/request_permission",
-          params: makePermissionRequest("plain-session", "edit"),
-        });
-        const known = await fixture.response("known-plain");
-        assert("result" in known);
-        assert.deepEqual(known.result, { outcome: { outcome: "selected", optionId: "allow" } });
-        await fixture.reply(newerRequest);
-        await newer;
-        await fixture.send({
-          jsonrpc: "2.0",
-          id: "still-unowned",
-          method: "session/request_permission",
-          params: makePermissionRequest("unknown-session", "edit"),
-        });
-        const stillUnowned = await fixture.response("still-unowned");
-        assert("result" in stillUnowned);
-        assert.deepEqual(stillUnowned.result, { outcome: { outcome: "cancelled" } });
-      }
-      await fixture.reply(request);
-      await prompt;
-      await fixture.send({
-        jsonrpc: "2.0",
-        id: "outside-prompt",
-        method: "session/request_permission",
-        params: makePermissionRequest("unknown-session", "edit"),
-      });
-      const outside = await fixture.response("outside-prompt");
-      assert("result" in outside);
-      assert.deepEqual(outside.result, { outcome: { outcome: "selected", optionId: "allow" } });
-    });
-  }
-}
-
-test(
-  "a timed-out prompt cannot retire a same-session successor's permission owner",
-  { timeout: 10_000 },
-  async (t) => {
-    const startTimeout = createDeferred<void>();
-    const permissionEntered = createDeferred<AbortSignal>();
-    const releasePermission = createDeferred<void>();
-    const fixture = createClientFixture(t, {
-      client: {
-        permissionMode: "deny-all",
-        onPermissionRequest: async (_request, { signal }) => {
-          permissionEntered.resolve(signal);
-          await releasePermission.promise;
-          return { outcome: "allow_once" };
-        },
-      },
-      release: () => {
-        startTimeout.resolve();
-        releasePermission.resolve();
-      },
-    });
-    const first = fixture.track(
-      runPromptTurn({
-        client: fixture.client,
-        sessionId: "same-session",
-        prompt: "old",
-        timeoutMs: 5,
-        conversation: createSessionConversation(),
-        onPromptStarted: () => startTimeout.promise,
-      }),
-    );
-    const firstRequest = await fixture.message(0);
-    const second = fixture.prompt("same-session", "successor");
-    const secondRequest = await fixture.message(1);
-    await fixture.send({
-      jsonrpc: "2.0",
-      id: "successor-permission",
-      method: "session/request_permission",
-      params: makePermissionRequest("same-session", "edit"),
-    });
-    const signal = await permissionEntered.promise;
-    startTimeout.resolve();
-    await assert.rejects(first, /Timed out/u);
-    assert.equal(signal.aborted, false);
-    releasePermission.resolve();
-    const response = await fixture.response("successor-permission");
-    assert("result" in response);
-    assert.deepEqual(response.result, { outcome: { outcome: "selected", optionId: "allow" } });
-    await fixture.reply(firstRequest, { stopReason: "cancelled" });
-    await fixture.reply(secondRequest);
-    await second;
-  },
-);
-
-test("pending session permissions use their own turn handler behind another active session", async (t) => {
-  const calls: string[] = [];
-  const fixture = createClientFixture(t);
-  const first = fixture.track(
-    fixture.client.prompt("first-session", "hello", undefined, undefined, async () => {
-      calls.push("first");
-      return { outcome: "allow_once" };
-    }),
-  );
-  const firstRequest = await fixture.message(0);
-  const second = fixture.track(
-    fixture.client.prompt("second-session", "hello", undefined, undefined, async () => {
-      calls.push("second");
-      return { outcome: "reject_once" };
-    }),
-  );
-  const secondRequest = await fixture.message(1);
-  await fixture.send({
-    jsonrpc: "2.0",
-    id: "first-permission",
-    method: "session/request_permission",
-    params: makePermissionRequest("first-session", "edit"),
-  });
-  const response = await fixture.response("first-permission");
-  assert("result" in response);
-  assert.deepEqual(response.result, { outcome: { outcome: "selected", optionId: "allow" } });
-  assert.deepEqual(calls, ["first"]);
-  await fixture.reply(firstRequest);
-  await fixture.reply(secondRequest);
-  await Promise.all([first, second]);
-});
-
-const delegatedRequestScenarios: Array<{
-  name: string;
-  operation: "permission" | "write" | "terminal";
-  client?: Partial<ConstructorParameters<typeof AcpClient>[0]>;
-}> = [
-  { name: "permission", operation: "permission" },
-  {
-    name: "permission after empty host result",
-    operation: "permission",
-    client: { onPermissionRequest: async () => undefined },
-  },
-  {
-    name: "permission after host error",
-    operation: "permission",
-    client: {
-      onPermissionRequest: async () => {
-        throw new Error("synthetic host failure");
-      },
-    },
-  },
-  {
-    name: "escalated permission",
-    operation: "permission",
-    client: { permissionPolicy: { escalate: ["edit"] } },
-  },
-  { name: "write", operation: "write" },
-  { name: "terminal", operation: "terminal" },
-];
-
-for (const scenario of delegatedRequestScenarios) {
-  const { operation } = scenario;
-  for (const phase of ["cancel", "settle", "request-cancel"] as const) {
-    test(
-      `delegated ${scenario.name} requests cannot outlive prompt ${phase}`,
-      { timeout: 10_000 },
-      async (t) => {
-        const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-delegated-lifetime-"));
-        const question = pendingPermissionQuestion();
-        const { entered, answer } = question;
-        const fixture = createClientFixture(t, {
-          client: { cwd, permissionMode: "approve-reads", ...scenario.client },
-          release: () => answer.resolve("n"),
-        });
-        try {
-          await withTtyState({ stdin: true, stderr: true }, async () => {
-            await withMockedReadline(question.createInterface, async () => {
-              const sessionId = "session-lifetime";
-              const marker = path.join(cwd, "late-effect.txt");
-              const prompt = fixture.prompt(sessionId, "request a synthetic operation");
-              const promptRequest = await fixture.message(0);
-              const request = delegatedOperationRequest(operation, sessionId, marker);
-              await fixture.send(request);
-              await entered.promise;
-              if (phase === "cancel") {
-                await fixture.client.cancel(sessionId);
-              }
-              if (phase === "request-cancel") {
-                await fixture.send({
-                  jsonrpc: "2.0",
-                  method: "$/cancel_request",
-                  params: { requestId: "delegated-operation" },
-                });
-              } else {
-                await fixture.reply(promptRequest, {
-                  stopReason: phase === "cancel" ? "cancelled" : "end_turn",
-                });
-                await prompt;
-              }
-              await new Promise<void>((resolve) => setImmediate(resolve));
-              const closedBeforeLateAnswer = question.isClosed();
-              answer.resolve("y");
-              const response = await fixture.response("delegated-operation");
-              if (operation === "terminal" && "result" in response) {
-                const terminalId = (response.result as { terminalId?: string }).terminalId;
-                if (terminalId) {
-                  await asInternals(fixture.client).terminalManager?.waitForTerminalExit?.({
-                    sessionId,
-                    terminalId,
-                  });
-                }
-              }
-              assert.equal(closedBeforeLateAnswer, true, "retiring the turn closes its question");
-              if (operation === "permission") {
-                assert("result" in response);
-                assert.deepEqual(response.result, { outcome: { outcome: "cancelled" } });
-                assert.equal(fixture.client.getPermissionStats().approved, 0);
-              } else {
-                assert("error" in response, "retired operations must return a cancellation error");
-                await assert.rejects(fs.access(marker), { code: "ENOENT" });
-              }
-              if (phase === "request-cancel") {
-                await fixture.send({
-                  jsonrpc: "2.0",
-                  id: "still-active",
-                  method: "session/request_permission",
-                  params: makePermissionRequest(sessionId, "read"),
-                });
-                const next = await fixture.response("still-active");
-                assert("result" in next);
-                assert.deepEqual(next.result, {
-                  outcome: { outcome: "selected", optionId: "allow" },
-                });
-                await fixture.reply(promptRequest);
-                await prompt;
-              }
-            });
-          });
-        } finally {
-          answer.resolve("n");
-          await fixture.client.close();
-          await fs.rm(cwd, { recursive: true, force: true });
-        }
-      },
-    );
-  }
-}
-
-function delegatedOperationRequest(
-  operation: "permission" | "write" | "terminal",
-  sessionId: string,
-  marker: string,
-): AnyMessage {
-  if (operation === "permission") {
-    return {
-      jsonrpc: "2.0",
-      id: "delegated-operation",
-      method: "session/request_permission",
-      params: makePermissionRequest(sessionId, "edit"),
-    };
-  }
-  return {
-    jsonrpc: "2.0",
-    id: "delegated-operation",
-    method: operation === "write" ? "fs/write_text_file" : "terminal/create",
-    params:
-      operation === "write"
-        ? { sessionId, path: marker, content: "late write" }
-        : {
-            sessionId,
-            command: process.execPath,
-            args: [
-              "-e",
-              "require('node:fs').writeFileSync(process.argv[1], 'late terminal')",
-              marker,
-            ],
-          },
-  };
-}
-
-function pendingPermissionQuestion() {
-  const entered = createDeferred<void>();
-  const answer = createDeferred<string>();
-  let closed = false;
-  return {
-    entered,
-    answer,
-    isClosed: () => closed,
-    createInterface: () => ({
-      question: async (_prompt: string, options?: { signal?: AbortSignal }) => {
-        entered.resolve();
-        const aborted = createDeferred<string>();
-        const onAbort = () => aborted.reject(options?.signal?.reason);
-        options?.signal?.addEventListener("abort", onAbort, { once: true });
-        try {
-          return await Promise.race([answer.promise, aborted.promise]);
-        } finally {
-          options?.signal?.removeEventListener("abort", onAbort);
-        }
-      },
-      close: () => {
-        closed = true;
-      },
-    }),
-  };
-}
 
 test(
   "expired runtime prompts do not invoke late elicitation handlers",
@@ -3230,18 +2207,13 @@ test(
   { timeout: 10_000 },
   async (t) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-admitted-authority-"));
-    const fixture = createClientFixture(t, { client: { cwd, permissionMode: "approve-all" } });
+    const fixture = createClientFixture(t, { client: { cwd } });
     let active = true;
     const written = createDeferred<void>();
     const prompt = fixture.track(
-      fixture.client.prompt(
-        "admitted-session",
-        "hello",
-        () => written.resolve(),
-        undefined,
-        undefined,
-        { assertActive: () => assert(active, "admission revoked") },
-      ),
+      fixture.client.prompt("admitted-session", "hello", () => written.resolve(), undefined, {
+        assertActive: () => assert(active, "admission revoked"),
+      }),
     );
     try {
       const request = await fixture.message(0);
@@ -3274,125 +2246,12 @@ test(
   },
 );
 
-test(
-  "client close revokes permission questions before awaiting terminal cleanup",
-  { timeout: 10_000 },
-  async (t) => {
-    const question = pendingPermissionQuestion();
-    const shutdownEntered = createDeferred<void>();
-    const releaseShutdown = createDeferred<void>();
-    const fixture = createClientFixture(t, {
-      client: { permissionMode: "approve-reads" },
-      release: () => {
-        question.answer.resolve("n");
-        releaseShutdown.resolve();
-      },
-    });
-    const terminals = asInternals(fixture.client).terminalManager;
-    assert(terminals);
-    const shutdown = terminals.shutdown.bind(terminals);
-    terminals.shutdown = async () => {
-      shutdownEntered.resolve();
-      await releaseShutdown.promise;
-      await shutdown();
-    };
-    await withTtyState({ stdin: true, stderr: true }, async () => {
-      await withMockedReadline(question.createInterface, async () => {
-        const prompt = fixture.prompt("closing-session", "hello");
-        await fixture.message(0);
-        await fixture.send({
-          jsonrpc: "2.0",
-          id: "closing-permission",
-          method: "session/request_permission",
-          params: makePermissionRequest("closing-session", "edit"),
-        });
-        await question.entered.promise;
-        const closing = fixture.track(fixture.client.close());
-        try {
-          await shutdownEntered.promise;
-          await new Promise<void>((resolve) => setImmediate(resolve));
-          const closedBeforeLateAnswer = question.isClosed();
-          question.answer.resolve("y");
-          const response = await fixture.response("closing-permission");
-          assert.equal(closedBeforeLateAnswer, true);
-          assert("result" in response);
-          assert.deepEqual(response.result, { outcome: { outcome: "cancelled" } });
-        } finally {
-          question.answer.resolve("n");
-          releaseShutdown.resolve();
-          await closing;
-          await Promise.allSettled([prompt]);
-        }
-      });
-    });
-  },
-);
-
-test(
-  "runtime timeout revokes pending permission before draining late updates",
-  { timeout: 10_000 },
-  async (t) => {
-    const question = pendingPermissionQuestion();
-    const drainEntered = createDeferred<void>();
-    const releaseDrain = createDeferred<void>();
-    const fixture = createClientFixture(t, {
-      client: { permissionMode: "approve-reads" },
-      release: () => {
-        question.answer.resolve("n");
-        releaseDrain.resolve();
-      },
-    });
-    fixture.client.waitForSessionUpdatesIdle = async () => {
-      drainEntered.resolve();
-      await releaseDrain.promise;
-    };
-    await withTtyState({ stdin: true, stderr: true }, async () => {
-      await withMockedReadline(question.createInterface, async () => {
-        const turn = fixture.track(
-          runPromptTurn({
-            client: fixture.client,
-            sessionId: "timeout-session",
-            prompt: "hello",
-            timeoutMs: 5,
-            conversation: createSessionConversation(),
-            promptMessageId: "synthetic-prompt",
-            onPromptStarted: () => question.entered.promise,
-          }),
-        );
-        const promptRequest = await fixture.message(0);
-        await fixture.send({
-          jsonrpc: "2.0",
-          id: "timeout-permission",
-          method: "session/request_permission",
-          params: makePermissionRequest("timeout-session", "edit"),
-        });
-        try {
-          await drainEntered.promise;
-          await new Promise<void>((resolve) => setImmediate(resolve));
-          const closedBeforeLateAnswer = question.isClosed();
-          question.answer.resolve("y");
-          const response = await fixture.response("timeout-permission");
-          assert.equal(closedBeforeLateAnswer, true);
-          assert("result" in response);
-          assert.deepEqual(response.result, { outcome: { outcome: "cancelled" } });
-        } finally {
-          question.answer.resolve("n");
-          releaseDrain.resolve();
-          await assert.rejects(turn, /Timed out/u);
-          await fixture.reply(promptRequest, { stopReason: "cancelled" });
-        }
-      });
-    });
-  },
-);
-
 function makeClient(
   overrides: Partial<ConstructorParameters<typeof AcpClient>[0]> = {},
 ): AcpClient {
   return new AcpClient({
     agentCommand: "node ./test/mock-agent.js",
     cwd: process.cwd(),
-    permissionMode: "approve-reads",
     ...overrides,
   });
 }
@@ -3586,60 +2445,6 @@ async function withEnv(
     }
   }
 }
-
-async function withTty(
-  stdinIsTty: boolean,
-  stderrIsTty: boolean,
-  run: () => Promise<void>,
-): Promise<void> {
-  const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-  const stderrDescriptor = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
-
-  Object.defineProperty(process.stdin, "isTTY", {
-    configurable: true,
-    value: stdinIsTty,
-  });
-  Object.defineProperty(process.stderr, "isTTY", {
-    configurable: true,
-    value: stderrIsTty,
-  });
-
-  try {
-    await run();
-  } finally {
-    restoreDescriptor(process.stdin, "isTTY", stdinDescriptor);
-    restoreDescriptor(process.stderr, "isTTY", stderrDescriptor);
-  }
-}
-
-function restoreDescriptor(
-  target: object,
-  key: "isTTY",
-  descriptor: PropertyDescriptor | undefined,
-): void {
-  if (descriptor) {
-    Object.defineProperty(target, key, descriptor);
-  } else {
-    delete (target as Record<string, unknown>)[key];
-  }
-}
-
-test("host permission decisions release their abort listeners after settlement", async () => {
-  let signal: AbortSignal | undefined;
-  const client = makeClient({
-    onPermissionRequest: async (_request, context) => {
-      signal = context.signal;
-      return { outcome: "allow_once" };
-    },
-  });
-  for (let index = 0; index < 3; index++) {
-    await asInternals(client).handlePermissionRequest?.(
-      makePermissionRequest("idle-permissions", "edit"),
-    );
-  }
-  assert.ok(signal);
-  assert.equal(getEventListeners(signal, "abort").length, 0);
-});
 
 const consoleOverlapScenarios = [
   {

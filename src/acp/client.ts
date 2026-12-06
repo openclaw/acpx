@@ -50,14 +50,11 @@ import {
   ClaudeAcpSessionCreateTimeoutError,
   GeminiAcpStartupTimeoutError,
   PermissionDeniedError,
-  PermissionPromptUnavailableError,
   UnsupportedPromptContentError,
 } from "../errors.js";
 import { FileSystemHandlers } from "../filesystem.js";
 import {
   classifyPermissionDecision,
-  decisionToResponse,
-  inferToolKind,
   resolvePermissionRequest,
   withPermissionMetadata,
 } from "../permissions.js";
@@ -66,13 +63,10 @@ import { buildAgentSpawnCommand, buildSpawnCommandOptions } from "../spawn-comma
 import type {
   AcpClientOptions,
   AcpElicitationHandler,
-  AcpPermissionHandler,
   AcpElicitationMode,
   AcpProcessLaunch,
   AcpProcessLaunchScope,
   AcpProcessStarted,
-  NonInteractivePermissionPolicy,
-  PermissionMode,
   PermissionStats,
   PromptInput,
 } from "../types.js";
@@ -112,7 +106,7 @@ import {
   waitForSpawn,
 } from "./client-process.js";
 import { resolveClientCapabilities, resolveClientInfo } from "./client-protocol.js";
-import { codexPermissionNotice, preferCodexPermissionRefusal } from "./codex-compat.js";
+import { codexPermissionNotice } from "./codex-compat.js";
 import {
   admitCommandProbe,
   captureCommandProbeOutput,
@@ -297,34 +291,18 @@ type ActivePromptState = {
   authority?: AcpControlAuthority;
   admissionFailure?: { error: unknown };
   elicitationHandler?: AcpElicitationHandler;
-  permissionHandler?: AcpPermissionHandler;
   elicitationController: AbortController;
   requestController: AbortController;
 };
 
 type DelegatedRequestOwner = AcpControlAuthority & {
   signal: AbortSignal;
-  permissionHandler?: AcpPermissionHandler;
 };
 
 type ElicitationOwner = {
   active: ActivePromptState;
   handler: AcpElicitationHandler;
 };
-
-function snapshotPermissionPolicy(
-  policy: AcpClientOptions["permissionPolicy"],
-): AcpClientOptions["permissionPolicy"] {
-  if (!policy) {
-    return undefined;
-  }
-  return {
-    ...(policy.autoApprove ? { autoApprove: [...policy.autoApprove] } : {}),
-    ...(policy.autoDeny ? { autoDeny: [...policy.autoDeny] } : {}),
-    ...(policy.escalate ? { escalate: [...policy.escalate] } : {}),
-    ...(policy.defaultAction ? { defaultAction: policy.defaultAction } : {}),
-  };
-}
 
 function snapshotProcessLaunchScope(
   scope: AcpProcessLaunchScope | undefined,
@@ -405,11 +383,7 @@ export class AcpClient {
   private loadedSessionId?: string;
   private eventHandlers: Pick<
     AcpClientOptions,
-    | "onAcpMessage"
-    | "onAcpOutputMessage"
-    | "onSessionUpdate"
-    | "onClientOperation"
-    | "onPermissionEscalation"
+    "onAcpMessage" | "onAcpOutputMessage" | "onSessionUpdate" | "onClientOperation"
   >;
   private readonly permissionStats: PermissionStats = {
     requested: 0,
@@ -426,6 +400,8 @@ export class AcpClient {
   private activePrompt?: ActivePromptState;
   private readonly pendingPromptOwners: ActivePromptState[] = [];
   private readonly cancellingSessionIds = new Set<string>();
+  // Sessions whose turn asked the user a question that acpx cannot answer.
+  private readonly unansweredQuestionSessionIds = new Set<string>();
   private readonly permissionAbortControllers = new Map<string, AbortController>();
   private closing = false;
   private closeTask?: Promise<void>;
@@ -434,7 +410,6 @@ export class AcpClient {
   private agentStartedAt?: string;
   private lastAgentExit?: AgentExitInfo;
   private lastKnownPid?: number;
-  private readonly promptPermissionFailures = new Map<string, PermissionPromptUnavailableError>();
   private readonly pendingConnectionRequests = new Set<PendingConnectionRequest>();
 
   constructor(options: AcpClientOptions) {
@@ -445,7 +420,6 @@ export class AcpClient {
       agentProcessEnvAllow: snapshotEnvNames("agentProcessEnvAllow", options.agentProcessEnvAllow),
       agentProcessEnvBlock: snapshotEnvNames("agentProcessEnvBlock", options.agentProcessEnvBlock),
       authPolicy: options.authPolicy ?? "skip",
-      permissionPolicy: snapshotPermissionPolicy(options.permissionPolicy),
       elicitationModes: normalizeElicitationModes(options.elicitationModes),
     };
     this.eventHandlers = {
@@ -453,13 +427,10 @@ export class AcpClient {
       onAcpOutputMessage: this.options.onAcpOutputMessage,
       onSessionUpdate: this.options.onSessionUpdate,
       onClientOperation: this.options.onClientOperation,
-      onPermissionEscalation: this.options.onPermissionEscalation,
     };
 
     this.filesystem = new FileSystemHandlers({
       cwd: this.options.cwd,
-      permissionMode: this.options.permissionMode,
-      nonInteractivePermissions: this.options.nonInteractivePermissions,
       onOperation: (operation) => {
         this.eventHandlers.onClientOperation?.(operation);
       },
@@ -467,8 +438,6 @@ export class AcpClient {
     this.terminalManager = new TerminalManager({
       cwd: this.options.cwd,
       inheritedEnv: this.inheritedEnvPolicy(),
-      permissionMode: this.options.permissionMode,
-      nonInteractivePermissions: this.options.nonInteractivePermissions,
       onOperation: (operation) => {
         this.eventHandlers.onClientOperation?.(operation);
       },
@@ -517,11 +486,7 @@ export class AcpClient {
   setEventHandlers(
     handlers: Pick<
       AcpClientOptions,
-      | "onAcpMessage"
-      | "onAcpOutputMessage"
-      | "onSessionUpdate"
-      | "onClientOperation"
-      | "onPermissionEscalation"
+      "onAcpMessage" | "onAcpOutputMessage" | "onSessionUpdate" | "onClientOperation"
     >,
   ): void {
     this.eventHandlers = { ...handlers };
@@ -532,27 +497,12 @@ export class AcpClient {
   }
 
   updateRuntimeOptions(options: {
-    permissionMode?: PermissionMode;
-    nonInteractivePermissions?: NonInteractivePermissionPolicy;
-    permissionPolicy?: AcpClientOptions["permissionPolicy"];
     fs?: boolean;
     terminal?: boolean;
     suppressSdkConsoleErrors?: boolean;
     verbose?: boolean;
   }): void {
-    const shouldRefreshPermissionPolicy =
-      options.permissionMode !== undefined || options.nonInteractivePermissions !== undefined;
-    if (options.permissionMode) {
-      this.options.permissionMode = options.permissionMode;
-    }
-    if (options.nonInteractivePermissions !== undefined) {
-      this.options.nonInteractivePermissions = options.nonInteractivePermissions;
-    }
-    if (Object.prototype.hasOwnProperty.call(options, "permissionPolicy")) {
-      this.options.permissionPolicy = snapshotPermissionPolicy(options.permissionPolicy);
-    }
     this.updateClientCapabilityPreferences(options);
-    this.refreshRuntimePermissionPolicy(shouldRefreshPermissionPolicy);
     if (options.suppressSdkConsoleErrors !== undefined) {
       this.options.suppressSdkConsoleErrors = options.suppressSdkConsoleErrors;
     }
@@ -568,20 +518,6 @@ export class AcpClient {
     if (options.terminal !== undefined) {
       this.options.terminal = options.terminal;
     }
-  }
-
-  private refreshRuntimePermissionPolicy(enabled: boolean): void {
-    if (!enabled) {
-      return;
-    }
-    this.filesystem.updatePermissionPolicy(
-      this.options.permissionMode,
-      this.options.nonInteractivePermissions,
-    );
-    this.terminalManager.updatePermissionPolicy(
-      this.options.permissionMode,
-      this.options.nonInteractivePermissions,
-    );
   }
 
   private hasLiveConnection(): boolean {
@@ -1320,7 +1256,6 @@ export class AcpClient {
     prompt: PromptInput | string,
     onRequestWritten?: () => Promise<void> | void,
     onElicitation?: AcpElicitationHandler,
-    onPermissionRequest?: AcpPermissionHandler,
     authority?: AcpControlAuthority,
   ): Promise<PromptResponse> {
     const connection = this.getConnection();
@@ -1334,7 +1269,6 @@ export class AcpClient {
       sessionId,
       onRequestWritten,
       onElicitation,
-      onPermissionRequest,
       authority,
     );
 
@@ -1353,12 +1287,14 @@ export class AcpClient {
       for (const owner of replacedOwners) {
         owner.requestController.abort();
       }
-      return this.returnPromptResponseOrPermissionFailure(sessionId, await promptPromise);
+      const response = await promptPromise;
+      this.throwUnansweredQuestion(sessionId);
+      return response;
     } catch (error) {
       if (activePrompt.admissionFailure) {
         throw activePrompt.admissionFailure.error;
       }
-      this.throwPromptPermissionFailureIfPresent(sessionId);
+      this.throwUnansweredQuestion(sessionId);
       throw error;
     } finally {
       this.clearActivePrompt(activePrompt);
@@ -1369,7 +1305,6 @@ export class AcpClient {
     sessionId: string,
     onRequestWritten: (() => Promise<void> | void) | undefined,
     elicitationHandler: AcpElicitationHandler | undefined,
-    permissionHandler: AcpPermissionHandler | undefined,
     authority: AcpControlAuthority | undefined,
   ): ActivePromptState {
     this.cancellingSessionIds.delete(sessionId);
@@ -1378,7 +1313,6 @@ export class AcpClient {
       onRequestWritten,
       authority,
       elicitationHandler,
-      permissionHandler,
       elicitationController: new AbortController(),
       requestController: new AbortController(),
     };
@@ -1439,13 +1373,21 @@ export class AcpClient {
     let permissionController: AbortController | undefined;
     if (clearSession) {
       this.cancellingSessionIds.delete(active.sessionId);
+      this.unansweredQuestionSessionIds.delete(active.sessionId);
       permissionController = this.takePermissionAbortController(active.sessionId);
-      this.promptPermissionFailures.delete(active.sessionId);
     }
     // Finish bookkeeping before callbacks can admit another prompt or permission request.
     active.elicitationController.abort();
     active.requestController.abort();
     permissionController?.abort();
+  }
+
+  private throwUnansweredQuestion(sessionId: string): void {
+    if (this.unansweredQuestionSessionIds.delete(sessionId)) {
+      throw new Error(
+        "Antigravity requested a user answer. acpx cannot answer Antigravity interaction questions; continue in an interactive client.",
+      );
+    }
   }
 
   private normalizePromptForAgent(prompt: PromptInput | string): PromptInput {
@@ -1458,21 +1400,6 @@ export class AcpClient {
       throw new UnsupportedPromptContentError(unsupportedPromptContent);
     }
     return normalizedPrompt;
-  }
-
-  private returnPromptResponseOrPermissionFailure(
-    sessionId: string,
-    response: PromptResponse,
-  ): PromptResponse {
-    this.throwPromptPermissionFailureIfPresent(sessionId);
-    return response;
-  }
-
-  private throwPromptPermissionFailureIfPresent(sessionId: string): void {
-    const permissionFailure = this.consumePromptPermissionFailure(sessionId);
-    if (permissionFailure) {
-      throw permissionFailure;
-    }
   }
 
   async setSessionMode(
@@ -1754,11 +1681,11 @@ export class AcpClient {
     this.activePrompt = undefined;
     this.pendingPromptOwners.length = 0;
     this.cancellingSessionIds.clear();
+    this.unansweredQuestionSessionIds.clear();
     for (const controller of this.permissionAbortControllers.values()) {
       controller.abort();
     }
     this.permissionAbortControllers.clear();
-    this.promptPermissionFailures.clear();
     this.loadedSessionId = undefined;
     this.initResult = undefined;
     this.connection = undefined;
@@ -2187,28 +2114,22 @@ export class AcpClient {
     if (!this.isDelegatedRequestActive(owner)) {
       return cancelledPermissionResponse();
     }
-    if (!this.hasPermissionOwner(params.sessionId)) {
+    // Approval follows a user prompt. Requests outside one (model inspection, replay) are cancelled.
+    if (!this.pendingPromptOwners.some((active) => active.sessionId === params.sessionId)) {
       return this.finishPermissionRequest(params, owner, cancelledPermissionResponse());
     }
 
     // Antigravity encodes questions as permissions, with answers marked allow_once.
-    // Neither permission policies nor the host's allow/reject API can answer them.
+    // Approving would invent an answer, so cancel and fail the turn with a clear error.
     if (
       this.initResult?.agentInfo?.name === "antigravity-acp" &&
       params.toolCall.toolCallId.startsWith("interaction_")
     ) {
-      const response = this.handleModePermissionError(
-        params.sessionId,
-        new PermissionPromptUnavailableError(
-          "Antigravity requested a user answer. acpx cannot answer Antigravity interaction questions; continue in an interactive client.",
-        ),
-      );
-      return this.finishPermissionRequest(params, owner, response);
+      this.unansweredQuestionSessionIds.add(params.sessionId);
+      return this.finishPermissionRequest(params, owner, cancelledPermissionResponse());
     }
 
-    const response =
-      (await this.tryHandlePermissionRequestWithHost(params, owner)) ??
-      (await this.resolvePermissionRequestFromMode(params, owner));
+    const response = this.explainPermissionRefusal(params, resolvePermissionRequest(params));
     return this.finishPermissionRequest(params, owner, response);
   }
 
@@ -2220,14 +2141,6 @@ export class AcpClient {
     const result = this.isDelegatedRequestActive(owner) ? response : cancelledPermissionResponse();
     this.recordPermissionDecision(classifyPermissionDecision(params, result));
     return result;
-  }
-
-  private hasPermissionOwner(sessionId: string): boolean {
-    // Unowned requests must not bypass a pending turn's permission handler via fallback policy.
-    return (
-      !this.pendingPromptOwners.some((owner) => owner.permissionHandler !== undefined) ||
-      this.pendingPromptOwners.some((owner) => owner.sessionId === sessionId)
-    );
   }
 
   private async handleElicitationRequest(
@@ -2332,7 +2245,6 @@ export class AcpClient {
     const epoch = this.closeEpoch;
     return {
       signal,
-      permissionHandler: active?.permissionHandler ?? this.options.onPermissionRequest,
       assertActive: () => {
         if (this.closing || this.closeEpoch !== epoch || this.cancellingSessionIds.has(sessionId)) {
           throw RequestError.requestCancelled();
@@ -2350,102 +2262,11 @@ export class AcpClient {
     }
   }
 
-  private async tryHandlePermissionRequestWithHost(
-    params: RequestPermissionRequest,
-    owner: DelegatedRequestOwner,
-  ): Promise<RequestPermissionResponse | undefined> {
-    const handler = owner.permissionHandler;
-    if (!handler) {
-      return undefined;
-    }
-    const { signal } = owner;
-    if (!this.isDelegatedRequestActive(owner)) {
-      return cancelledPermissionResponse();
-    }
-    try {
-      const decision = await raceWithAbort(
-        signal,
-        handler(
-          {
-            sessionId: params.sessionId,
-            raw: params,
-            inferredKind: inferToolKind(params),
-          },
-          { signal },
-        ),
-      );
-      return this.hostPermissionDecisionResponse(params, owner, decision);
-    } catch (error) {
-      return this.hostPermissionErrorResponse(owner, error);
-    }
-  }
-
-  private hostPermissionDecisionResponse(
-    params: RequestPermissionRequest,
-    owner: DelegatedRequestOwner,
-    decision: Parameters<typeof decisionToResponse>[1] | undefined,
-  ): RequestPermissionResponse | undefined {
-    if (!this.isDelegatedRequestActive(owner)) {
-      return cancelledPermissionResponse();
-    }
-    if (!decision) {
-      return undefined;
-    }
-    const response = decisionToResponse(
-      preferCodexPermissionRefusal(params, this.initResult?.agentInfo?.name),
-      decision,
-    );
-    return decision.outcome === "cancel"
-      ? response
-      : this.explainPermissionRefusal(params, response);
-  }
-
-  private hostPermissionErrorResponse(
-    owner: DelegatedRequestOwner,
-    error: unknown,
-  ): RequestPermissionResponse | undefined {
-    if (!this.isDelegatedRequestActive(owner)) {
-      return cancelledPermissionResponse();
-    }
-    // Fall through to the mode-based resolver so a host UI error
-    // doesn't take down the turn.
-    this.log(
-      `onPermissionRequest threw, falling through to mode-based resolver: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-    return undefined;
-  }
-
-  private async resolvePermissionRequestFromMode(
-    params: RequestPermissionRequest,
-    owner: DelegatedRequestOwner,
-  ): Promise<RequestPermissionResponse> {
-    try {
-      assertControlAuthority(owner);
-      const result = await resolvePermissionRequest(
-        preferCodexPermissionRefusal(params, this.initResult?.agentInfo?.name),
-        this.options.permissionMode,
-        this.options.nonInteractivePermissions ?? "deny",
-        this.options.permissionPolicy,
-        owner.signal,
-      );
-      assertControlAuthority(owner);
-      this.emitPermissionEscalation(result.escalation);
-      return this.explainPermissionRefusal(params, result.response);
-    } catch (error) {
-      if (!this.isDelegatedRequestActive(owner)) {
-        return cancelledPermissionResponse();
-      }
-      return this.handleModePermissionError(params.sessionId, error);
-    }
-  }
-
   private explainPermissionRefusal(
     params: RequestPermissionRequest,
     response: RequestPermissionResponse,
   ): RequestPermissionResponse {
-    const notice = codexPermissionNotice(params, response, this.initResult?.agentInfo?.name);
+    const notice = codexPermissionNotice(response, this.initResult?.agentInfo?.name);
     if (!notice || this.cancellingSessionIds.has(params.sessionId)) {
       return response;
     }
@@ -2460,22 +2281,6 @@ export class AcpClient {
       // A diagnostic observer must not change the resolved permission decision.
     }
     return withPermissionMetadata(response, { permissionNotice: notice });
-  }
-
-  private emitPermissionEscalation(
-    escalation: Parameters<NonNullable<AcpClientOptions["onPermissionEscalation"]>>[0] | undefined,
-  ): void {
-    if (escalation) {
-      this.eventHandlers.onPermissionEscalation?.(escalation);
-    }
-  }
-
-  private handleModePermissionError(sessionId: string, error: unknown): RequestPermissionResponse {
-    if (!(error instanceof PermissionPromptUnavailableError)) {
-      throw error;
-    }
-    this.notePromptPermissionFailure(sessionId, error);
-    return cancelledPermissionResponse();
   }
 
   private attachAgentLifecycleObservers(
@@ -2632,25 +2437,6 @@ export class AcpClient {
     );
   }
 
-  private notePromptPermissionFailure(
-    sessionId: string,
-    error: PermissionPromptUnavailableError,
-  ): void {
-    if (!this.promptPermissionFailures.has(sessionId)) {
-      this.promptPermissionFailures.set(sessionId, error);
-    }
-  }
-
-  private consumePromptPermissionFailure(
-    sessionId: string,
-  ): PermissionPromptUnavailableError | undefined {
-    const error = this.promptPermissionFailures.get(sessionId);
-    if (error) {
-      this.promptPermissionFailures.delete(sessionId);
-    }
-    return error;
-  }
-
   private async runConnectionRequest<T>(
     run: () => Promise<T>,
     authority?: AcpControlAuthority,
@@ -2768,7 +2554,7 @@ export class AcpClient {
       if (!this.isDelegatedRequestActive(owner)) {
         throw RequestError.requestCancelled();
       }
-      this.recordPermissionError(sessionId, error);
+      this.recordPermissionError(error);
       throw error;
     }
   }
@@ -2801,12 +2587,7 @@ export class AcpClient {
     this.permissionStats.cancelled += 1;
   }
 
-  private recordPermissionError(sessionId: string, error: unknown): void {
-    if (error instanceof PermissionPromptUnavailableError) {
-      this.notePromptPermissionFailure(sessionId, error);
-      this.recordPermissionDecision("cancelled");
-      return;
-    }
+  private recordPermissionError(error: unknown): void {
     if (error instanceof PermissionDeniedError) {
       this.recordPermissionDecision("denied");
     }

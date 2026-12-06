@@ -174,21 +174,11 @@ Persistent creation-time controls (`session/new` and initial model/config select
 
 ## Permissions
 
-Flows can declare an explicit permission requirement. If a flow needs `approve-all` and you forget the flag, `acpx` fails fast before the first step runs and prints the flag to add:
-
-```bash
-acpx flow run examples/flows/pr-triage/pr-triage.flow.ts \
-  --input-json '{"repo":"openclaw/acpx","prNumber":150}'
-# error: this flow requires --approve-all
-```
-
-```bash
-# correct
-acpx --approve-all flow run examples/flows/pr-triage/pr-triage.flow.ts \
-  --input-json '{"repo":"openclaw/acpx","prNumber":150}'
-```
-
-This is a guardrail for flows that make real changes — the PR-triage example can comment on or close GitHub PRs against a live repo.
+acpx approves agent permission requests during flow `acp` steps, as it does for
+any prompt; tool approval and sandboxing belong to the agent. A legacy
+`permissions` field in a flow definition is ignored. Flows that make real changes
+— the PR-triage example can comment on or close GitHub PRs against a live repo —
+should run where those effects are acceptable. See [Permissions](permissions.md).
 
 ## Run persistence
 
@@ -277,8 +267,6 @@ Under `examples/flows/`:
 - `two-turn.flow.ts` — same-session ACP example that uses tools across multiple steps
 - `pr-triage/pr-triage.flow.ts` — larger end-to-end example with a written spec; can comment on or close real GitHub PRs against a live repo
 
-The PR-triage example declares an explicit `approve-all` requirement, so it must be run with `--approve-all`.
-
 ## Practical examples
 
 ```bash
@@ -298,8 +286,8 @@ acpx flow run examples/flows/shell.flow.ts \
 acpx flow run examples/flows/two-turn.flow.ts \
   --input-json '{"topic":"How should we validate a new ACP adapter?"}'
 
-# Live PR triage (declares approve-all)
-acpx --approve-all flow run examples/flows/pr-triage/pr-triage.flow.ts \
+# Live PR triage (can comment on or close real PRs)
+acpx flow run examples/flows/pr-triage/pr-triage.flow.ts \
   --input-json '{"repo":"openclaw/acpx","prNumber":150}'
 ```
 

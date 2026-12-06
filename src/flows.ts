@@ -14,7 +14,6 @@ export type {
   FlowShellExecution,
   FlowShellResult,
   FlowNodeDefinition,
-  FlowPermissionRequirements,
   FlowRunDefinition,
   FlowRunResult,
   FlowRunState,

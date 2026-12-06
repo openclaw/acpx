@@ -22,7 +22,6 @@ import type {
   OutputFormat,
   OutputFormatter,
   OutputErrorOrigin,
-  PermissionEscalationEvent,
 } from "../../types.js";
 import { createJsonOutputFormatter } from "./json-formatter.js";
 import { isReadLikeTool, SUPPRESSED_READ_OUTPUT } from "./read-suppression.js";
@@ -980,24 +979,6 @@ class TextOutputFormatter implements OutputFormatter {
     }
   }
 
-  onPermissionEscalation(event: PermissionEscalationEvent): void {
-    this.flushThoughtBuffer();
-    this.beginSection();
-    this.writeLine(`${this.bold("[permission]")} ${event.message}`);
-    const details = [
-      `sessionId: ${event.sessionId}`,
-      `toolCallId: ${event.toolCallId}`,
-      event.toolName ? `toolName: ${event.toolName}` : undefined,
-      `toolTitle: ${event.toolTitle}`,
-      event.toolInput !== undefined
-        ? `toolInput: ${summarizeToolInput(event.toolInput) ?? "(structured input)"}`
-        : undefined,
-      event.toolKind ? `toolKind: ${event.toolKind}` : undefined,
-      event.matchedRule ? `matchedRule: ${event.matchedRule}` : undefined,
-    ].filter((line): line is string => Boolean(line));
-    this.writeLine(indentBlock(details.join("\n"), "  "));
-  }
-
   flush(): void {
     this.flushThoughtBuffer();
     if (!this.atLineStart) {
@@ -1238,10 +1219,6 @@ class QuietOutputFormatter implements OutputFormatter {
     const qualifier = params.detailCode ? `${params.code} ${params.detailCode}` : params.code;
     const message = preferredAcpErrorDetails(params.acp?.data) ?? params.message;
     this.stderr.write(`[acpx] error: ${qualifier} ${message.replace(/\r\n?|\n/g, " ")}\n`);
-  }
-
-  onPermissionEscalation(_event: PermissionEscalationEvent): void {
-    // no-op in quiet mode
   }
 
   flush(): void {

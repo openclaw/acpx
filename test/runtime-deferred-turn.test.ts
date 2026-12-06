@@ -22,7 +22,6 @@ let launchAttempts = 0;
 let saveAttempts = 0;
 const runtime = createAcpRuntime({
   cwd: process.cwd(),
-  permissionMode: "deny-all",
   agentRegistry: {
     resolve: () => "unused-deferred-agent",
     list: () => ["fixture"],
@@ -160,7 +159,6 @@ test(
       agentRegistry: createAgentRegistry({
         overrides: { fixture: [process.execPath, mockAgentPath] },
       }),
-      permissionMode: "deny-all",
       timeoutMs: 10_000,
       processLifecycle: {
         onSpawned: () => {

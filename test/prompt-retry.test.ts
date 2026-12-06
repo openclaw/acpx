@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isRetryablePromptError } from "../src/acp/error-normalization.js";
-import { PermissionDeniedError, PermissionPromptUnavailableError } from "../src/errors.js";
+import { PermissionDeniedError } from "../src/errors.js";
 
 // --- isRetryablePromptError ---
 
@@ -47,10 +47,6 @@ test("isRetryablePromptError returns false for resource-not-found error (-32002)
 
 test("isRetryablePromptError returns false for PermissionDeniedError", () => {
   assert.equal(isRetryablePromptError(new PermissionDeniedError("denied")), false);
-});
-
-test("isRetryablePromptError returns false for PermissionPromptUnavailableError", () => {
-  assert.equal(isRetryablePromptError(new PermissionPromptUnavailableError()), false);
 });
 
 test("isRetryablePromptError returns false for TimeoutError", () => {

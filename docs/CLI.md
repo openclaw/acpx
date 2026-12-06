@@ -86,7 +86,6 @@ acpx [global_options] flow run <file> [--input-json <json> | --input-file <path>
 - Reuses one implicit main ACP session by default for non-isolated `acp` nodes.
 - `acp` nodes may override their working directory per step, which lets flows prepare an isolated workspace with an action node and then keep the agent session inside that cwd.
 - `acp` and `action` nodes use the global `--timeout` value as their default step timeout. If `--timeout` is omitted, flows default to 15 minutes per active step.
-- Flows may declare permission requirements. If a flow requires an explicit grant such as `approve-all`, `acpx` fails fast before starting the flow and tells you which permission flag to pass.
 - `--input-json` passes flow input inline as JSON.
 - `--input-file` reads flow input JSON from disk; a path that does not exist or is a directory fails with `Flow input file not found: <path>` or `Flow input file is not a file: <path>`.
 - `--default-agent` supplies the default agent profile for `acp` nodes that do not pin one.
@@ -102,7 +101,7 @@ acpx flow run ./my-flow.ts --input-file ./flow-input.json
 acpx flow run examples/flows/branch.flow.ts \
   --input-json '{"task":"FIX: add a regression test for the reconnect bug"}'
 
-acpx --approve-all flow run examples/flows/pr-triage/pr-triage.flow.ts \
+acpx flow run examples/flows/pr-triage/pr-triage.flow.ts \
   --input-json '{"repo":"openclaw/acpx","prNumber":150}'
 ```
 
@@ -115,33 +114,28 @@ or close a PR if you run it against a live repository.
 
 All global options:
 
-| Option                                   | Description                                         | Details                                                                                                                                               |
-| ---------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--agent <command>`                      | Raw ACP agent command (escape hatch)                | Do not combine with positional agent token.                                                                                                           |
-| `--cwd <dir>`                            | Working directory                                   | Defaults to current directory. Stored as absolute path for scoping.                                                                                   |
-| `--approve-all`                          | Approve remaining tool requests                     | Per-tool policy takes precedence over permission mode `approve-all`.                                                                                  |
-| `--approve-reads`                        | Approve remaining reads/searches; prompt for others | Default mode; per-tool policy takes precedence.                                                                                                       |
-| `--deny-all`                             | Deny remaining tool requests                        | Per-tool policy takes precedence over permission mode `deny-all`.                                                                                     |
-| `--format <fmt>`                         | Output format                                       | `text` (default), `json`, `quiet`.                                                                                                                    |
-| `--suppress-reads`                       | Suppress read file contents                         | Replaces raw read payloads with `[read output suppressed]`.                                                                                           |
-| `--json-strict`                          | Strict JSON mode                                    | Requires `--format json`; suppresses non-JSON stderr output.                                                                                          |
-| `--no-fs`                                | Disable ACP filesystem capabilities                 | Advertises `clientCapabilities.fs.readTextFile` and `writeTextFile` as `false` during ACP initialize for new agent clients.                           |
-| `--no-terminal`                          | Disable ACP terminal capability                     | Advertises `clientCapabilities.terminal: false` during ACP initialize for new agent clients.                                                          |
-| `--non-interactive-permissions <policy>` | Non-TTY prompt policy                               | `deny` (default) or `fail` when approval prompt cannot be shown.                                                                                      |
-| `--permission-policy <json-or-file>`     | Per-tool permission policy                          | JSON object or file path with `autoApprove`, `autoDeny`, `escalate`, and optional `defaultAction` (`approve`, `deny`, `escalate`). Alias: `--policy`. |
-| `--timeout <seconds>`                    | Max wait time for agent response                    | Must be positive. Decimal seconds allowed.                                                                                                            |
-| `--ttl <seconds>`                        | Queue owner idle TTL before shutdown                | Default `300`. `0` disables TTL.                                                                                                                      |
-| `--model <id>`                           | Set agent model                                     | Claude-compatible adapters may consume session creation metadata; other agents must advertise a model config option or legacy `models` metadata.      |
-| `--verbose`                              | Enable verbose logs                                 | Prints ACP/debug details to stderr.                                                                                                                   |
-| `--auth-policy <policy>`                 | Missing-auth policy                                 | `skip` or `fail` when authentication is required.                                                                                                     |
-| `--allowed-tools <list>`                 | Allowed tool names                                  | Comma-separated names; `""` allows no tools. Adapter support is required.                                                                             |
-| `--max-turns <count>`                    | Session turn limit                                  | Positive integer. Adapter support is required.                                                                                                        |
-| `--system-prompt <text>`                 | Replace the system prompt                           | Claude Code through ACP `_meta.systemPrompt`.                                                                                                         |
-| `--append-system-prompt <text>`          | Append to the system prompt                         | Claude Code through ACP `_meta.systemPrompt.append`.                                                                                                  |
-| `--prompt-retries <count>`               | Retry transient prompt failures                     | Non-negative integer; default `0`.                                                                                                                    |
-| `--mcp-config <path>`                    | MCP server configuration file                       | Overrides project and global `mcpServers`.                                                                                                            |
+| Option                          | Description                          | Details                                                                                                                                          |
+| ------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--agent <command>`             | Raw ACP agent command (escape hatch) | Do not combine with positional agent token.                                                                                                      |
+| `--cwd <dir>`                   | Working directory                    | Defaults to current directory. Stored as absolute path for scoping.                                                                              |
+| `--format <fmt>`                | Output format                        | `text` (default), `json`, `quiet`.                                                                                                               |
+| `--suppress-reads`              | Suppress read file contents          | Replaces raw read payloads with `[read output suppressed]`.                                                                                      |
+| `--json-strict`                 | Strict JSON mode                     | Requires `--format json`; suppresses non-JSON stderr output.                                                                                     |
+| `--no-fs`                       | Disable ACP filesystem capabilities  | Advertises `clientCapabilities.fs.readTextFile` and `writeTextFile` as `false` during ACP initialize for new agent clients.                      |
+| `--no-terminal`                 | Disable ACP terminal capability      | Advertises `clientCapabilities.terminal: false` during ACP initialize for new agent clients.                                                     |
+| `--timeout <seconds>`           | Max wait time for agent response     | Must be positive. Decimal seconds allowed.                                                                                                       |
+| `--ttl <seconds>`               | Queue owner idle TTL before shutdown | Default `300`. `0` disables TTL.                                                                                                                 |
+| `--model <id>`                  | Set agent model                      | Claude-compatible adapters may consume session creation metadata; other agents must advertise a model config option or legacy `models` metadata. |
+| `--verbose`                     | Enable verbose logs                  | Prints ACP/debug details to stderr.                                                                                                              |
+| `--auth-policy <policy>`        | Missing-auth policy                  | `skip` or `fail` when authentication is required.                                                                                                |
+| `--allowed-tools <list>`        | Allowed tool names                   | Comma-separated names; `""` allows no tools. Adapter support is required.                                                                        |
+| `--max-turns <count>`           | Session turn limit                   | Positive integer. Adapter support is required.                                                                                                   |
+| `--system-prompt <text>`        | Replace the system prompt            | Claude Code through ACP `_meta.systemPrompt`.                                                                                                    |
+| `--append-system-prompt <text>` | Append to the system prompt          | Claude Code through ACP `_meta.systemPrompt.append`.                                                                                             |
+| `--prompt-retries <count>`      | Retry transient prompt failures      | Non-negative integer; default `0`.                                                                                                               |
+| `--mcp-config <path>`           | MCP server configuration file        | Overrides project and global `mcpServers`.                                                                                                       |
 
-Permission flags are mutually exclusive. Using more than one of `--approve-all`, `--approve-reads`, `--deny-all` is a usage error.
+acpx approves agent permission requests during a prompt; see [Permissions](#permissions).
 
 For model configuration, acpx prefers a valid select control with both
 `category: "model"` and `id: "model"`. Otherwise it uses the first valid
@@ -152,12 +146,6 @@ the actual model control.
 ### Global option examples
 
 ```bash
-acpx --approve-all codex 'apply this patch and run tests'
-acpx --approve-reads codex 'inspect the repo and propose a plan'
-acpx --deny-all codex 'summarize this code without running tools'
-acpx --non-interactive-permissions fail codex 'fail fast when prompt cannot be shown'
-acpx --policy '{"escalate":["execute"],"defaultAction":"deny"}' --format json codex exec 'run tests'
-
 acpx --cwd ~/repos/api codex 'review auth middleware'
 acpx --format json codex exec 'summarize open TODO items'
 acpx --format json --json-strict codex exec 'machine-safe JSON output'
@@ -293,7 +281,7 @@ acpx [global_options] compare <agent>... -- prompt words after the delimiter
 Behavior:
 
 - Runs each agent with the same temporary `exec`-style ACP session.
-- Uses the same global execution controls as `exec`, including `--cwd`, `--timeout`, permission flags, `--policy`, auth, terminal advertising, retries, model/system options, and `--format`.
+- Uses the same global execution controls as `exec`, including `--cwd`, `--timeout`, auth, terminal advertising, retries, model/system options, and `--format`.
 - `--format text` prints one summary table row per agent.
 - `--format json` or command-local `--json` prints a `CompareRow[]` summary payload.
 - `--format quiet` prints `<agent>\t<status>` per row.
@@ -461,8 +449,6 @@ Supported keys:
 ```json
 {
   "defaultAgent": "codex",
-  "defaultPermissions": "approve-all",
-  "nonInteractivePermissions": "deny",
   "authPolicy": "skip",
   "ttl": 300,
   "timeout": null,
@@ -702,41 +688,29 @@ With `--format json`, `prompt` and `exec` emit raw ACP JSON-RPC messages. Contro
 - `sessions prune` with `quiet`: one pruned session id per line
 - `status` with `text`: key/value process status lines
 
-## Permission modes
+## Permissions
 
-Choose exactly one mode:
+acpx does not gate agent tool permissions. During a prompt it approves each
+`session/request_permission` with the agent's own allow option; requests outside
+a prompt are cancelled. Tool approval and sandboxing belong to the agent or an
+external sandbox. See [Permissions](permissions.md) for user questions, retired
+flags, and filesystem guardrails.
 
-- `--approve-all`: approve tool permission requests not resolved by a per-tool policy
-- `--approve-reads`: approve remaining read/search requests and prompt for other tools (default)
-- `--deny-all`: deny tool permission requests not resolved by a per-tool policy
-
-Prompting behavior in `--approve-reads`:
-
-- interactive TTY: asks `Allow <tool>? (y/N)` for non-read/search requests
-- non-interactive (no TTY): non-read/search requests are not approved
-
-Non-interactive prompt policy:
-
-- `--non-interactive-permissions deny`: deny non-read/search prompts when no TTY (default)
-- `--non-interactive-permissions fail`: fail with `PERMISSION_PROMPT_UNAVAILABLE`
-
-Per-tool policy:
-
-- `--permission-policy <json-or-file>` or `--policy <json-or-file>` matches ACP permission requests by tool kind, title head, title, or raw input tool/name.
-- `autoDeny` wins over `autoApprove`, which wins over `escalate`; unmatched requests use `defaultAction` when set, otherwise the selected permission mode.
-- Non-interactive escalations deny the current request. Text mode prints a `[permission]` notice; JSON mode keeps raw ACP NDJSON and includes escalation details, including tool input when supplied by the agent, on the `session/request_permission` response at `_meta.acpx.permissionEscalation`.
+`--approve-all` is still accepted and ignored. `--approve-reads` and `--deny-all`
+are usage errors so a run that expected read-only behavior never silently gains
+write access.
 
 ## Exit codes
 
-| Code  | Meaning                                                                                                 |
-| ----- | ------------------------------------------------------------------------------------------------------- |
-| `0`   | Success                                                                                                 |
-| `1`   | Agent/protocol/runtime error                                                                            |
-| `2`   | CLI usage error                                                                                         |
-| `3`   | Timeout                                                                                                 |
-| `4`   | No session found (prompt requires an explicit `sessions new`)                                           |
-| `5`   | Permission denied in this turn (permission requested, none approved, and at least one denied/cancelled) |
-| `130` | Interrupted (`SIGINT`/`SIGTERM`)                                                                        |
+| Code  | Meaning                                                                                             |
+| ----- | --------------------------------------------------------------------------------------------------- |
+| `0`   | Success                                                                                             |
+| `1`   | Agent/protocol/runtime error                                                                        |
+| `2`   | CLI usage error                                                                                     |
+| `3`   | Timeout                                                                                             |
+| `4`   | No session found (prompt requires an explicit `sessions new`)                                       |
+| `5`   | Permission cancelled in this turn (permission requested, none approved, and at least one cancelled) |
+| `130` | Interrupted (`SIGINT`/`SIGTERM`)                                                                    |
 
 ## Environment variables
 

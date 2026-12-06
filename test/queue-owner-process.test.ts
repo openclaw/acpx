@@ -192,7 +192,6 @@ describe("queueOwnerRuntimeOptionsFromSend", () => {
   it("preserves client capability preferences", () => {
     const options = queueOwnerRuntimeOptionsFromSend({
       sessionId: "session-1",
-      permissionMode: "approve-reads",
       fs: false,
       terminal: false,
     });
@@ -345,7 +344,6 @@ describe("spawnQueueOwnerProcess startup capture lifecycle", () => {
     try {
       const handle = spawnQueueOwnerProcess({
         sessionId: "early-pipe-close",
-        permissionMode: "approve-reads",
         authCredentials: { synthetic: "fixture".repeat(256 * 1024) },
       });
       await waitForCondition(() => handle.getExitState().exited, "owner did not finish early exit");
@@ -376,7 +374,6 @@ describe("spawnQueueOwnerProcess startup capture lifecycle", () => {
       process.env.ACPX_QUEUE_OWNER_ARGS = ${JSON.stringify(ownerArgs)};
       const handle = spawnQueueOwnerProcess({
         sessionId: "submitter-exit",
-        permissionMode: "approve-reads",
       });
       handle.stopStartupCapture();
       console.log(handle.pid);
@@ -418,7 +415,6 @@ describe("spawnQueueOwnerProcess startup capture lifecycle", () => {
     try {
       const handle = spawnQueueOwnerProcess({
         sessionId: "capture-lifecycle",
-        permissionMode: "approve-reads",
       });
       await waitForCondition(
         () => handle.readLogTail().includes("startup-noise"),
@@ -459,7 +455,6 @@ describe("spawnQueueOwnerProcess startup capture lifecycle", () => {
     try {
       const handle = spawnQueueOwnerProcess({
         sessionId: "capture-bound",
-        permissionMode: "approve-reads",
       });
       await waitForCondition(
         () => handle.getExitState().exited,

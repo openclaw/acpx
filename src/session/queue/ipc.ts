@@ -3,11 +3,8 @@ import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
 import { QueueConnectionError, QueueProtocolError } from "../../errors.js";
 import type {
   AcpClientOptions,
-  NonInteractivePermissionPolicy,
   OutputErrorEmissionPolicy,
   OutputFormatter,
-  PermissionMode,
-  PermissionPolicy,
   PromptInput,
   SessionResumePolicy,
   SessionEnqueueResult,
@@ -337,10 +334,7 @@ export type SubmitToQueueOwnerOptions = {
   prompt?: PromptInput;
   mcpConfigPath?: string;
   mcpConfigFingerprint?: string;
-  permissionMode: PermissionMode;
   resumePolicy?: SessionResumePolicy;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: PermissionPolicy;
   outputFormatter: OutputFormatter;
   errorEmissionPolicy?: OutputErrorEmissionPolicy;
   timeoutMs?: number;
@@ -378,10 +372,6 @@ function handleAcknowledgedSubmitMessage(
 ): void {
   if (message.type === "event") {
     notifyObserver(() => formatter.onAcpMessage(message.message, message.direction));
-    return;
-  }
-  if (message.type === "permission_escalation") {
-    notifyObserver(() => formatter.onPermissionEscalation(message.event));
     return;
   }
   if (message.type === "result") {
@@ -430,10 +420,7 @@ async function submitToQueueOwner(
     ownerGeneration: owner.ownerGeneration,
     message: options.message,
     prompt: options.prompt,
-    permissionMode: options.permissionMode,
     resumePolicy: options.resumePolicy,
-    nonInteractivePermissions: options.nonInteractivePermissions,
-    permissionPolicy: options.permissionPolicy,
     timeoutMs: options.timeoutMs,
     suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,
     promptRetries: options.promptRetries ?? 0,

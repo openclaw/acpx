@@ -20,7 +20,6 @@ for (const enabled of [false, true]) {
         agentCommand: process.execPath,
         agentArgv: [process.execPath, agent],
         cwd,
-        permissionMode: "approve-all",
         fs: enabled,
         terminal: enabled,
         onAcpMessage: (_direction, message) => {

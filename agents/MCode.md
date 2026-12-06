@@ -19,8 +19,7 @@ acpx mcode exec 'summarize this repository'
 ```
 
 MCode emits normal ACP agent messages, tool-call updates, and permission requests.
-Choose the acpx permission policy that matches the task, for example
-`--approve-reads` (the default), `--approve-all`, or `--deny-all`.
+acpx approves permission requests during a prompt; restrict tools in MCode itself.
 
 ## Session lifecycle
 

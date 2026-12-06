@@ -6,7 +6,6 @@ import { TerminalManager } from "../src/acp/terminal-manager.js";
 function createCleanupHarness(killGraceMs = 10) {
   const manager = new TerminalManager({
     cwd: process.cwd(),
-    permissionMode: "approve-all",
     killGraceMs,
   });
   const terminal = {

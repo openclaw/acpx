@@ -65,7 +65,6 @@ async function assertRouting(
           cwd,
         };
       },
-      permissionMode: "deny-all",
       defaultNodeTimeoutMs: 10_000,
       outputRoot: path.join(home, "runs"),
     });
@@ -276,7 +275,6 @@ for (const isolated of [false, true]) {
               cwd: home,
             };
           },
-          permissionMode: "deny-all",
           defaultNodeTimeoutMs: 10_000,
           outputRoot: path.join(home, "runs"),
         });

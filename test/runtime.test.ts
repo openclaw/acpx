@@ -151,7 +151,6 @@ test("AcpxRuntime delegates session lifecycle to the runtime manager", async () 
       cwd: "/tmp/acpx",
       sessionStore: createFileSessionStore({ stateDir: "/tmp/acpx-state" }),
       agentRegistry: createAgentRegistry(),
-      permissionMode: "approve-reads",
     },
     {
       managerFactory: () => manager as never,
@@ -252,7 +251,6 @@ test("AcpxRuntime keeps session ownership from initialization through idle updat
         "fixture-oneshot": [process.execPath, MOCK_AGENT_PATH, "--pid-file", oneshotPidFile],
       },
     }),
-    permissionMode: "approve-reads",
   });
 
   const persistentHandle = await runtime.ensureSession({
@@ -489,7 +487,6 @@ test("doctor reports backend unavailable probe failures and agent registry honor
       cwd: "/workspace",
       sessionStore: createFileSessionStore({ stateDir: "/tmp/acpx-runtime-doctor" }),
       agentRegistry: registry,
-      permissionMode: "approve-reads",
     },
     {
       probeRunner: async () => ({
@@ -534,7 +531,6 @@ test("doctor coerces probe detail values to strings", async () => {
       cwd: "/workspace",
       sessionStore: createFileSessionStore({ stateDir: "/tmp/acpx-runtime-doctor-details" }),
       agentRegistry: createAgentRegistry(),
-      permissionMode: "approve-reads",
     },
     {
       probeRunner: async () => ({
@@ -560,7 +556,6 @@ test("AcpxRuntime validates required ensureSession inputs and runtime handles", 
     cwd: "/workspace",
     sessionStore: createFileSessionStore({ stateDir: "/tmp/acpx-runtime-invalid" }),
     agentRegistry: createAgentRegistry(),
-    permissionMode: "approve-reads",
   });
 
   await assert.rejects(
@@ -639,7 +634,6 @@ test("AcpxRuntime falls back to plain runtimeSessionName handles and reuses a si
       cwd: "/workspace",
       sessionStore: createFileSessionStore({ stateDir: "/tmp/acpx-runtime-fallback" }),
       agentRegistry: createAgentRegistry(),
-      permissionMode: "approve-reads",
     },
     {
       managerFactory: () => {
@@ -722,7 +716,6 @@ for (const shape of ["unscoped", "missing", "empty", "configured"] as const) {
           cwd,
           sessionStore,
           agentRegistry: createAgentRegistry(),
-          permissionMode: "deny-all",
         }),
       );
       const input =
@@ -819,7 +812,6 @@ test("AcpxRuntime exposes advertised config option keys for resolved handles", a
     cwd: "/workspace",
     sessionStore: store,
     agentRegistry: createAgentRegistry(),
-    permissionMode: "approve-reads",
   });
 
   assert.deepEqual(
@@ -871,7 +863,6 @@ test("AcpxRuntime snapshots transient child environment for manager and probes",
         stateDir: path.join(os.tmpdir(), "unused-env-store"),
       }),
       agentRegistry: createAgentRegistry(),
-      permissionMode: "deny-all",
       agentProcessEnv,
       agentProcessEnvAllow,
       agentProcessEnvBlock,
@@ -983,7 +974,6 @@ for (const control of [
           ],
         },
       }),
-      permissionMode: "approve-reads",
     });
     t.after(async () => {
       await runtime.shutdown();
@@ -1033,7 +1023,6 @@ test("settled turn handle cancel does not cancel a later turn on the reused clie
     agentRegistry: createAgentRegistry({
       overrides: { fixture: [process.execPath, MOCK_AGENT_PATH] },
     }),
-    permissionMode: "approve-reads",
   });
   t.after(async () => {
     await runtime.shutdown();
@@ -1132,7 +1121,6 @@ test("public model status exposes modern labels from existing configuration snap
     cwd,
     sessionStore: store,
     agentRegistry: createAgentRegistry(),
-    permissionMode: "deny-all",
   });
   t.after(async () => {
     await runtime.shutdown();

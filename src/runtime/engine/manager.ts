@@ -778,22 +778,6 @@ export class AcpRuntimeManager {
     ];
   }
 
-  private resolveSessionPermissions(session: AcpRuntimeSessionContext) {
-    const { sessionKey, cwd, agentCommand, agentArgv } = session;
-    const {
-      permissionMode = this.options.permissionMode,
-      nonInteractivePermissions = this.options.nonInteractivePermissions,
-      permissionPolicy = this.options.permissionPolicy,
-      onPermissionRequest = this.options.onPermissionRequest,
-    } = this.options.sessionPermissions?.({
-      sessionKey,
-      cwd,
-      agentCommand,
-      agentArgv: agentArgv ? [...agentArgv] : undefined,
-    }) ?? {};
-    return { permissionMode, nonInteractivePermissions, permissionPolicy, onPermissionRequest };
-  }
-
   private resolveClientCapabilities() {
     return {
       fs: this.options.fs,
@@ -858,10 +842,6 @@ export class AcpRuntimeManager {
               },
             })),
           mcpServers: this.resolveMcpServers({
-            ...record,
-            sessionKey: record.name ?? record.acpxRecordId,
-          }),
-          ...this.resolveSessionPermissions({
             ...record,
             sessionKey: record.name ?? record.acpxRecordId,
           }),
@@ -1126,7 +1106,6 @@ export class AcpRuntimeManager {
       agentArgv,
       cwd,
       mcpServers: this.resolveMcpServers({ ...agent, sessionKey: input.sessionKey }),
-      ...this.resolveSessionPermissions({ ...agent, sessionKey: input.sessionKey }),
       ...this.resolveClientCapabilities(),
       elicitationModes: this.options.elicitationModes,
       processLifecycle: this.options.processLifecycle,
@@ -1417,7 +1396,6 @@ export class AcpRuntimeManager {
       promptMessageId: turn.promptMessageId,
       onPromptRequestWritten: () => task.promptStarted.resolve(),
       onElicitation: task.input.onElicitation,
-      onPermissionRequest: task.input.onPermissionRequest,
       authority: task.input,
     });
   }
@@ -1568,10 +1546,6 @@ export class AcpRuntimeManager {
       agentArgv: record.agentArgv,
       cwd: record.cwd,
       mcpServers: this.resolveMcpServers({
-        ...record,
-        sessionKey: record.name ?? record.acpxRecordId,
-      }),
-      ...this.resolveSessionPermissions({
         ...record,
         sessionKey: record.name ?? record.acpxRecordId,
       }),

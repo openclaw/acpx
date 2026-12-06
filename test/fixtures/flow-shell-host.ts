@@ -131,7 +131,6 @@ export async function runFlowHostCase(
   let runDir: string | undefined;
   const runner = new FlowRunner({
     resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: dir }),
-    permissionMode: "deny-all",
     outputRoot: dir,
   });
   const launch = shell({

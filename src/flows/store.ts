@@ -408,7 +408,6 @@ function createFlowDefinitionSnapshot(flow: FlowDefinition): FlowDefinitionSnaps
     schema: FLOW_SNAPSHOT_SCHEMA,
     name: flow.name,
     ...(flow.run?.title !== undefined ? { run: { hasTitle: true } } : {}),
-    ...(flow.permissions ? { permissions: structuredClone(flow.permissions) } : {}),
     startAt: flow.startAt,
     nodes: Object.fromEntries(
       Object.entries(flow.nodes).map(([nodeId, node]) => [nodeId, snapshotNode(node)]),

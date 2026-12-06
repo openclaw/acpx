@@ -33,7 +33,6 @@ const runner = new FlowRunner({
     ],
     cwd,
   }),
-  permissionMode: "deny-all",
   // Keep this persistence fixture bounded by the existing whole-capture deadline.
   defaultNodeTimeoutMs: PRODUCER_TIMEOUT_MS,
   outputRoot,

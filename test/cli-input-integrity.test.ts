@@ -45,7 +45,7 @@ async function fixture(
   const execute = async (args: string[], input?: string, metrics?: string): Promise<Result> => {
     const child = spawn(
       process.execPath,
-      ["--import", observer, cli, "--cwd", home, "--deny-all", "--ttl", "0", ...args],
+      ["--import", observer, cli, "--cwd", home, "--ttl", "0", ...args],
       {
         env: { ...process.env, HOME: home, ACPX_PERF_METRICS_FILE: metrics ?? "" },
         stdio: ["pipe", "pipe", "pipe"],

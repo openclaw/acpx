@@ -81,8 +81,8 @@ session reconnect and model configuration support.
 
 Antigravity sends fixed-choice user questions through `session/request_permission`
 with an `interaction_` tool-call ID. Their options represent answers, not tool
-approvals. acpx cancels these requests and reports that a user answer is required,
-including under `--approve-all` or an embedding host's permission handler.
+approvals. acpx cancels these requests and fails the prompt with an error saying
+a user answer is required, instead of approving an invented answer.
 This also applies to existing custom launchers when the runtime identifies itself
 as `antigravity-acp`; it is not limited to the named shortcut.
 Continue those conversations in a client supporting Antigravity questions.

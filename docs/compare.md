@@ -36,10 +36,7 @@ the file or stdin.
 | Option                                                         | Description                                                     |
 | -------------------------------------------------------------- | --------------------------------------------------------------- |
 | `--cwd <dir>`                                                  | Target workspace. Defaults to the current working directory.    |
-| `--approve-all` / `--approve-reads` / `--deny-all`             | Permission mode.                                                |
-| `--permission-policy <json-or-file>` / `--policy`              | Per-tool permission policy.                                     |
 | `--timeout <sec>`                                              | Per-agent timeout in seconds.                                   |
-| `--non-interactive-permissions <policy>`                       | Non-TTY prompt behavior.                                        |
 | `--auth-policy <policy>`                                       | ACP authentication behavior.                                    |
 | `--no-fs`                                                      | Do not advertise filesystem support to agents.                  |
 | `--no-terminal`                                                | Do not advertise terminal support to agents.                    |
@@ -63,14 +60,14 @@ configured default. Strict mode still rejects `--verbose`.
 
 `--cwd` may appear before or after `compare`. An explicit command-local value
 takes precedence over the top-level value. That workspace supplies the project
-configuration, agent definitions and permission defaults, and anchors relative
-prompt files, permission-policy files and top-level MCP configuration paths.
+configuration and agent definitions, and anchors relative prompt files and
+top-level MCP configuration paths.
 
-Conflicting permission modes fail the invocation before prompt or policy input is
+Retired restrictive permission flags fail the invocation before prompt input is
 read. Permission counters include observed decisions on failed runs. A known
 permission failure reports `permission_denied`; a genuine runtime failure remains
-`error` even if a permission request was denied earlier. Completed runs with any
-denied or cancelled request still report `permission_denied`.
+`error` even if a permission request was cancelled earlier. Completed runs with any
+cancelled request still report `permission_denied`.
 
 ## Interruption
 

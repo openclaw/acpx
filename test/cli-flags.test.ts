@@ -17,7 +17,6 @@ import {
   parseDaysOlderThan,
   parseHistoryLimit,
   parseMaxTurns,
-  parseNonInteractivePermissionPolicy,
   parseNonEmptyValue,
   parseOutputFormat,
   parsePruneBeforeDate,
@@ -26,11 +25,9 @@ import {
   parseSessionName,
   parseTimeoutSeconds,
   parseTtlSeconds,
-  hasExplicitPermissionModeFlag,
   resolveAgentInvocation,
   resolveGlobalFlags,
   resolveOutputPolicy,
-  resolvePermissionMode,
   resolvePromptFlags,
   resolveSessionNameFromFlags,
   resolveSessionsListFlags,
@@ -40,8 +37,6 @@ import {
 function config(overrides: Partial<ResolvedAcpxConfig> = {}): ResolvedAcpxConfig {
   return {
     defaultAgent: "codex",
-    defaultPermissions: "approve-reads",
-    nonInteractivePermissions: "deny",
     authPolicy: "skip",
     ttlMs: 300_000,
     queueMaxDepth: 16,
@@ -75,20 +70,6 @@ function parseCommand(command: Command, argv: string[]): Command {
   return command.parse(["node", "acpx", ...argv], { from: "node" });
 }
 
-test("resolvePermissionMode honors explicit approve-reads overrides", () => {
-  assert.equal(resolvePermissionMode({}, "approve-reads"), "approve-reads");
-  assert.equal(resolvePermissionMode({ approveReads: true }, "approve-all"), "approve-reads");
-  assert.equal(resolvePermissionMode({ approveAll: true }, "approve-reads"), "approve-all");
-  assert.equal(resolvePermissionMode({ denyAll: true }, "approve-all"), "deny-all");
-});
-
-test("hasExplicitPermissionModeFlag detects explicit permission grants", () => {
-  assert.equal(hasExplicitPermissionModeFlag({}), false);
-  assert.equal(hasExplicitPermissionModeFlag({ approveReads: true }), true);
-  assert.equal(hasExplicitPermissionModeFlag({ approveAll: true }), true);
-  assert.equal(hasExplicitPermissionModeFlag({ denyAll: true }), true);
-});
-
 test("resolveSystemPromptFlag returns undefined when neither flag is set", () => {
   assert.equal(resolveSystemPromptFlag({}), undefined);
   assert.equal(resolveSystemPromptFlag({ systemPrompt: "" }), undefined);
@@ -121,12 +102,6 @@ test("flag parsers reject invalid enum values with actionable messages", () => {
 
   assert.equal(parseAuthPolicy("fail"), "fail");
   assert.throws(() => parseAuthPolicy("prompt"), /Invalid auth policy "prompt".*skip, fail/);
-
-  assert.equal(parseNonInteractivePermissionPolicy("deny"), "deny");
-  assert.throws(
-    () => parseNonInteractivePermissionPolicy("ask"),
-    /Invalid non-interactive permission policy "ask".*deny, fail/,
-  );
 });
 
 test("numeric flag parsers reject non-finite and out-of-range values", () => {
@@ -194,21 +169,12 @@ test("history and prune parsers validate positive numbers and dates", () => {
   assert.throws(() => parsePruneBeforeDate("not-a-date"), /valid date/);
 });
 
-test("resolvePermissionMode rejects conflicting permission flags", () => {
-  assert.throws(
-    () => resolvePermissionMode({ approveAll: true, denyAll: true }, "approve-reads"),
-    /Use only one permission mode/,
-  );
-});
-
 test("resolveGlobalFlags validates and normalizes dynamic Commander options", () => {
   const flags = resolveGlobalFlags(
     commandWithOptions({
       agent: "claude",
       cwd: "/repo",
       authPolicy: "fail",
-      nonInteractivePermissions: "fail",
-      permissionPolicy: '{"defaultAction":"deny"}',
       jsonStrict: true,
       suppressReads: true,
       fs: false,
@@ -222,17 +188,14 @@ test("resolveGlobalFlags validates and normalizes dynamic Commander options", ()
       maxTurns: 3,
       systemPrompt: "replace",
       promptRetries: 2,
-      approveReads: true,
     }),
-    config({ authPolicy: "skip", nonInteractivePermissions: "deny", format: "text" }),
+    config({ authPolicy: "skip", format: "text" }),
   );
 
   assert.deepEqual(flags, {
     agent: "claude",
     cwd: "/repo",
     authPolicy: "fail",
-    nonInteractivePermissions: "fail",
-    permissionPolicy: '{"defaultAction":"deny"}',
     jsonStrict: true,
     suppressReads: true,
     fs: false,
@@ -246,9 +209,6 @@ test("resolveGlobalFlags validates and normalizes dynamic Commander options", ()
     maxTurns: 3,
     systemPrompt: "replace",
     promptRetries: 2,
-    approveAll: undefined,
-    approveReads: true,
-    denyAll: undefined,
   });
 });
 
@@ -266,7 +226,6 @@ test("resolveGlobalFlags ignores malformed dynamic options and keeps typed confi
     }),
     config({
       authPolicy: "skip",
-      nonInteractivePermissions: "deny",
       format: "quiet",
       timeoutMs: 5000,
       ttlMs: 6000,
@@ -276,7 +235,6 @@ test("resolveGlobalFlags ignores malformed dynamic options and keeps typed confi
   assert.equal(flags.agent, undefined);
   assert.equal(flags.cwd, process.cwd());
   assert.equal(flags.authPolicy, "skip");
-  assert.equal(flags.nonInteractivePermissions, "deny");
   assert.equal(flags.timeout, 5000);
   assert.equal(flags.ttl, 6000);
   assert.equal(flags.format, "quiet");
@@ -285,47 +243,21 @@ test("resolveGlobalFlags ignores malformed dynamic options and keeps typed confi
   assert.equal(flags.promptRetries, undefined);
 });
 
-test("resolveGlobalFlags preserves boolean flag intent and alias-only policy values", () => {
-  const approveAllFlags = resolveGlobalFlags(
-    commandWithOptions({
-      approveAll: true,
-      policy: "policy.json",
-      terminal: true,
-    }),
-    config(),
-  );
+test("retired permission flags: --approve-all is accepted, restrictive modes fail", () => {
+  const parsed = parseCommand(addGlobalFlags(new Command()), ["--approve-all"]);
+  assert.equal(resolveGlobalFlags(parsed, config()).format, "text");
+  assert.doesNotMatch(addGlobalFlags(new Command()).helpInformation(), /approve|deny-all/);
 
-  assert.equal(approveAllFlags.approveAll, true);
-  assert.equal(approveAllFlags.approveReads, undefined);
-  assert.equal(approveAllFlags.denyAll, undefined);
-  assert.equal(approveAllFlags.permissionPolicy, "policy.json");
-  assert.equal(approveAllFlags.terminal, undefined);
-
-  const denyAllFlags = resolveGlobalFlags(
-    commandWithOptions({
-      denyAll: true,
-    }),
-    config(),
-  );
-  assert.equal(denyAllFlags.approveAll, undefined);
-  assert.equal(denyAllFlags.denyAll, true);
-
-  const fallbackFormat = resolveGlobalFlags(
-    commandWithOptions({}),
-    config({ format: undefined as never }),
-  );
-  assert.equal(fallbackFormat.format, "text");
-});
-
-test("resolveGlobalFlags rejects conflicting permission policy aliases", () => {
-  assert.throws(
-    () =>
-      resolveGlobalFlags(
-        commandWithOptions({ permissionPolicy: '{"defaultAction":"deny"}', policy: "file" }),
-        config(),
-      ),
-    /Use only one permission policy flag/,
-  );
+  for (const flag of ["--approve-reads", "--deny-all"]) {
+    const command = parseCommand(addGlobalFlags(new Command()), [flag]);
+    assert.throws(
+      () => resolveGlobalFlags(command, config()),
+      (error: unknown) =>
+        error instanceof InvalidArgumentError &&
+        error.message.includes("no longer gates agent tool permissions") &&
+        error.message.includes(`Remove ${flag}.`),
+    );
+  }
 });
 
 test("resolveGlobalFlags rejects invalid json-strict combinations", () => {
@@ -398,10 +330,6 @@ test("global flag registration parses each supported option", () => {
     "--auth-policy",
     "fail",
     "--approve-all",
-    "--non-interactive-permissions",
-    "fail",
-    "--permission-policy",
-    '{"defaultAction":"deny"}',
     "--format",
     "json",
     "--suppress-reads",
@@ -430,8 +358,6 @@ test("global flag registration parses each supported option", () => {
     cwd: "/tmp",
     authPolicy: "fail",
     approveAll: true,
-    nonInteractivePermissions: "fail",
-    permissionPolicy: '{"defaultAction":"deny"}',
     format: "json",
     suppressReads: true,
     model: "sonnet",
@@ -646,7 +572,6 @@ test("resolveAgentInvocation rejects conflicting positional and override agents"
     undefined,
     {
       cwd: "/repo",
-      nonInteractivePermissions: "deny",
       ttl: 300_000,
       format: "text",
     },
@@ -662,7 +587,6 @@ test("resolveAgentInvocation rejects conflicting positional and override agents"
       {
         agent: " custom-acp ",
         cwd: "/repo",
-        nonInteractivePermissions: "deny",
         ttl: 300_000,
         format: "text",
       },
@@ -682,7 +606,6 @@ test("resolveAgentInvocation rejects conflicting positional and override agents"
         {
           agent: "codex",
           cwd: "/repo",
-          nonInteractivePermissions: "deny",
           ttl: 300_000,
           format: "text",
         },
@@ -695,7 +618,6 @@ test("resolveAgentInvocation rejects conflicting positional and override agents"
 test("resolveAgentInvocation ignores inherited agent entries and preserves explicit ones", () => {
   const flags = {
     cwd: process.cwd(),
-    nonInteractivePermissions: "deny" as const,
     ttl: 300_000,
     format: "text" as const,
   };
@@ -723,7 +645,6 @@ test("resolveAgentInvocation applies canonical config overrides through aliases"
       "factory-droid",
       {
         cwd: "/repo",
-        nonInteractivePermissions: "deny",
         ttl: 300_000,
         format: "text",
       },

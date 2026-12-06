@@ -27,9 +27,9 @@ precedence.
 
 ## Permission approval boundary
 
-ACPX permission modes and per-tool policies govern the ACP permission requests
-the adapter sends. `--deny-all` denies remaining requests after per-tool policy
-evaluation; it does not intercept every native Claude tool call.
+ACPX approves the ACP permission requests the adapter sends during a prompt.
+Claude's own permission settings decide which calls reach that request; use them
+(or an external sandbox) to restrict native Claude tools.
 
 Claude evaluates native hooks, rules, modes, and automatic approvals before the
 SDK's fallback `canUseTool` callback. Calls resolved earlier, including some

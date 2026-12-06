@@ -78,7 +78,6 @@ for (const outcome of ["success", "prompt", "close", "prompt-and-close", "flush"
           agentCommand: "unused-permission-lifecycle-peer",
           cwd: process.cwd(),
           prompt: [{ type: "text", text: "synthetic permission lifecycle" }],
-          permissionMode: "deny-all",
           promptRetries: 0,
           outputFormatter: {
             ...DISCARD_OUTPUT_FORMATTER,

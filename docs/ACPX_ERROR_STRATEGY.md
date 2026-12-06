@@ -74,8 +74,7 @@ JSON-RPC response; the CLI does not emit a separate `type: "error"` envelope.
 
 - `NO_SESSION`: session missing/invalid (including ACP resource-not-found).
 - `TIMEOUT`: local timeout wrappers fired.
-- `PERMISSION_DENIED`: permission request denied/cancelled by policy/user.
-- `PERMISSION_PROMPT_UNAVAILABLE`: non-interactive prompt policy is `fail` and prompt cannot be shown.
+- `PERMISSION_DENIED`: every permission request in the turn was cancelled.
 - `USAGE`: CLI/config invocation errors.
 - `EXEC_DISABLED`: the configured `disableExec` policy blocks one-shot execution; exit `1`, with JSON-RPC code `-32603`.
 - `RUNTIME`: all other failures.

@@ -1,6 +1,5 @@
 import { ZodError, z } from "zod";
 import { MAX_TIMER_DELAY_MS } from "../cli/timer-duration.js";
-import { PERMISSION_MODES } from "../types.js";
 import type {
   AcpNodeDefinition,
   ActionNodeDefinition,
@@ -34,12 +33,6 @@ const flowNodeCommonShape = {
   heartbeatMs: finiteNonNegativeNumberSchema.optional(),
   statusDetail: z.string().optional(),
 } satisfies z.ZodRawShape;
-
-const flowPermissionRequirementsSchema = extensibleObject({
-  requiredMode: z.enum(PERMISSION_MODES),
-  requireExplicitGrant: z.boolean().optional(),
-  reason: nonEmptyTrimmedStringSchema.optional(),
-});
 
 const flowRunDefinitionSchema = extensibleObject({
   title: z
@@ -123,7 +116,6 @@ const switchFlowEdgeSchema = extensibleObject({
 const flowDefinitionSchema = extensibleObject({
   name: nonEmptyTrimmedStringSchema,
   run: flowRunDefinitionSchema.optional(),
-  permissions: flowPermissionRequirementsSchema.optional(),
   startAt: z.string(),
   nodes: z.record(z.string(), z.unknown()),
   edges: z.array(z.unknown()),

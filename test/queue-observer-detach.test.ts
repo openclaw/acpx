@@ -40,7 +40,6 @@ const DISCARD_OUTPUT: OutputFormatter = {
   setContext() {},
   onAcpMessage() {},
   onError() {},
-  onPermissionEscalation() {},
   flush() {},
 };
 
@@ -146,7 +145,6 @@ for (const detachment of ["stalled", "disconnected", "spool failure"] as const) 
 
         const owner = runSessionQueueOwner({
           sessionId: record.acpxRecordId,
-          permissionMode: "deny-all",
           ttlMs: 200,
         });
         void owner.catch(() => {});
@@ -156,7 +154,6 @@ for (const detachment of ["stalled", "disconnected", "spool failure"] as const) 
               sessionId: record.acpxRecordId,
               requestId,
               message: requestId,
-              permissionMode: "deny-all",
               resumePolicy: "same-session-only",
               outputFormatter: DISCARD_OUTPUT,
               waitForCompletion: true,

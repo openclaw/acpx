@@ -66,7 +66,6 @@ function captureOutput(messages: AcpJsonRpcMessage[]): OutputFormatter {
       messages.push(message);
     },
     onError() {},
-    onPermissionEscalation() {},
     flush() {},
   };
 }
@@ -177,7 +176,6 @@ async function runQueueCase(home: string, mode: string): Promise<void> {
 
   const owner = runSessionQueueOwner({
     sessionId: record.acpxRecordId,
-    permissionMode: "deny-all",
     ttlMs: 200,
   });
   void owner.catch(() => {});
@@ -198,7 +196,6 @@ async function runQueueCase(home: string, mode: string): Promise<void> {
         message: index === 0 ? "hold" : "next",
         requireSharedRuntime: true,
         resumePolicy: "same-session-only",
-        permissionMode: "deny-all",
         outputFormatter: captureOutput(outputs[index]),
         waitForCompletion: true,
         timeoutMs: index === 0 ? 1_500 : 5_000,

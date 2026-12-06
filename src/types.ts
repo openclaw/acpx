@@ -5,35 +5,14 @@ import type {
   ElicitationContentValue,
   JsonRpcId,
   McpServer,
-  RequestPermissionRequest,
   SessionNotification,
   SessionConfigOption,
   SessionInfo,
   SetSessionConfigOptionResponse,
   StopReason,
-  ToolKind,
 } from "@agentclientprotocol/sdk";
 export type { McpServer, SessionNotification } from "@agentclientprotocol/sdk";
 import type { PromptInput } from "./prompt-content.js";
-
-export type AcpPermissionRequest = {
-  sessionId: string;
-  raw: RequestPermissionRequest;
-  inferredKind: ToolKind | undefined;
-};
-
-export type AcpPermissionDecision =
-  | { outcome: "selected"; optionId: string }
-  | { outcome: "allow_once" }
-  | { outcome: "allow_always" }
-  | { outcome: "reject_once" }
-  | { outcome: "reject_always" }
-  | { outcome: "cancel" };
-
-export type AcpPermissionHandler = (
-  request: AcpPermissionRequest,
-  context: { signal: AbortSignal },
-) => Promise<AcpPermissionDecision | undefined>;
 
 export const ACP_ELICITATION_MODES = ["form", "url"] as const;
 export type AcpElicitationMode = (typeof ACP_ELICITATION_MODES)[number];
@@ -78,38 +57,8 @@ export type ExitCode = (typeof EXIT_CODES)[keyof typeof EXIT_CODES];
 export const OUTPUT_FORMATS = ["text", "json", "quiet"] as const;
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
-export const PERMISSION_MODES = ["approve-all", "approve-reads", "deny-all"] as const;
-export type PermissionMode = (typeof PERMISSION_MODES)[number];
-
 export const AUTH_POLICIES = ["skip", "fail"] as const;
 export type AuthPolicy = (typeof AUTH_POLICIES)[number];
-
-export const NON_INTERACTIVE_PERMISSION_POLICIES = ["deny", "fail"] as const;
-export type NonInteractivePermissionPolicy = (typeof NON_INTERACTIVE_PERMISSION_POLICIES)[number];
-
-export const PERMISSION_POLICY_ACTIONS = ["approve", "deny", "escalate"] as const;
-export type PermissionPolicyAction = (typeof PERMISSION_POLICY_ACTIONS)[number];
-
-export type PermissionPolicy = {
-  autoApprove?: string[];
-  autoDeny?: string[];
-  escalate?: string[];
-  defaultAction?: PermissionPolicyAction;
-};
-
-export type PermissionEscalationEvent = {
-  type: "permission_escalation";
-  sessionId: string;
-  toolCallId: string;
-  toolName?: string;
-  toolTitle: string;
-  toolInput?: unknown;
-  toolKind?: ToolKind;
-  action: "escalate";
-  matchedRule?: string;
-  message: string;
-  timestamp: string;
-};
 
 export const SESSION_RESUME_POLICIES = ["allow-new", "same-session-only"] as const;
 export type SessionResumePolicy = (typeof SESSION_RESUME_POLICIES)[number];
@@ -121,7 +70,6 @@ export const OUTPUT_ERROR_CODES = [
   "NO_SESSION",
   "TIMEOUT",
   "PERMISSION_DENIED",
-  "PERMISSION_PROMPT_UNAVAILABLE",
   "EXEC_DISABLED",
   "RUNTIME",
   "USAGE",
@@ -214,7 +162,6 @@ export interface OutputFormatter {
     acp?: OutputErrorAcpPayload;
     timestamp?: string;
   }): void;
-  onPermissionEscalation(event: PermissionEscalationEvent): void;
   flush(): void;
 }
 
@@ -278,9 +225,6 @@ export type AcpClientOptions = {
   agentProcessEnvBlock?: readonly string[];
   cwd: string;
   mcpServers?: McpServer[];
-  permissionMode: PermissionMode;
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: PermissionPolicy;
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -301,8 +245,6 @@ export type AcpClientOptions = {
   onAcpOutputMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
   onSessionUpdate?: (notification: SessionNotification) => void;
   onClientOperation?: (operation: ClientOperation) => void;
-  onPermissionEscalation?: (event: PermissionEscalationEvent) => void;
-  onPermissionRequest?: AcpPermissionHandler;
 };
 
 export const SESSION_RECORD_SCHEMA = "acpx.session.v1" as const;

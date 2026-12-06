@@ -5,9 +5,6 @@ import type {
   AcpMessageDirection,
   AuthPolicy,
   McpServer,
-  NonInteractivePermissionPolicy,
-  PermissionPolicy,
-  PermissionMode,
   PromptInput,
   SessionRecord,
 } from "../types.js";
@@ -131,16 +128,9 @@ export type FlowNodeDefinition =
   | ActionNodeDefinition
   | CheckpointNodeDefinition;
 
-export type FlowPermissionRequirements = {
-  requiredMode: PermissionMode;
-  requireExplicitGrant?: boolean;
-  reason?: string;
-};
-
 export type FlowDefinition = {
   name: string;
   run?: FlowRunDefinition;
-  permissions?: FlowPermissionRequirements;
   startAt: string;
   nodes: Record<string, FlowNodeDefinition>;
   edges: FlowEdge[];
@@ -173,7 +163,6 @@ export type FlowDefinitionSnapshot = {
   run?: {
     hasTitle?: boolean;
   };
-  permissions?: FlowPermissionRequirements;
   startAt: string;
   nodes: Record<string, FlowNodeSnapshot>;
   edges: FlowEdge[];
@@ -362,10 +351,7 @@ export type ResolvedFlowAgent = {
 
 export type FlowRunnerOptions = {
   resolveAgent: (profile?: string) => ResolvedFlowAgent;
-  permissionMode: PermissionMode;
   mcpServers?: McpServer[];
-  nonInteractivePermissions?: NonInteractivePermissionPolicy;
-  permissionPolicy?: PermissionPolicy;
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;

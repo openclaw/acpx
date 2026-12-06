@@ -298,7 +298,6 @@ async function writeCompareConfig(homeDir: string, agentPath: string): Promise<v
     path.join(homeDir, ".acpx", "config.json"),
     JSON.stringify(
       {
-        defaultPermissions: "deny-all",
         agents: {
           fast: { command: process.execPath, args: [agentPath, "fast"] },
           "usage-context": { command: process.execPath, args: [agentPath, "usage-context"] },
@@ -610,126 +609,40 @@ test("compare keeps successful rows when one agent errors", async () => {
   });
 });
 
-for (const placement of ["root", "local", "split"] as const) {
-  test(`compare rejects conflicting ${placement} permission flags before creating rows`, async () => {
+for (const args of [
+  ["--deny-all", "compare", "next", "--json", "summarize"],
+  ["compare", "next", "--approve-reads", "--json", "summarize"],
+]) {
+  test(`compare rejects retired restrictive permission flags before creating rows: ${args.join(" ")}`, async () => {
     await withTempHome(async (homeDir) => {
       const cwd = await setupCompareFixture(homeDir);
-      const args =
-        placement === "root"
-          ? ["--approve-all", "--deny-all", "compare", "next", "--json", "summarize"]
-          : placement === "local"
-            ? ["compare", "next", "--approve-reads", "--deny-all", "--json", "summarize"]
-            : ["--approve-all", "compare", "next", "--approve-reads", "--json", "summarize"];
       const result = await runCli(args, homeDir, cwd);
-      const error = compareInvocationError(result, 2);
-      assert.equal(error.code, -32602);
-      assert.equal(error.data?.acpxCode, "USAGE");
-      assert.equal(
-        error.message,
-        "Use only one permission mode: --approve-all, --approve-reads, or --deny-all",
-      );
+      assert.equal(result.code, 2, result.stdout + result.stderr);
+      assert.match(result.stdout + result.stderr, /no longer gates agent tool permissions/);
       await assert.rejects(fs.access(path.join(homeDir, "next-started")), { code: "ENOENT" });
     });
   });
 }
 
-for (const input of ["prompt", "policy"] as const) {
-  test(`compare rejects conflicting permission modes before ${input} input errors`, async () => {
-    await withTempHome(async (homeDir) => {
-      const cwd = await setupCompareFixture(homeDir);
-      const missing = path.join(cwd, `missing-${input}.txt`);
-      const prefix = ["--approve-all", "--deny-all"];
-      if (input === "policy") {
-        prefix.push("--policy", missing);
-      }
-      const tail = input === "prompt" ? ["--file", missing] : ["summarize"];
-      const result = await runCli([...prefix, "compare", "next", "--json", ...tail], homeDir, cwd);
-      const error = compareInvocationError(result, 2);
-      assert.equal(error.code, -32602);
-      assert.equal(error.data?.acpxCode, "USAGE");
-      assert.equal(
-        error.message,
-        "Use only one permission mode: --approve-all, --approve-reads, or --deny-all",
-      );
-      await assert.rejects(fs.access(path.join(homeDir, "next-started")), { code: "ENOENT" });
-      await assert.rejects(fs.access(missing), { code: "ENOENT" });
-    });
-  });
-}
-
-test("compare reports unavailable permission prompts with actual counts and continues", async () => {
+test("compare counts automatically approved permission requests", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await setupCompareFixture(homeDir);
     const result = await runCli(
-      [
-        "--approve-reads",
-        "--non-interactive-permissions",
-        "fail",
-        "--prompt-retries",
-        "0",
-        "--json-strict",
-        "compare",
-        "permission",
-        "next",
-        "--json",
-        "summarize",
-      ],
+      ["--format", "json", "compare", "permission-mixed", "next", "summarize"],
       homeDir,
       cwd,
     );
-    assert.equal(result.code, 5, result.stdout + result.stderr);
-    assert.equal(result.stderr, "");
-    const rows = JSON.parse(result.stdout) as CompareRow[];
-    assert.deepEqual(
-      rows.map((row) => [row.agent, row.status, row.permission_requests, row.permission_denied]),
-      [
-        ["permission", "permission_denied", 1, 1],
-        ["next", "ok", 0, 0],
-      ],
-    );
-    assert.equal(rows[0]?.stop_reason, null);
-    assert.match(rows[0]?.error ?? "", /Permission prompt unavailable in non-interactive mode/);
-    assert.equal(rows[1]?.error, null);
-    assert.equal(await fs.readFile(path.join(homeDir, "next-started"), "utf8"), "started");
-  });
-});
 
-test("compare retains denied counts without relabeling a later runtime failure", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await setupCompareFixture(homeDir);
-    const result = await runCli(
-      [
-        "--deny-all",
-        "--prompt-retries",
-        "0",
-        "--json-strict",
-        "compare",
-        "permission",
-        "permission-error",
-        "cancelled",
-        "next",
-        "--json",
-        "summarize",
-      ],
-      homeDir,
-      cwd,
-    );
-    assert.equal(result.code, 1, result.stdout + result.stderr);
-    assert.equal(result.stderr, "");
+    assert.equal(result.code, 0, result.stderr);
     const rows = JSON.parse(result.stdout) as CompareRow[];
+    assert.match(rows[0]?.final_message ?? "", /permission selected:allow,allow/);
     assert.deepEqual(
       rows.map((row) => [row.agent, row.status, row.permission_requests, row.permission_denied]),
       [
-        ["permission", "permission_denied", 1, 1],
-        ["permission-error", "error", 1, 1],
-        ["cancelled", "cancelled", 0, 0],
+        ["permission-mixed", "ok", 2, 0],
         ["next", "ok", 0, 0],
       ],
     );
-    assert.equal(rows[1]?.stop_reason, null);
-    assert.match(rows[1]?.error ?? "", /SYNTHETIC_COMPARE_PERMISSION_RUNTIME_FAILURE/);
-    assert.equal(rows[3]?.error, null);
-    assert.equal(await fs.readFile(path.join(homeDir, "next-started"), "utf8"), "started");
   });
 });
 
@@ -763,111 +676,6 @@ test("compare preserves approved counts on runtime failure without inventing den
     );
     assert.match(rows[0]?.error ?? "", /SYNTHETIC_COMPARE_PERMISSION_RUNTIME_FAILURE/);
     assert.equal(rows[1]?.error, null);
-  });
-});
-
-test("compare includes delegated filesystem denials in failed-run counts", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await setupCompareFixture(homeDir);
-    const target = path.join(cwd, "permission-input.txt");
-    await fs.writeFile(target, "synthetic protected input");
-    const result = await runCli(
-      [
-        "--deny-all",
-        "--prompt-retries",
-        "0",
-        "--json-strict",
-        "compare",
-        "filesystem-permission-error",
-        "next",
-        "--json",
-        "summarize",
-      ],
-      homeDir,
-      cwd,
-    );
-    assert.equal(result.code, 1, result.stdout + result.stderr);
-    assert.equal(result.stderr, "");
-    const rows = JSON.parse(result.stdout) as CompareRow[];
-    assert.deepEqual(
-      rows.map((row) => [row.agent, row.status, row.permission_requests, row.permission_denied]),
-      [
-        ["filesystem-permission-error", "error", 1, 1],
-        ["next", "ok", 0, 0],
-      ],
-    );
-    assert.match(rows[0]?.error ?? "", /SYNTHETIC_COMPARE_FILESYSTEM_RUNTIME_FAILURE/);
-    assert.equal(await fs.readFile(target, "utf8"), "synthetic protected input");
-    assert.equal(rows[1]?.error, null);
-  });
-});
-
-test("compare applies global permission policy to every agent run", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await setupCompareFixture(homeDir);
-    const result = await runCli(
-      [
-        "--approve-all",
-        "--policy",
-        '{"autoDeny":["execute"]}',
-        "--format",
-        "json",
-        "compare",
-        "permission",
-        "summarize",
-      ],
-      homeDir,
-      cwd,
-    );
-
-    assert.equal(result.code, 5, result.stderr);
-    const rows = JSON.parse(result.stdout) as CompareRow[];
-    assert.equal(rows[0]?.agent, "permission");
-    assert.equal(rows[0]?.status, "permission_denied");
-    assert.equal(rows[0]?.permission_requests, 1);
-    assert.equal(rows[0]?.permission_denied, 1);
-    assert.match(rows[0]?.final_message ?? "", /permission selected:reject/);
-  });
-});
-
-test("compare reports partial permission denial as denied", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = await setupCompareFixture(homeDir);
-    const result = await runCli(
-      [
-        "--approve-all",
-        "--policy",
-        '{"autoApprove":["read"],"autoDeny":["execute"]}',
-        "--format",
-        "json",
-        "compare",
-        "permission-mixed",
-        "cancelled",
-        "next",
-        "summarize",
-      ],
-      homeDir,
-      cwd,
-    );
-
-    assert.equal(result.code, 5, result.stderr);
-    const rows = JSON.parse(result.stdout) as CompareRow[];
-    assert.equal(rows[0]?.agent, "permission-mixed");
-    assert.equal(rows[0]?.status, "permission_denied");
-    assert.equal(rows[0]?.permission_requests, 2);
-    assert.equal(rows[0]?.permission_denied, 1);
-    assert.match(rows[0]?.final_message ?? "", /permission selected:allow,reject/);
-    assert.equal(result.stderr, "");
-    assert.equal(rows[0]?.stop_reason, "end_turn");
-    assert.equal(rows[0]?.error, null);
-    assert.deepEqual(
-      rows.map((row) => [row.agent, row.status, row.permission_requests, row.permission_denied]),
-      [
-        ["permission-mixed", "permission_denied", 2, 1],
-        ["cancelled", "cancelled", 0, 0],
-        ["next", "ok", 0, 0],
-      ],
-    );
   });
 });
 
@@ -954,7 +762,6 @@ for (const localForm of ["before-agent", "after-agent", "inline", "relative", "r
       await fs.writeFile(
         path.join(target, ".acpxrc.json"),
         JSON.stringify({
-          defaultPermissions: "approve-all",
           agents: {
             "target-only": {
               command: process.execPath,
@@ -1073,7 +880,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
           await fs.writeFile(
             path.join(homeDir, ".acpx", "config.json"),
             JSON.stringify({
-              defaultPermissions: "deny-all",
               agents: {
                 waiting: { command: process.execPath, args: [agentPath, mode, homeDir] },
                 next: { command: process.execPath, args: [agentPath, "next", homeDir] },

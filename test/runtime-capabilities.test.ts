@@ -69,7 +69,6 @@ async function withCapabilityRuntime(
           fixture: fixtureCommand(root, resolvedExtraArgs),
         },
       }),
-      permissionMode: "approve-all",
       probeAgent: "fixture",
       ...runtimeOverrides,
     };

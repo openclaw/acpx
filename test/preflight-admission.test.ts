@@ -114,7 +114,6 @@ async function fixture(
     agentCommand: command,
     agentArgv: [command, "--acp", ...(agent === "copilot" ? ["--stdio"] : [])],
     cwd: root,
-    permissionMode: "deny-all",
     agentProcessEnv: { GEMINI_API_KEY: "synthetic-not-a-provider-key" },
     processLaunchScope: { kind: "runtime-session", sessionKey: "admission-fixture" },
   };
@@ -478,7 +477,6 @@ test(
       cwd: f.root,
       sessionStore: createFileSessionStore({ stateDir: path.join(f.root, "state") }),
       agentRegistry: createAgentRegistry({ overrides: { fixture: f.options.agentArgv! } }),
-      permissionMode: "deny-all",
       timeoutMs: 500,
       processLifecycle: {
         onBeforeSpawn: async () => {

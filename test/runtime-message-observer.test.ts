@@ -41,7 +41,6 @@ for (const method of [
           ],
         },
       }),
-      permissionMode: "deny-all",
       probeAgent: "fixture",
       onAcpMessage: (direction, message) => observed.push({ direction, message }),
     };
@@ -102,7 +101,6 @@ test("runtime observes setup and reconnects while filtering elicitation payloads
     agentRegistry: createAgentRegistry({
       overrides: { fixture: [process.execPath, AGENT, "--supports-load-session"] },
     }),
-    permissionMode: "deny-all",
     elicitationModes: ["form"],
     onAcpMessage: (direction, message) => {
       observed.push({ direction, message });
@@ -177,7 +175,6 @@ for (const failure of ["sync", "async"] as const) {
       cwd,
       sessionStore: createFileSessionStore({ stateDir: path.join(cwd, "state") }),
       agentRegistry: createAgentRegistry({ overrides: { fixture: [process.execPath, AGENT] } }),
-      permissionMode: "deny-all",
       onAcpMessage: () => {
         calls += 1;
         if (failure === "sync") {
@@ -211,7 +208,6 @@ test("shared runtimes reject an in-process wire observer", () => {
     () =>
       createSharedAcpRuntime({
         cwd: process.cwd(),
-        permissionMode: "deny-all",
         onAcpMessage: () => {},
       } as never),
     /onAcpMessage belongs to the in-process runtime/,

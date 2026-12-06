@@ -18,7 +18,6 @@ import type {
   SessionAgentContent,
   SessionRecord,
   SessionUserContent,
-  PermissionPolicy,
 } from "../types.js";
 import type { ResolvedAcpxConfig } from "./config.js";
 import {
@@ -26,7 +25,6 @@ import {
   resolveAgentInvocation,
   resolveGlobalFlags,
   resolveOutputPolicy,
-  resolvePermissionMode,
   resolvePromptFlags,
   resolveSessionNameFromFlags,
   resolveSessionsListFlags,
@@ -41,11 +39,7 @@ import {
   type SessionsPruneFlags,
   type StatusFlags,
 } from "./flags.js";
-import {
-  sessionOptionsFromGlobalFlags,
-  sessionConnectionOptions,
-  resolvePermissionPolicyFromFlags,
-} from "./invocation-options.js";
+import { sessionOptionsFromGlobalFlags, sessionConnectionOptions } from "./invocation-options.js";
 import { emitJsonResult } from "./output/json-output.js";
 import { readPromptInput } from "./prompt-input.js";
 import { withPromptInterrupts, type ForegroundSubmission } from "./prompt-interruption.js";
@@ -130,8 +124,6 @@ function buildSessionStartOptions(params: {
   flags: SessionsNewFlags;
   globalFlags: GlobalFlags;
   config: ResolvedAcpxConfig;
-  permissionMode: ReturnType<typeof resolvePermissionMode>;
-  permissionPolicy?: PermissionPolicy;
 }): Parameters<SessionModule["createSession"]>[0] {
   return {
     ...sessionConnectionOptions(params.globalFlags, params.config),
@@ -140,8 +132,6 @@ function buildSessionStartOptions(params: {
     cwd: params.agent.cwd,
     name: params.flags.name,
     resumeSessionId: params.flags.resumeSession,
-    permissionMode: params.permissionMode,
-    permissionPolicy: params.permissionPolicy,
     sessionOptions: sessionOptionsFromGlobalFlags(params.globalFlags),
     onModelWarning: params.globalFlags.jsonStrict
       ? undefined
@@ -237,8 +227,6 @@ export async function handlePrompt(
   const promptFlags = resolvePromptFlags(flags, command);
   const globalFlags = resolveGlobalFlags(command, config);
   const outputPolicy = resolveRequestedOutputPolicy(globalFlags);
-  const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
-  const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const prompt = await readPromptInput(promptFlags.file, promptParts.join(" "), globalFlags.cwd);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
   const [
@@ -278,8 +266,6 @@ export async function handlePrompt(
       prompt,
       mcpConfigPath: config.mcpConfigPath,
       mcpConfigFingerprint: config.mcpConfigFingerprint,
-      permissionMode,
-      permissionPolicy,
       outputFormatter,
       errorEmissionPolicy: {
         queueErrorAlreadyEmitted: outputPolicy.queueErrorAlreadyEmitted,
@@ -333,8 +319,6 @@ export async function handleExec(
   }
 
   const outputPolicy = resolveRequestedOutputPolicy(globalFlags);
-  const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
-  const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const prompt = await readPromptInput(
     resolvePromptFlags(flags, command).file,
     promptParts.join(" "),
@@ -355,8 +339,6 @@ export async function handleExec(
     agentArgv: agent.agentArgv,
     cwd: agent.cwd,
     prompt,
-    permissionMode,
-    permissionPolicy,
     outputFormatter,
     errorEmissionPolicy: {
       queueErrorAlreadyEmitted: outputPolicy.queueErrorAlreadyEmitted,
@@ -599,8 +581,6 @@ async function tryListAgentSessions(
   globalFlags: ReturnType<typeof resolveGlobalFlags>,
   config: ResolvedAcpxConfig,
 ): Promise<SessionListResult | "spawn-failed"> {
-  const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
-  const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const { listAgentSessions } = await loadSessionModule();
   try {
     return await listAgentSessions({
@@ -610,8 +590,6 @@ async function tryListAgentSessions(
       cwd: agent.cwd,
       cursor: flags.cursor,
       filterCwd: resolveSessionListFilterCwd(flags, agent.cwd),
-      permissionMode,
-      permissionPolicy,
     });
   } catch (error) {
     if (error instanceof AgentSpawnError) {
@@ -692,8 +670,6 @@ export async function handleSessionsNew(
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
-  const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
-  const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
   const [{ createSession, closeSession }, { printCreatedSessionBanner, printNewSessionByFormat }] =
     await Promise.all([loadSessionModule(), loadOutputRenderModule()]);
@@ -712,8 +688,6 @@ export async function handleSessionsNew(
       flags,
       globalFlags,
       config,
-      permissionMode,
-      permissionPolicy,
     }),
   );
 
@@ -743,8 +717,6 @@ export async function handleSessionsEnsure(
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
-  const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
-  const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
   const [{ ensureSession }, { printCreatedSessionBanner, printEnsuredSessionByFormat }] =
     await Promise.all([loadSessionModule(), loadOutputRenderModule()]);
@@ -754,8 +726,6 @@ export async function handleSessionsEnsure(
       flags,
       globalFlags,
       config,
-      permissionMode,
-      permissionPolicy,
     }),
   );
 

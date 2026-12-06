@@ -27,7 +27,6 @@ AcpClient.prototype.start = async () => {
 const outputRoot = path.join(root, "runs");
 const runner = new FlowRunner({
   resolveAgent: () => ({ agentName: "synthetic", agentCommand: "synthetic", cwd: root }),
-  permissionMode: "deny-all",
   outputRoot,
 });
 if (ending === "timeout") {

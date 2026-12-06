@@ -46,7 +46,6 @@ for (const isolated of [false, true]) {
           home,
           "--agent",
           `${JSON.stringify(process.execPath)} ${JSON.stringify(AGENT)}`,
-          "--deny-all",
           "--format",
           "json",
           "flow",

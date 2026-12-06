@@ -14,7 +14,6 @@ for (const launch of ["explicit argv", "omitted-args shell command"] as const) {
       const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-output-"));
       const manager = new TerminalManager({
         cwd,
-        permissionMode: "approve-all",
         killGraceMs: 200,
       });
       t.after(async () => {

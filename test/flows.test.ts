@@ -48,7 +48,6 @@ test("timed-out persistent flow sessions retain their initialized protocol capab
         agentCommand: `${MOCK_AGENT_COMMAND} --supports-load-session`,
         cwd: process.cwd(),
       }),
-      permissionMode: "deny-all",
       outputRoot: path.join(os.homedir(), "runs"),
     });
     const flow = defineFlow({
@@ -402,7 +401,6 @@ test("FlowRunner routes through decision helpers", async () => {
           agentCommand: MOCK_AGENT_COMMAND,
           cwd,
         }),
-        permissionMode: "approve-all",
         ttlMs: 1_000,
       });
       const choices = ["continue", "checkpoint"] as const;
@@ -598,24 +596,6 @@ test("defineFlow validates flow definition shape before execution", () => {
   assert.throws(
     () =>
       defineFlow({
-        permissions: {
-          requiredMode: "bad-mode",
-        },
-        name: "invalid-permissions-flow",
-        startAt: "start",
-        nodes: {
-          start: compute({
-            run: () => ({ ok: true }),
-          }),
-        },
-        edges: [],
-      } as unknown as FlowDefinition),
-    /Invalid flow definition: permissions\.requiredMode:/,
-  );
-
-  assert.throws(
-    () =>
-      defineFlow({
         name: "invalid-node-flow",
         startAt: "start",
         nodes: {
@@ -757,7 +737,6 @@ test("FlowRunner executes isolated ACP nodes and branches deterministically", as
           agentArgv: ["node", MOCK_AGENT_PATH],
           cwd,
         }),
-        permissionMode: "approve-all",
         ttlMs: 1_000,
       });
 
@@ -839,7 +818,6 @@ test("FlowRunner resolves and persists dynamic run titles", async () => {
           agentCommand: MOCK_AGENT_COMMAND,
           cwd: outputRoot,
         }),
-        permissionMode: "approve-all",
         outputRoot,
       });
 
@@ -898,7 +876,6 @@ test("FlowRunner writes isolated ACP bundle traces and artifacts", async () => {
           agentArgv: ["node", MOCK_AGENT_PATH, "--supports-load-session"],
           cwd,
         }),
-        permissionMode: "approve-all",
         outputRoot,
       });
 
@@ -993,7 +970,6 @@ test("FlowRunner writes persistent ACP bundle traces and session bindings", asyn
           agentArgv: ["node", MOCK_AGENT_PATH, "--supports-load-session"],
           cwd,
         }),
-        permissionMode: "approve-all",
         outputRoot,
       });
 
@@ -1080,7 +1056,6 @@ test("FlowRunner keeps the first persistent prompt on the creating client when e
           agentCommand: `${MOCK_AGENT_COMMAND} --supports-load-session --load-session-fails-on-empty`,
           cwd,
         }),
-        permissionMode: "approve-all",
         outputRoot,
       });
 
@@ -1117,7 +1092,6 @@ test("FlowRunner fails persistent ACP sessions when session/load cannot resume t
           agentCommand: `${MOCK_AGENT_COMMAND} --supports-load-session --load-session-not-found`,
           cwd,
         }),
-        permissionMode: "approve-all",
         outputRoot,
       });
 
@@ -1164,7 +1138,6 @@ test("FlowRunner fails persistent ACP sessions when the agent cannot reload the 
           agentCommand: MOCK_AGENT_COMMAND,
           cwd,
         }),
-        permissionMode: "approve-all",
         outputRoot,
       });
 
@@ -1207,7 +1180,6 @@ test("FlowRunner stops at checkpoint nodes and marks the run as waiting", async 
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot: await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-store-")),
     });
 
@@ -1248,7 +1220,6 @@ test("FlowRunner marks a checkpoint run failed when waiting snapshot persistence
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1295,7 +1266,6 @@ test("FlowRunner executes native shell actions and parses structured output", as
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot: await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-store-")),
     });
 
@@ -1329,7 +1299,6 @@ test("FlowRunner marks a completed run failed when the final snapshot write fail
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1403,7 +1372,6 @@ test("FlowRunner persists active node state while a shell step is running", asyn
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1464,7 +1432,6 @@ for (const rejectWrite of [false, true]) {
     });
     const runner = new FlowRunner({
       resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: process.cwd() }),
-      permissionMode: "approve-all",
       outputRoot,
     });
     const store = (runner as unknown as { store: FlowRunStore }).store;
@@ -1530,7 +1497,6 @@ test("FlowRunner lets ACP nodes run in a dynamic working directory", async () =>
           agentCommand: `${MOCK_AGENT_COMMAND} --supports-load-session`,
           cwd: baseCwd,
         }),
-        permissionMode: "approve-all",
         outputRoot: await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-store-")),
       });
 
@@ -1582,7 +1548,6 @@ test("FlowRunner keeps same session handles isolated by working directory", asyn
           agentCommand: `${MOCK_AGENT_COMMAND} --supports-load-session`,
           cwd: baseCwd,
         }),
-        permissionMode: "approve-all",
         outputRoot: await fs.mkdtemp(path.join(os.tmpdir(), "acpx-flow-store-")),
       });
 
@@ -1635,7 +1600,6 @@ test("FlowRunner marks timed out shell steps explicitly", async () => {
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1679,7 +1643,6 @@ test("FlowRunner preserves shell timeoutMs 0 as no action deadline", async () =>
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
       defaultNodeTimeoutMs: 5_000,
     });
@@ -1714,7 +1677,6 @@ test("FlowRunner can route timed out nodes by outcome", async () => {
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1768,7 +1730,6 @@ test("FlowRunner times out async shell exec callbacks", async () => {
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1801,7 +1762,6 @@ test("FlowRunner times out async shell parse callbacks", async () => {
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1850,7 +1810,6 @@ test("FlowRunner times out async ACP prompt callbacks", async () => {
         agentCommand: MOCK_AGENT_COMMAND,
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1886,7 +1845,6 @@ test("FlowRunner times out async ACP parse callbacks", async () => {
         agentCommand: MOCK_AGENT_COMMAND,
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
     let parseCalls = 0;
@@ -1927,7 +1885,6 @@ test("FlowRunner respects per-node timeouts while creating persistent ACP sessio
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
     const runnerHarness = runner as unknown as {
@@ -1964,7 +1921,6 @@ test("FlowRunner times out async checkpoint callbacks", async () => {
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -1997,7 +1953,6 @@ test("FlowRunner stores successful node results separately from outputs", async 
         agentCommand: "unused",
         cwd: process.cwd(),
       }),
-      permissionMode: "approve-all",
       outputRoot,
     });
 
@@ -2029,7 +1984,6 @@ test("FlowRunner preserves failures instead of following direct or output edges"
   await withTempHome(async (homeDir) => {
     const runner = new FlowRunner({
       resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: homeDir }),
-      permissionMode: "deny-all",
       outputRoot: path.join(homeDir, "runs"),
     });
     const failure = new Error("original failure");
@@ -2060,7 +2014,6 @@ test("FlowRunner records callback and output serialization failures as failed st
     const outputRoot = path.join(homeDir, "runs");
     const runner = new FlowRunner({
       resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: homeDir }),
-      permissionMode: "deny-all",
       outputRoot,
     });
     for (const makeNode of [compute, action, checkpoint]) {
@@ -2172,7 +2125,6 @@ test("FlowRunner does not launch a shell action when its executor resolves after
     });
     const runner = new FlowRunner({
       resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: outputRoot }),
-      permissionMode: "deny-all",
       outputRoot,
     });
     const flow = defineFlow({
@@ -2218,7 +2170,6 @@ async function withGraphKeyRunner(
   try {
     const runner = new FlowRunner({
       resolveAgent: () => ({ agentName: "unused", agentCommand: "unused", cwd: root }),
-      permissionMode: "deny-all",
       outputRoot: root,
     });
     await run(runner, root);
@@ -2636,7 +2587,6 @@ for (const isolated of [false, true]) {
             agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --supports-load-session`,
             cwd: home,
           }),
-          permissionMode: "deny-all",
           outputRoot: path.join(home, "runs"),
           sessionOptions: {
             ...(selection === "none" ? {} : { model: "smart-model" }),
@@ -2721,7 +2671,6 @@ for (const isolated of [false, true]) {
           agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --supports-load-session --load-session-fails-on-empty`,
           cwd: home,
         }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
         sessionOptions: {
           model: "smart-model",
@@ -2812,7 +2761,6 @@ for (const isolated of [false, true]) {
           agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --set-session-config-invalid-params`,
           cwd: home,
         }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
         sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
       });
@@ -2851,7 +2799,6 @@ for (const isolated of [false, true]) {
           agentCommand: `${JSON.stringify(startupAgent)} --omit-set-config-options`,
           cwd: home,
         }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
         suppressSdkConsoleErrors: true,
         sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
@@ -2897,7 +2844,6 @@ test("flow settings: shared handles inherit, compare final repeated selections, 
         agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --supports-load-session`,
         cwd: home,
       }),
-      permissionMode: "deny-all",
       outputRoot: path.join(home, "runs"),
       sessionOptions: { model: "smart-model", env: { ACPX_TEST_REQUEST_LOG: log } },
       configOptions: [{ configId: "reasoning_effort", value: "low" }],
@@ -2978,7 +2924,6 @@ for (const conflict of [
           agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --supports-load-session`,
           cwd: home,
         }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
         sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
       });
@@ -3062,7 +3007,6 @@ for (const isolated of [false, true]) {
           agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options`,
           cwd: home,
         }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
         sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
       });
@@ -3149,7 +3093,6 @@ for (const drift of ["none", "model", "option"] as const) {
               MOCK_AGENT_COMMAND + " --advertise-config-options --supports-load-session",
             cwd: home,
           }),
-          permissionMode: "deny-all",
           outputRoot: path.join(home, "runs"),
           sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
         });
@@ -3207,7 +3150,6 @@ test("flow settings: reconnect cannot silently drop the pinned model", async (t)
         agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --supports-load-session`,
         cwd: home,
       }),
-      permissionMode: "deny-all",
       outputRoot: path.join(home, "runs"),
       sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
     });
@@ -3279,7 +3221,6 @@ for (const drift of ["option", "model"] as const) {
           agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --supports-load-session`,
           cwd: home,
         }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
         sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
       });
@@ -3321,7 +3262,6 @@ test("flow settings: unconfigured persistent and isolated bundles omit settings 
         agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options --supports-load-session`,
         cwd: home,
       }),
-      permissionMode: "deny-all",
       outputRoot: path.join(home, "runs"),
       sessionOptions: { env: { ACPX_TEST_REQUEST_LOG: log } },
     });
@@ -3399,7 +3339,6 @@ for (const omitted of ["catalog", "option", "non-list catalog"] as const) {
           agentCommand: `${MOCK_AGENT_COMMAND} --advertise-config-options`,
           cwd: home,
         }),
-        permissionMode: "deny-all",
         outputRoot: path.join(home, "runs"),
       });
       const result = await runner.run(
