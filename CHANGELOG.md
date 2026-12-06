@@ -18,6 +18,8 @@ Repo: https://github.com/openclaw/acpx
 
 - Docs: explain the Antigravity CLI's explicit ACP override and native session history left by model inspection. Thanks @haozhou-wong and @oakd2003.
 
+- CLI: `config show --format json` and `config init --format json` now print JSON errors for usage errors and malformed config files, matching the global `--format json`. Thanks @saariuslystoned.
+
 ## 0.23.0 - 2026-11-26
 
 **Highlights:** Guard prompts against replaced sessions, improve cancellation and session recovery, preserve tool results and process failures, and clarify CLI and flow diagnostics.
