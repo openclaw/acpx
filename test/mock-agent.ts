@@ -1018,6 +1018,11 @@ class MockAgent implements Agent {
     const sessions = buildMockSessionInventory(cwd ?? process.cwd()).filter((session) =>
       cwd ? session.cwd === cwd : true,
     );
+    for (const [sessionId, state] of this.sessions) {
+      if (state.hasCompletedPrompt && (!cwd || cwd === process.cwd())) {
+        sessions.push({ sessionId, cwd: process.cwd(), title: "Read fixture notes" });
+      }
+    }
     const pageEnd = start + this.options.listPageSize;
     return {
       _meta: {

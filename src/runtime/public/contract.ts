@@ -485,7 +485,7 @@ export type AcpRuntimeOptions = {
   elicitationModes?: readonly AcpElicitationMode[];
   /**
    * Best-effort wire observation for owned session clients, including setup and
-   * reconnects. Elicitation payloads and suppressed replay updates are omitted.
+   * reconnects. Inventory responses, elicitation payloads and suppressed replay updates are omitted.
    * Outbound observations precede transport writes; they are not delivery receipts.
    * Callback failures are ignored. Treat observed messages as read-only.
    */

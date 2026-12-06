@@ -20,6 +20,8 @@ Repo: https://github.com/openclaw/acpx
 
 - CLI: `config show --format json` and `config init --format json` now print JSON errors for usage errors and malformed config files, matching the global `--format json`. Thanks @saariuslystoned.
 
+- Embedded runtime: report the agent’s conversation title in session status, including when the agent lists its title instead of sending an update. Thanks @daniel-lxs.
+
 ## 0.23.0 - 2026-11-26
 
 **Highlights:** Guard prompts against replaced sessions, improve cancellation and session recovery, preserve tool results and process failures, and clarify CLI and flow diagnostics.
