@@ -167,6 +167,30 @@ test("lossless mutation receipts identify only actual message updates", () => {
   ]);
 });
 
+test("a tool update after an inserted user message completes the tool it belongs to", () => {
+  const conversation = createConversation(TIMESTAMP);
+  applyUpdate(conversation, { sessionUpdate: "tool_call", toolCallId: "slow", title: "Slow" });
+  applyUpdate(conversation, {
+    sessionUpdate: "user_message_chunk",
+    content: { type: "text", text: "inserted" },
+  });
+  const completion = applyUpdate(conversation, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "slow",
+    status: "completed",
+    rawOutput: "done",
+  });
+  assert.equal(completion.messageIndex, 0);
+  assert.equal(conversation.messages.length, 2);
+  const agent = agentAt(conversation, 0);
+  assert.equal(agent.content.length, 1);
+  assert.equal(agent.tool_results.slow?.output, "done");
+  // A later tool_call reusing the ID starts a new entry instead of rewriting this one.
+  applyUpdate(conversation, { sessionUpdate: "tool_call", toolCallId: "slow", title: "Again" });
+  assert.equal(conversation.messages.length, 3);
+  assert.equal(agent.tool_results.slow?.tool_name, "Slow");
+});
+
 test("lossless metadata updates preserve normalization without claiming a message", () => {
   const conversation = createConversation(TIMESTAMP);
   reducePromptSubmission(conversation, "prompt", TIMESTAMP, "prompt-id");

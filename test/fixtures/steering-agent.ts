@@ -70,6 +70,15 @@ async function runTurn(turn: Turn): Promise<void> {
     turn.finish({ stopReason: "cancelled" });
     return;
   }
+  await connection.sessionUpdate({
+    sessionId: turn.sessionId,
+    update: {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "slow-1",
+      status: "completed",
+      rawOutput: "slow result",
+    },
+  });
   await say(turn.sessionId, turn.steer ? `steered ${turn.steer}` : `done ${turn.text}`);
   turn.finish({ stopReason: "end_turn" });
 }

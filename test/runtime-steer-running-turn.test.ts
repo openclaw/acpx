@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createAcpRuntime, createAgentRegistry, type AcpRuntimeTurn } from "../src/runtime.js";
 import { RuntimeTurnSteering, type RuntimeSteerTarget } from "../src/runtime/engine/steer.js";
+import { isAgentMessage } from "../src/session/conversation-reducer.js";
 import { InMemorySessionStore, withTempDir } from "./runtime-test-helpers.js";
 
 const agentScript = fileURLToPath(new URL("./fixtures/steering-agent.js", import.meta.url));
@@ -102,6 +103,17 @@ test("steer reaches the running turn through _session/steering", async () => {
     );
     const [record] = store.records.values();
     assert.match(JSON.stringify(record.messages), /change course/u);
+    // The tool started before the steer completes in place, not as a second entry.
+    const tools = record.messages
+      .filter(isAgentMessage)
+      .flatMap(({ Agent }) =>
+        Agent.content.flatMap((content) =>
+          "ToolUse" in content
+            ? [[content.ToolUse.name, Agent.tool_results[content.ToolUse.id]?.output]]
+            : [],
+        ),
+      );
+    assert.deepEqual(tools, [["slow", "slow result"]]);
   });
 });
 

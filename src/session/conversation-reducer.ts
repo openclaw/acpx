@@ -741,9 +741,23 @@ function applyToolUpdate(
   if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") {
     return undefined;
   }
-  return applyToolCallUpdate(ensureAgentMessage(conversation), update)
-    ? conversation.messages.length - 1
-    : undefined;
+  // A user message (a steer, an agent-sent user chunk) can land between a tool
+  // call and its later updates: update the message that already holds the tool.
+  // A new tool_call always starts in the current message, even if its ID recurs.
+  const index = conversation.messages.findLastIndex(
+    (message) =>
+      update.sessionUpdate === "tool_call_update" &&
+      isAgentMessage(message) &&
+      message.Agent.content.some(
+        (content) => isAgentToolUseContent(content) && content.ToolUse.id === update.toolCallId,
+      ),
+  );
+  const owner = conversation.messages[index];
+  const agent = owner && isAgentMessage(owner) ? owner.Agent : ensureAgentMessage(conversation);
+  if (!applyToolCallUpdate(agent, update)) {
+    return undefined;
+  }
+  return index >= 0 ? index : conversation.messages.length - 1;
 }
 
 function appendUserMessageChunk(
