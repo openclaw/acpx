@@ -8,7 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Changes
 
-- Embedded runtime: add `turn.steer()` to send input to a running in-process turn through `_session/steering` when the agent advertises it (Claude Code and Codex adapters); other agents are sent nothing and the call reports `unsupported`. Thanks @stealthybear.
+- Embedded runtime: add `turn.steer()` to send input to a running in-process turn through `_session/steering` when the agent advertises it (Codex and Claude Code adapters); other agents are sent nothing and the call reports `unsupported`. Thanks @stealthybear.
 
 ### Fixes
 
