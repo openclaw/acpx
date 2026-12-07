@@ -18,6 +18,10 @@
 
 For the identified Codex ACP adapter, acpx prefers an offered `decline` or `reject_permissions` one-time refusal over cancellation. Permission kinds still determine approval and persistence behavior, and host callbacks receive the original request. If the selected refusal uses Codex cancellation, or no matching option exists, acpx keeps the safe cancellation and explains that it can end the turn. Text output shows a permission notice, quiet mode writes it to stderr, JSON retains it in the permission response's `_meta.acpx.permissionNotice`, and embedded runtimes emit a client-operation status. Explicit caller cancellation remains cancellation.
 
+## Running-turn steering
+
+Embedded callers can add input to a running in-process turn with `turn.steer({ text })`. ACPX sends it as `_session/steering` only when the adapter advertises that extension; otherwise the adapter receives nothing and `steer()` resolves `rejected`/`unsupported`. CLI prompts and `mode: "steer"` are unchanged and still queue a new turn. See [steering a running turn](../docs/prompting.md#steering-a-running-turn).
+
 ## Embedded inspection
 
 Embedded inspection resolves the installed `codex-acp` adapter or its installed `@agentclientprotocol/codex-acp` package. The ACP adapter supplies the launch entrypoint. Configure the adapter’s authentication before acquiring a model catalog or starting a session.

@@ -69,6 +69,10 @@ Both system-prompt flags also apply to `flow run`, including persistent and isol
 
 Embedded callers can supply raw nonempty replacement or append text through `SessionAgentOptions.systemPrompt`. ACPX preserves that text exactly in saved options and `session/new`, `session/load`, and `session/resume` metadata, including whitespace-only text. CLI prompt flags trim surrounding whitespace and reject whitespace-only values.
 
+## Running-turn steering
+
+Embedded callers can add input to a running in-process turn with `turn.steer({ text })`. ACPX sends it as `_session/steering` only when the adapter advertises that extension; otherwise the adapter receives nothing and `steer()` resolves `rejected`/`unsupported`. CLI prompts and `mode: "steer"` are unchanged and still queue a new turn. See [steering a running turn](../docs/prompting.md#steering-a-running-turn).
+
 ## Embedded inspection
 
 Embedded inspection resolves the installed `claude-agent-acp` adapter or its installed `@agentclientprotocol/claude-agent-acp` package. Configure the adapter’s authentication before acquiring a model catalog or starting a session.
