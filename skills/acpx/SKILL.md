@@ -143,6 +143,8 @@ An unprompted persistent session recorded as created through `session/new` may b
 
 For persistent sessions, compatible `ensureSession` calls may reuse an active record, including from permission callbacks during control reconnects. Changing its working directory, adapter invocation, or resume identity while turns or controls remain unfinished rejects with `ACP_SESSION_INIT_FAILED`; await that work or use a different key. After an active close, await its turn result before reopening. Idle replacement retires the old owner before initializing the successor; other records and distinct one-shot sessions remain independent.
 
+To add input to a running in-process turn, call `turn.steer({ text })`. Agents advertising `_session/steering` receive that request; other agents are sent nothing and the call resolves `rejected`/`unsupported`, and an idle, finished or cancelling turn resolves `not_running` or `cancelling`. Steered output, permissions and cancellation stay on the original turn. `mode: "steer"` still queues a new turn.
+
 For installed entrypoints and prerequisites, read the matching [agent guide](https://github.com/openclaw/acpx/tree/main/agents). For resolver callbacks, custom command overrides, and lifecycle details, read [embedded agent discovery](https://github.com/openclaw/acpx/blob/main/docs/session-control.md#embedded-agent-discovery).
 
 ## Commands

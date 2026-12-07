@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Embedded runtime: add `turn.steer()` to send input to a running in-process turn through `_session/steering` when the agent advertises it (Claude Code and Codex adapters); other agents are sent nothing and the call reports `unsupported`. Thanks @stealthybear.
+
 ### Fixes
 
 - Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.

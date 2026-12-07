@@ -46,9 +46,10 @@ export type {
 } from "../../types.js";
 
 /**
- * ACP has no mid-turn steering request. In-process runtimes admit a "steer"
- * turn like "prompt": it waits behind any active turn on the same session and
- * does not change that turn. Shared runtimes reject "steer".
+ * In-process runtimes admit a "steer" turn like "prompt": it waits behind any
+ * active turn on the same session and does not change that turn. Shared
+ * runtimes reject "steer". To add input to the running turn instead, call
+ * AcpRuntimeTurn.steer().
  */
 export type AcpRuntimePromptMode = "prompt" | "steer";
 
@@ -372,7 +373,30 @@ export interface AcpRuntimeTurn {
   readonly result: Promise<AcpRuntimeTurnResult>;
   cancel(input?: { reason?: string }): Promise<void>;
   closeStream(input?: { reason?: string }): Promise<void>;
+  /**
+   * Adds input to this turn while its prompt runs, through the agent's own
+   * steering transport. Output stays on this turn's events and result. A
+   * rejected steer sends nothing the agent keeps; the caller may start a new
+   * turn instead. If it throws, the input may have reached the agent: await or
+   * cancel this turn before sending another prompt. Absent on runtimes that
+   * cannot steer.
+   */
+  steer?(input: AcpRuntimeSteerInput): Promise<AcpRuntimeSteerResult>;
 }
+
+export type AcpRuntimeSteerInput = {
+  text: string;
+  attachments?: AcpRuntimeTurnAttachment[];
+};
+
+/**
+ * unsupported: the agent has no steering transport. not_running: no prompt of
+ * this turn is running (not started yet, finished, or the agent reported no
+ * running turn). cancelling: the turn is being cancelled.
+ */
+export type AcpRuntimeSteerResult =
+  | { status: "injected" }
+  | { status: "rejected"; reason: "unsupported" | "not_running" | "cancelling" };
 
 export interface AcpRuntime {
   /** Passively replays and follows recorded turns when the backend supports a shared journal. */

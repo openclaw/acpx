@@ -154,13 +154,36 @@ behavior. [Shared runtimes](shared-sessions.md) reject this in-process callback.
 
 ### Steer turns
 
-ACP has no request that adds input to a prompt that is already running, so
 `mode: "steer"` does not interrupt or extend the active turn. In-process
 `createAcpRuntime()` admits a steer turn like a prompt turn: it waits behind any
 active turn on the same session, its `promptStarted` resolves only after that
-turn settles, and it runs as the next prompt. To redirect work in progress,
-cancel the active turn first, then start the new one.
+turn settles, and it runs as the next prompt.
 [Shared runtimes](shared-sessions.md) reject steer turns.
+
+### Steering a running turn
+
+Core ACP has no request that adds input to a running prompt. To redirect work
+in progress without cancelling it, call `turn.steer({ text, attachments? })` on
+a turn from in-process `startTurn()`. An agent whose `initialize` result
+advertises `_meta.steering.supported` receives `_session/steering`, with
+`idleBehavior: "promptRequired"` so an idle agent rejects the input instead of
+starting a turn. Any other agent is sent nothing, and `steer()` resolves
+`{ status: "rejected", reason: "unsupported" }`. It also resolves `not_running`
+before the turn's prompt is written, after it ends, or when the agent reports
+no running turn, and `cancelling` while the turn is being cancelled. Nothing is
+sent in these cases; start a new turn instead.
+
+Accepted input becomes part of the same turn: its output arrives on the turn's
+`events`, permission requests use the turn's own callbacks and policy, `cancel()`
+stops it, and the session history records it as a user message. The turn's
+`result` settles only after every steer request is answered, which can take up
+to 30 seconds longer than its `timeoutMs`. If the agent does not answer within
+30 seconds or gives an unknown answer, `steer()` rejects with `ACP_TURN_FAILED`:
+the input may have arrived, so await or cancel the turn rather than sending it
+again. If an adapter ignores `idleBehavior` and starts a turn, acpx cancels it
+and reports `not_running`. In these cases acpx closes the connection when the
+turn ends instead of reusing it, and the next turn reloads the session.
+Shared runtime turns have no `steer()`.
 
 ## Timeouts
 

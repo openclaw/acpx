@@ -67,6 +67,7 @@ import {
   type SessionAgentOptions,
 } from "./session-options.js";
 import { runtimeStatusFromRecord } from "./status.js";
+import { RuntimeTurnSteering } from "./steer.js";
 import {
   AsyncEventQueue,
   createDeferred,
@@ -221,6 +222,7 @@ type RuntimeTurnTask = {
   state: RuntimeTurnTaskState;
   settleResult: (next: AcpRuntimeTurnResult) => void;
   abortHandler: () => void;
+  steering: RuntimeTurnSteering;
 };
 
 type RunningRuntimeTurn = {
@@ -1315,6 +1317,7 @@ export class AcpRuntimeManager {
     const abortHandler = () => {
       void requestCancel().catch(() => {});
     };
+    const steering = new RuntimeTurnSteering();
     if (input.signal && !input.signal.aborted) {
       input.signal.addEventListener("abort", abortHandler, { once: true });
     }
@@ -1331,6 +1334,7 @@ export class AcpRuntimeManager {
           state,
           settleResult,
           abortHandler,
+          steering,
         }),
       requestCancel,
     );
@@ -1346,6 +1350,7 @@ export class AcpRuntimeManager {
       closeStream: async () => {
         closeStream();
       },
+      steer: async (steerInput) => await steering.steer(steerInput),
     };
   }
 
@@ -1414,18 +1419,23 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn,
     sessionId: string,
   ): ReturnType<typeof runPromptTurn> {
-    return await runPromptTurn({
-      client: turn.client,
+    const { client, conversation } = turn;
+    const prompt = runPromptTurn({
+      client,
       sessionId,
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
-      conversation: turn.conversation,
+      conversation,
       promptMessageId: turn.promptMessageId,
-      onPromptRequestWritten: () => task.promptStarted.resolve(),
+      onPromptRequestWritten: () => {
+        task.steering.start({ client, sessionId, conversation, authority: task.input });
+        task.promptStarted.resolve();
+      },
       onElicitation: task.input.onElicitation,
       onPermissionRequest: task.input.onPermissionRequest,
       authority: task.input,
     });
+    return await task.steering.finish(prompt);
   }
 
   private async prepareRuntimeTurn(task: RuntimeTurnTask): Promise<RunningRuntimeTurn> {
@@ -1855,7 +1865,7 @@ export class AcpRuntimeManager {
     );
     let failure = firstFailedAttempt([abortHandlerAttempt, recordAttempt]);
     let pooled = recordAttempt.ok ? recordAttempt.value : false;
-    if (failure) {
+    if (failure || task.steering.retiresConnection) {
       this.discardRetainedRuntimeTurnOwner(turn);
       pooled = false;
     }

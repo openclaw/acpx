@@ -612,6 +612,45 @@ export class AcpClient {
     return this.activePrompt !== undefined;
   }
 
+  /** Whether initialize advertised the `_session/steering` extension. */
+  supportsSessionSteering(): boolean {
+    const steering = (this.initResult?._meta as { steering?: unknown } | null | undefined)
+      ?.steering;
+    return (steering as { supported?: unknown } | undefined)?.supported === true;
+  }
+
+  /** Whether a cancel or close is in progress for the session. */
+  isSessionCancelling(sessionId: string): boolean {
+    return this.closing || this.cancellingSessionIds.has(sessionId);
+  }
+
+  /**
+   * Sends `_session/steering`, asking the agent to inject input into its running
+   * turn and to reject it (promptRequired) rather than start a turn when idle.
+   * Returns the agent's outcome string.
+   */
+  async steerSession(
+    sessionId: string,
+    prompt: PromptInput | string,
+    authority?: AcpControlAuthority,
+  ): Promise<string | undefined> {
+    const connection = this.getConnection();
+    const normalizedPrompt = this.normalizePromptForAgent(prompt);
+    const response = await this.runConnectionRequest(
+      () =>
+        connection.agent.request<{ outcome?: unknown } | null, Record<string, unknown>>(
+          "_session/steering",
+          {
+            sessionId,
+            prompt: normalizedPrompt,
+            _meta: { steering: { idleBehavior: "promptRequired" } },
+          },
+        ),
+      authority,
+    );
+    return typeof response?.outcome === "string" ? response.outcome : undefined;
+  }
+
   private abortSessionRequests(sessionId: string): void {
     const owners = this.pendingPromptOwners.filter((owner) => owner.sessionId === sessionId);
     const fallback = this.takePermissionAbortController(sessionId);
@@ -2314,7 +2353,7 @@ export class AcpClient {
   }
 
   private isElicitationSessionCancelling(sessionId: string): boolean {
-    return this.closing || this.cancellingSessionIds.has(sessionId);
+    return this.isSessionCancelling(sessionId);
   }
 
   private captureDelegatedRequestOwner(

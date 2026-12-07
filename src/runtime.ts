@@ -13,6 +13,8 @@ import type {
   AcpRuntimeHandle,
   AcpRuntimeOptions,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
+  AcpRuntimeSteerResult,
   AcpRuntimeTurnInput,
   AcpSessionStore,
   AcpSessionRecord,
@@ -84,6 +86,8 @@ export type {
   AcpRuntimeSessionModels,
   AcpRuntimeSessionUsage,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
+  AcpRuntimeSteerResult,
   AcpRuntimeTurn,
   AcpRuntimeTurnAttachment,
   AcpRuntimeTurnInput,
@@ -287,6 +291,12 @@ export class AcpxRuntime implements AcpxRuntimeLike {
       },
       closeStream(inputArgs?: { reason?: string }) {
         return turnPromise.then((turn) => turn.closeStream(inputArgs));
+      },
+      steer(steerInput: AcpRuntimeSteerInput) {
+        return turnPromise.then(
+          (turn): Promise<AcpRuntimeSteerResult> | AcpRuntimeSteerResult =>
+            turn.steer?.(steerInput) ?? { status: "rejected", reason: "unsupported" },
+        );
       },
     };
   }
