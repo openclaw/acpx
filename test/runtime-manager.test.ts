@@ -4421,7 +4421,7 @@ test("AcpRuntimeManager rejects unsupported runtime attachment media types", asy
   );
 });
 
-test("AcpRuntimeManager maps audio attachments into ACP prompt blocks", async () => {
+test("AcpRuntimeManager preserves optional-image intent alongside required attachments", async () => {
   const record = makeSessionRecord({
     acpxRecordId: "audio-attachment-session",
     acpSessionId: "audio-attachment-sid",
@@ -4461,7 +4461,11 @@ test("AcpRuntimeManager maps audio attachments into ACP prompt blocks", async ()
   const turn = manager.startTurn({
     handle: createHandle("audio-attachment-session"),
     text: "transcribe",
-    attachments: [{ mediaType: "audio/wav", data: "UklGRg==" }],
+    attachments: [
+      { mediaType: "image/png", data: "cmVzdG9yZWQ=", optional: true },
+      { mediaType: "image/png", data: "cmVxdWlyZWQ=" },
+      { mediaType: "audio/wav", data: "UklGRg==", optional: true },
+    ],
     mode: "prompt",
     sessionMode: "persistent",
     requestId: "req-audio-attachment",
@@ -4471,6 +4475,13 @@ test("AcpRuntimeManager maps audio attachments into ACP prompt blocks", async ()
   assert.deepEqual(result, { status: "completed", stopReason: "end_turn" });
   assert.deepEqual(capturedPrompt, [
     { type: "text", text: "transcribe" },
+    {
+      type: "image",
+      mimeType: "image/png",
+      data: "cmVzdG9yZWQ=",
+      _meta: { "acpx/optional": true },
+    },
+    { type: "image", mimeType: "image/png", data: "cmVxdWlyZWQ=" },
     { type: "audio", mimeType: "audio/wav", data: "UklGRg==" },
   ]);
 });

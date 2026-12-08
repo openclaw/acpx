@@ -1,3 +1,0 @@
-prepare complete local Git seed snapshot: local source changed during snapshot creation (attempt=1 stage=acceptance check=file_inventory)
-local source changed during snapshot creation (attempt=2 stage=acceptance check=file_inventory)
-local source changed during snapshot creation (attempt=3 stage=acceptance check=file_inventory)

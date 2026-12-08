@@ -90,6 +90,12 @@ audio, and embedded resources retain their capability checks; malformed media
 still fails validation. The same rule applies to `exec`, resumed sessions, and
 queued prompts. No CLI flag or configuration change is needed.
 
+Embedding hosts using `acpx/runtime` can pass
+`attachments: [{ mediaType: "image/png", data: "...", optional: true }]` to
+`runTurn()` or `startTurn()`. The runtime maps optional images to the same block
+metadata and leaves filtering to the live client. Omit `optional` for required
+attachments. Audio remains required even if marked.
+
 ## `flow run` subcommand
 
 ```bash
