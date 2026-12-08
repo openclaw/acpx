@@ -1,4 +1,4 @@
-import { textPrompt, type PromptInput } from "../../prompt-content.js";
+import type { PromptInput } from "../../prompt-content.js";
 import type {
   AcpRuntimeEvent,
   AcpRuntimeTurnAttachment,
@@ -116,7 +116,7 @@ export function toPromptInput(
       `Unsupported ACP runtime attachment media type: ${attachment.mediaType}`,
     );
   }
-  return blocks.length > 0 ? blocks : textPrompt(text);
+  return blocks;
 }
 
 export function legacyTerminalEventFromTurnResult(result: AcpRuntimeTurnResult): AcpRuntimeEvent {
