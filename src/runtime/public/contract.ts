@@ -115,6 +115,8 @@ export type AcpRuntimeTurnAttachment = {
    */
   mediaType: string;
   data: string;
+  /** Omit this image when the live peer lacks image support. Other media stays required. */
+  optional?: boolean;
 };
 
 /**

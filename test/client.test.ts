@@ -2198,6 +2198,46 @@ test("AcpClient rejects rich prompt content not advertised by promptCapabilities
   assert.equal(promptCalled, false);
 });
 
+test("AcpClient omits only optional images unsupported by the current peer", async () => {
+  const client = makeClient();
+  const internals = asInternals(client);
+  const text = { type: "text" as const, text: "Continue from the restored history" };
+  const image = { type: "image" as const, mimeType: "image/png", data: "aW1hZ2U=" };
+  const optionalImage = { ...image, _meta: { "ai.openclaw/optional": true } };
+  let capturedPrompt: unknown;
+  internals.connection = {
+    agent: {
+      request: async (_method: string, params: { prompt: unknown }) => {
+        capturedPrompt = params.prompt;
+        return { stopReason: "end_turn" };
+      },
+    },
+  };
+
+  for (const imageSupport of [undefined, false, true, false]) {
+    internals.initResult = {
+      agentCapabilities: {
+        promptCapabilities: imageSupport === undefined ? {} : { image: imageSupport },
+      },
+    };
+    await client.prompt("restored-session", [text, optionalImage]);
+    assert.deepEqual(capturedPrompt, imageSupport ? [text, optionalImage] : [text]);
+  }
+
+  for (const requiredImage of [
+    image,
+    { ...image, _meta: { "ai.openclaw/optional": false } },
+    { ...image, _meta: { "ai.openclaw/optional": "true" } },
+  ]) {
+    capturedPrompt = undefined;
+    await assert.rejects(
+      client.prompt("restored-session", [text, optionalImage, requiredImage]),
+      UnsupportedPromptContentError,
+    );
+    assert.equal(capturedPrompt, undefined);
+  }
+});
+
 test("AcpClient sends audio prompts when the agent advertises audio support", async () => {
   const client = makeClient();
   const internals = asInternals(client);

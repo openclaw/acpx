@@ -75,6 +75,27 @@ Notes:
 - After an agent name, `--file` may appear before or after `prompt`/`exec`; an explicit value on the subcommand wins. `--no-wait` works before or after `prompt`, and omission still waits normally.
 - `acpx` with no args in an interactive terminal shows help.
 
+### Optional restored images
+
+Structured JSON content blocks from `--file` or stdin can mark a historical image
+as optional with `"_meta": { "ai.openclaw/optional": true }` on that image block. Use this
+only for images whose omission is acceptable, such as screenshots restored from
+earlier conversation history. Leave newly attached, required images unmarked.
+
+Immediately before sending a prompt, acpx uses the connected peer's live
+`agentCapabilities.promptCapabilities.image` value. If it is not `true`, acpx
+omits only images with that exact boolean marker and sends the remaining blocks
+in order. Image-capable peers still receive those images intact. Required images,
+audio, and embedded resources retain their capability checks; malformed media
+still fails validation. The same rule applies to `exec`, resumed sessions, and
+queued prompts. No CLI flag or configuration change is needed.
+
+Embedding hosts using `acpx/runtime` can pass
+`attachments: [{ mediaType: "image/png", data: "...", optional: true }]` to
+`runTurn()` or `startTurn()`. The runtime maps optional images to the same block
+metadata and leaves filtering to the live client. Omit `optional` for required
+attachments. Audio remains required even if marked.
+
 ## `flow run` subcommand
 
 ```bash

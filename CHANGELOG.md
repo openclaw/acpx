@@ -22,6 +22,8 @@ Repo: https://github.com/openclaw/acpx
 
 - Embedded runtime: report the agent’s conversation title in session status, including when the agent lists its title instead of sending an update. Thanks @daniel-lxs.
 
+- Prompts: allow explicitly optional restored images to be omitted for text-only ACP peers without blocking the follow-up, while keeping required-image validation and image-capable delivery intact. Thanks @daniel-lxs.
+
 ## 0.23.0 - 2026-11-26
 
 **Highlights:** Guard prompts against replaced sessions, improve cancellation and session recovery, preserve tool results and process failures, and clarify CLI and flow diagnostics.
