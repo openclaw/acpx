@@ -224,6 +224,27 @@ test("bootstrap uses the final cwd and MCP config across repeated flag spellings
   }
 });
 
+test("configured agents named like top-level commands do not break the CLI", async () => {
+  await withTempHome(async (homeDir) => {
+    const project = path.join(homeDir, "project");
+    await fs.mkdir(project);
+    await fs.writeFile(
+      path.join(project, ".acpxrc.json"),
+      '{"agents":{"status":{"argv":["./bin/agent"]},"sessions":{"argv":["./bin/agent"]}}}',
+    );
+
+    const shown = await runCli(["--cwd", project, "--format", "json", "config", "show"], homeDir);
+    assert.equal(shown.code, 0, shown.stderr || shown.stdout);
+    const config = JSON.parse(shown.stdout) as { agents: Record<string, unknown> };
+    assert.ok(Object.hasOwn(config.agents, "status"));
+    assert.ok(Object.hasOwn(config.agents, "sessions"));
+
+    const listed = await runCli(["--cwd", project, "sessions", "list", "--local"], homeDir);
+    assert.equal(listed.code, 0, listed.stderr);
+    assert.doesNotMatch(listed.stderr, /already have command/);
+  });
+});
+
 test("bootstrap applies the final cwd permission policy to actual agent writes", async () => {
   await withTempHome(async (homeDir) => {
     const first = path.join(homeDir, "first");
