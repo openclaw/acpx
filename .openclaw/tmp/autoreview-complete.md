@@ -1,0 +1,3 @@
+autoreview scoped-clean: no accepted/actionable findings in the selected Git scope and priority
+overall: patch is correct (0.97)
+The filter omits only image blocks with the exact boolean optional marker when the connected peer does not advertise image support. Required images, audio, and embedded resources retain strict capability checks, while image-capable peers receive the original blocks. The supplied direct, resumed, and queue-owned paths all reach AcpClient.prompt and use its current initialization capabilities. No P0–P2 defects were found. Assessment is based on the supplied patch and source context; project code was not executed.

@@ -1,0 +1,409 @@
+ACPX optional restored images: proof and qualification
+Status: local fix and independent review complete; managed draft PR publication requested, result pending. NOT READY YET.
+Issue: https://github.com/openclaw/acpx/issues/1079
+Main: 5cd2309f1b546ef231c084dc5914af5cef7e9ab1
+Head: 6ce4ba192588d9a44bfe48a6b9bb912ee6405879
+Candidate tree: 0ae059c88f977929607d6595036dcb1203923e24
+Origin main re-fetched and unchanged before publication.
+Contract: image content block _meta["acpx/optional"] === true. Leave fresh required images unmarked. Only optional images are omitted if current receiving connection's promptCapabilities.image is not exactly true. Supporting peers receive original blocks, strict required/mixed failure retained.
+Implementation: src/acp/client.ts normalizePromptForAgent. No OpenClaw changes. No new SDK export/type, setting, schema, protocol or version bump. CLI behavior changes; UI unchanged.
+Diff: 4 files, +65/-2 total. Source +8/-2; tests +40; docs/changelog +17; generated 0.
+Shipped JS main 919309 bytes -> head 919500 (+191); summed gzip 212499 -> 212582 (+83); declarations unchanged 69318 bytes; JS/declaration file counts unchanged 12/6.
+History: deliberate ACP capability guard PR335 retained; structured preservation PR103, validation PR110, large-media preservation PR1059, history-preview issue765 inspected. No deliberate decision reverted. No GitHub refs in committed source/tests/docs/changelog.
+pr-simplify: one filter at existing owner, existing validation retained, no new abstraction; one focused regression group.
+Real built CLI: main rejects optional images on text-only direct and resumed peers, head delivers text successfully; image-capable controls retain complete bytes/metadata; required/mixed prompts fail without sending; queued optional text-only delivery succeeds on head. Live capability switches across reconnect tested in both directions.
+No model inference or image interpretation tested; synthetic stdio ACP peer records actual wire requests.
+Verification: pnpm check ran at exact head. Source format/typecheck/lint/build/viewer checks passed. Full suite 3278 total, 3260 pass, 2 unrelated TMPDIR/Git-scope fixture failures, 16 skip. New regression passed. Same two fixture failures reproduced on main; external TMPDIR fixed environment and targeted two passed. No assertion changed. Previously skipped coverage stage ran separately: 259/259 pass; lines/statements93.33%, branches89.28%, functions97.78%, all selected85% gates passed. This is not whole-repository coverage.
+Docs: pnpm check:docs plus changelog formatting/Markdown lint passed. Mutation91.89% against80 gate passed. Slophammer rules, dry(0 findings), and direct dependency-boundary check passed; checker reports149/205 production files scanned.
+Independent autoreview: same-host isolated Codex gpt-6.1-sol medium, P0-P2, complete scoped-clean, no findings on exact head with full client/caller context. Initial changing-scratch preflight and limited-context pass not counted as final qualification.
+Harness issues fixed without product changes: expected usage exit corrected to2; unpublished Git seed required supported local seed from a clean linked worktree disjoint from temp; proof fixtures moved into ignored .crabbox before format; repository-local TMPDIR corrected for Git-scope fixtures; baseline tests built after product declarations.
+Cleanup: leases released after each run, latest scoped list returned no acpx-optional-images leases. Finished verification/review linked checkouts removed; active managed worktree and requested proof retained. No automations, merges, auto-merge or package releases.
+Remaining: verify publication head/body/maintainer edits, mark PR ready, hosted exact-head CI and ClawSweeper final qualification. Preserve this file for caller attachment; append remote outcomes on resumption.
+
+
+===== BASELINE REAL CLI =====
+v24.19.0
+11.28.12
+? Verifying lockfile against supply-chain policies (552 entries)...
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +407
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Packages are copied from the content-addressable store to the virtual store.
+  Content-addressable store is at: /home/crabbox/.local/share/pnpm/store/v11
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 407, reused 0, downloaded 404, added 256
+Progress: resolved 407, reused 0, downloaded 407, added 407, done
+Update available! 11.28.12 → 12.26.0.
+Changelog: https://pnpm.io/v/12.26.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (552 entries in 2.3s)
+
+dependencies:
++ @agentclientprotocol/sdk 1.9.0
++ @openclaw/fs-safe 0.28.2
++ commander 15.1.0
++ skillflag 0.2.1
++ tsx 4.23.15
++ zod 4.6.7
+
+devDependencies:
++ @stryker-mutator/core 10.1.1
++ @types/node 26.6.11
++ @types/react 19.3.3
++ @types/react-dom 19.3.0
++ @types/react-test-renderer 19.3.1
++ @types/ws 8.18.2
++ @typescript/native <- typescript 7.0.2
++ @vitejs/plugin-react 6.3.1
++ @xyflow/react 12.12.1
++ c8 12.0.0
++ elkjs 0.12.2
++ fast-json-patch 3.1.2
++ husky 9.1.7
++ lint-staged 17.6.3
++ markdownlint-cli2 0.24.2
++ oxfmt 0.81.0
++ oxlint 1.94.0
++ oxlint-tsgolint 7.0.2008
++ react 19.3.1
++ react-dom 19.3.1
++ react-test-renderer 19.3.1
++ tsdown 0.23.8
++ typescript <- @typescript/typescript6 6.0.2
++ vite 8.4.1
++ ws 8.23.1
+
+. prepare$ husky
+. prepare: Done
+Done in 3.1s using pnpm v11.28.12
+ℹ tsdown v0.23.8 powered by rolldown v1.3.4
+ℹ config file: /work/crabbox/cbx_72bd60292fd7/acpx/package.json 
+ℹ entry: src/cli.ts, src/flows.ts, src/runtime.ts, src/agent-registry.ts
+ℹ target: node22
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ Granting execute permission to dist/cli.js
+ℹ dist/cli.js                               115.03 kB │ gzip:  25.76 kB
+ℹ dist/runtime.js                           107.26 kB │ gzip:  23.92 kB
+ℹ dist/agent-registry.js                      0.48 kB │ gzip:   0.27 kB
+ℹ dist/flows.js                               0.27 kB │ gzip:   0.19 kB
+ℹ dist/queue-owner-runtime-DgciO67_.js.map    1.10 MB
+ℹ dist/queue-owner-runtime-DgciO67_.js      506.90 kB │ gzip: 113.95 kB
+ℹ dist/cli.js.map                           229.95 kB │ gzip:  49.51 kB
+ℹ dist/runtime.js.map                       225.65 kB │ gzip:  48.77 kB
+ℹ dist/flows-DhHwJm_T.js.map                188.07 kB │ gzip:  43.47 kB
+ℹ dist/flows-DhHwJm_T.js                     88.73 kB │ gzip:  21.61 kB
+ℹ dist/output-C2CybEtF.js.map                78.79 kB │ gzip:  18.76 kB
+ℹ dist/agent-registry-CxHnncpc.js.map        54.95 kB │ gzip:  14.06 kB
+ℹ dist/output-C2CybEtF.js                    39.33 kB │ gzip:  10.17 kB
+ℹ dist/input-file-BYMWvy8c.js.map            37.28 kB │ gzip:   9.29 kB
+ℹ dist/agent-registry-CxHnncpc.js            27.35 kB │ gzip:   7.56 kB
+ℹ dist/input-file-BYMWvy8c.js                18.93 kB │ gzip:   4.98 kB
+ℹ dist/cli-Bhbd94m2.js.map                   16.91 kB │ gzip:   5.01 kB
+ℹ dist/cli-Bhbd94m2.js                        8.90 kB │ gzip:   2.77 kB
+ℹ dist/watch-yzapwoBQ.js.map                  6.91 kB │ gzip:   2.55 kB
+ℹ dist/runtime.d.ts.map                       6.17 kB │ gzip:   2.09 kB
+ℹ dist/session-watch-DmZPpv7Y.js.map          5.91 kB │ gzip:   2.02 kB
+ℹ dist/watch-yzapwoBQ.js                      3.15 kB │ gzip:   1.19 kB
+ℹ dist/session-watch-DmZPpv7Y.js              2.97 kB │ gzip:   1.11 kB
+ℹ dist/flows.d.ts.map                         2.90 kB │ gzip:   1.00 kB
+ℹ dist/session-options-DZGQceIt.d.ts.map      2.35 kB │ gzip:   0.85 kB
+ℹ dist/client-CLOlCwH1.d.ts.map               1.87 kB │ gzip:   0.78 kB
+ℹ dist/agent-registry.d.ts.map                0.71 kB │ gzip:   0.38 kB
+ℹ dist/cli.d.ts.map                           0.21 kB │ gzip:   0.18 kB
+ℹ dist/runtime.d.ts                          34.51 kB │ gzip:   8.86 kB
+ℹ dist/flows.d.ts                            11.36 kB │ gzip:   2.91 kB
+ℹ dist/agent-registry.d.ts                    2.92 kB │ gzip:   0.82 kB
+ℹ dist/cli.d.ts                               0.55 kB │ gzip:   0.29 kB
+ℹ dist/session-options-DZGQceIt.d.ts         11.45 kB │ gzip:   3.42 kB
+ℹ dist/client-CLOlCwH1.d.ts                   8.52 kB │ gzip:   2.32 kB
+ℹ 34 files, total: 2.95 MB
+✔ Build complete in 1639ms
+{"revision":"5cd2309f1b546ef231c084dc5914af5cef7e9ab1","node":"v24.19.0","platform":"linux","arch":"x64","expected":"main"}
+{"label":"text-only exec optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 exec --file /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/prompt.json","exit":2,"stderr":"","sent":[],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32602,\"message\":\"prompt[1] image content requires agentCapabilities.promptCapabilities.image\",\"data\":{\"acpxCode\":\"USAGE\",\"detailCode\":\"UNSUPPORTED_PROMPT_CONTENT\",\"origin\":\"acp\",\"sessionId\":\"unknown\"}}}"}
+{"label":"text-only exec required","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 exec --file /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/prompt.json","exit":2,"stderr":"","sent":[],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32602,\"message\":\"prompt[1] image content requires agentCapabilities.promptCapabilities.image\",\"data\":{\"acpxCode\":\"USAGE\",\"detailCode\":\"UNSUPPORTED_PROMPT_CONTENT\",\"origin\":\"acp\",\"sessionId\":\"unknown\"}}}"}
+{"label":"text-only exec mixed","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 exec --file /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/prompt.json","exit":2,"stderr":"","sent":[],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32602,\"message\":\"prompt[1] image content requires agentCapabilities.promptCapabilities.image\",\"data\":{\"acpxCode\":\"USAGE\",\"detailCode\":\"UNSUPPORTED_PROMPT_CONTENT\",\"origin\":\"acp\",\"sessionId\":\"unknown\"}}}"}
+{"label":"image-capable exec optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 exec --file /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/prompt.json","exit":0,"stderr":"","sent":[{"pid":4794,"image":true,"prompt":[{"type":"text","text":"continue with the textual history"},{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","_meta":{"acpx/optional":true}}]}],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":true}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"restored-session\",\"prompt\":[{\"type\":\"text\",\"text\":\"continue with the textual history\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\",\"_meta\":{\"acpx/optional\":true}}]}}\n{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"restored-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"accepted\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"}
+{"label":"create image-capable saved session","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 sessions new","exit":0,"stderr":"[acpx] created session cwd (64929500-928d-4f4c-a565-8a83c1beb19c)\n[acpx] agent: codex\n[acpx] cwd: /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl","sent":[],"output":"{\"action\":\"session_ensured\",\"created\":true,\"acpxRecordId\":\"64929500-928d-4f4c-a565-8a83c1beb19c\",\"acpxSessionId\":\"restored-session\"}"}
+{"label":"resumed text-only optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 prompt --file /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/prompt.json","exit":2,"stderr":"[acpx] session cwd (64929500-928d-4f4c-a565-8a83c1beb19c) · /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl · agent starting","sent":[],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/load\",\"params\":{\"sessionId\":\"restored-session\",\"cwd\":\"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32602,\"message\":\"prompt[1] image content requires agentCapabilities.promptCapabilities.image\",\"data\":{\"acpxCode\":\"USAGE\",\"detailCode\":\"UNSUPPORTED_PROMPT_CONTENT\",\"origin\":\"acp\",\"sessionId\":\"64929500-928d-4f4c-a565-8a83c1beb19c\"}}}"}
+{"label":"resumed image-capable optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 prompt --file /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/prompt.json","exit":0,"stderr":"[acpx] session cwd (64929500-928d-4f4c-a565-8a83c1beb19c) · /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl · agent starting","sent":[{"pid":5057,"image":true,"prompt":[{"type":"text","text":"continue with the textual history"},{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","_meta":{"acpx/optional":true}}]}],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":true}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/load\",\"params\":{\"sessionId\":\"restored-session\",\"cwd\":\"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"restored-session\",\"prompt\":[{\"type\":\"text\",\"text\":\"continue with the textual history\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\",\"_meta\":{\"acpx/optional\":true}}]}}\n{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"restored-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"accepted\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"}
+{"label":"enqueue optional on busy text-only peer","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.openclaw/tmp/image-peer.mjs\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/mode\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/wire.jsonl\" \"/work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/release\" --cwd /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl --format json --ttl 0.2 prompt --no-wait --file /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl/prompt.json","exit":0,"stderr":"[acpx] session cwd (64929500-928d-4f4c-a565-8a83c1beb19c) · /work/crabbox/cbx_72bd60292fd7/acpx/.crabbox/runs/tmp/acpx-optional-proof-cynFyl · agent connected","sent":[],"output":"{\"action\":\"prompt_queued\",\"acpxRecordId\":\"64929500-928d-4f4c-a565-8a83c1beb19c\",\"requestId\":\"e3c083d9-acd1-452b-b783-40a94015a82b\"}"}
+{"label":"queued delivery","sent":[]}
+PROOF PASS: main
+
+
+===== HEAD REAL CLI =====
+{"revision":"6ce4ba192588d9a44bfe48a6b9bb912ee6405879","node":"v24.19.0","platform":"linux","arch":"x64","expected":"head"}
+{"label":"text-only exec optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 exec --file /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/prompt.json","exit":0,"stderr":"","sent":[{"pid":10798,"image":false,"prompt":[{"type":"text","text":"continue with the textual history"}]}],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"restored-session\",\"prompt\":[{\"type\":\"text\",\"text\":\"continue with the textual history\"}]}}\n{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"restored-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"accepted\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"}
+{"label":"text-only exec required","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 exec --file /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/prompt.json","exit":2,"stderr":"","sent":[],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32602,\"message\":\"prompt[1] image content requires agentCapabilities.promptCapabilities.image\",\"data\":{\"acpxCode\":\"USAGE\",\"detailCode\":\"UNSUPPORTED_PROMPT_CONTENT\",\"origin\":\"acp\",\"sessionId\":\"unknown\"}}}"}
+{"label":"text-only exec mixed","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 exec --file /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/prompt.json","exit":2,"stderr":"","sent":[],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32602,\"message\":\"prompt[1] image content requires agentCapabilities.promptCapabilities.image\",\"data\":{\"acpxCode\":\"USAGE\",\"detailCode\":\"UNSUPPORTED_PROMPT_CONTENT\",\"origin\":\"acp\",\"sessionId\":\"unknown\"}}}"}
+{"label":"image-capable exec optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 exec --file /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/prompt.json","exit":0,"stderr":"","sent":[{"pid":11025,"image":true,"prompt":[{"type":"text","text":"continue with the textual history"},{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","_meta":{"acpx/optional":true}}]}],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":true}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"restored-session\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"restored-session\",\"prompt\":[{\"type\":\"text\",\"text\":\"continue with the textual history\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\",\"_meta\":{\"acpx/optional\":true}}]}}\n{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"restored-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"accepted\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"}
+{"label":"create image-capable saved session","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 sessions new","exit":0,"stderr":"[acpx] created session cwd (7da9d414-e0d4-435a-a3d5-1707e1c10032)\n[acpx] agent: codex\n[acpx] cwd: /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz","sent":[],"output":"{\"action\":\"session_ensured\",\"created\":true,\"acpxRecordId\":\"7da9d414-e0d4-435a-a3d5-1707e1c10032\",\"acpxSessionId\":\"restored-session\"}"}
+{"label":"resumed text-only optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 prompt --file /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/prompt.json","exit":0,"stderr":"[acpx] session cwd (7da9d414-e0d4-435a-a3d5-1707e1c10032) · /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz · agent starting","sent":[{"pid":11193,"image":false,"prompt":[{"type":"text","text":"continue with the textual history"}]}],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/load\",\"params\":{\"sessionId\":\"restored-session\",\"cwd\":\"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"restored-session\",\"prompt\":[{\"type\":\"text\",\"text\":\"continue with the textual history\"}]}}\n{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"restored-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"accepted\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"}
+{"label":"resumed image-capable optional","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 prompt --file /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/prompt.json","exit":0,"stderr":"[acpx] session cwd (7da9d414-e0d4-435a-a3d5-1707e1c10032) · /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz · agent starting","sent":[{"pid":11288,"image":true,"prompt":[{"type":"text","text":"continue with the textual history"},{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","_meta":{"acpx/optional":true}}]}],"output":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"writeTextFile\":true},\"terminal\":true},\"clientInfo\":{\"name\":\"acpx\",\"version\":\"0.23.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":true}},\"authMethods\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/load\",\"params\":{\"sessionId\":\"restored-session\",\"cwd\":\"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"restored-session\",\"prompt\":[{\"type\":\"text\",\"text\":\"continue with the textual history\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\",\"_meta\":{\"acpx/optional\":true}}]}}\n{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"restored-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"accepted\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"}
+{"label":"enqueue optional on busy text-only peer","command":"node dist/cli.js --agent \"/opt/hostedtoolcache/node/24.19.0/x64/bin/node\" \"/work/crabbox/cbx_c2e167c404c9/acpx/.crabbox/proof/image-peer.mjs\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/mode\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/wire.jsonl\" \"/tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/release\" --cwd /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz --format json --ttl 0.2 prompt --no-wait --file /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz/prompt.json","exit":0,"stderr":"[acpx] session cwd (7da9d414-e0d4-435a-a3d5-1707e1c10032) · /tmp/acpx-final-proof.6vtyp3/acpx-optional-proof-fIL8Mz · agent connected","sent":[],"output":"{\"action\":\"prompt_queued\",\"acpxRecordId\":\"7da9d414-e0d4-435a-a3d5-1707e1c10032\",\"requestId\":\"c603fb95-4b55-41e8-a934-db9e099f7568\"}"}
+{"label":"queued delivery","sent":[{"image":false,"prompt":[{"type":"text","text":"continue with the textual history"}]}]}
+PROOF PASS: head
+
+
+===== MAIN RED REGRESSION =====
+✖ AcpClient omits only optional images unsupported by the current peer (2.200461ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 504.160757
+
+✖ failing tests:
+
+test at test/client.test.ts:1:54279
+✖ AcpClient omits only optional images unsupported by the current peer (2.200461ms)
+  Error [UnsupportedPromptContentError]: prompt[1] image content requires agentCapabilities.promptCapabilities.image
+      at AcpClient.normalizePromptForAgent (/work/crabbox/cbx_cd4150ecc1e3/acpx/.crabbox/runs/tmp/tmp.x9yBMpJoSZ/src/acp/client.ts:1458:13)
+      at AcpClient.prompt (/work/crabbox/cbx_cd4150ecc1e3/acpx/.crabbox/runs/tmp/tmp.x9yBMpJoSZ/src/acp/client.ts:1327:35)
+      at TestContext.<anonymous> (/work/crabbox/cbx_cd4150ecc1e3/acpx/.crabbox/runs/tmp/tmp.x9yBMpJoSZ/test/client.test.ts:2223:18)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.start (node:internal/test_runner/test:1242:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    outputCode: 'USAGE',
+    detailCode: 'UNSUPPORTED_PROMPT_CONTENT',
+    origin: 'acp',
+    retryable: undefined,
+    acp: undefined,
+    outputAlreadyEmitted: undefined
+  }
+
+
+===== MAIN TEMP FIXTURE ATTRIBUTION =====
+✖ prompt exits with NO_SESSION when no session exists (no auto-create) (271.140974ms)
+✖ directory routing outside a repository remains limited to exact cwd (7.537378ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 553.967
+
+✖ failing tests:
+
+test at dist-test/test/cli.test.js:1574:1
+✖ prompt exits with NO_SESSION when no session exists (no auto-create) (271.140974ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /⚠ No acpx session found \(searched up to \/tmp\/acpx-final-proof\.6vtyp3\/main\/\.crabbox\/runs\/tmp\/acpx-cli-test-home-uCkDX9\/workspace\/packages\/app\)\.\nCreate one: acpx codex sessions new\n?/. Input:
+  
+  '⚠ No acpx session found (searched up to /tmp/acpx-final-proof.6vtyp3/main).\n' +
+    'Create one: acpx codex sessions new\n'
+  
+      at file:///tmp/acpx-final-proof.6vtyp3/main/dist-test/test/cli.test.js:1581:16
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async withTempHome (file:///tmp/acpx-final-proof.6vtyp3/main/dist-test/test/cli.test.js:2538:9)
+      at async TestContext.<anonymous> (file:///tmp/acpx-final-proof.6vtyp3/main/dist-test/test/cli.test.js:1575:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '⚠ No acpx session found (searched up to /tmp/acpx-final-proof.6vtyp3/main).\nCreate one: acpx codex sessions new\n',
+    expected: /⚠ No acpx session found \(searched up to \/tmp\/acpx-final-proof\.6vtyp3\/main\/\.crabbox\/runs\/tmp\/acpx-cli-test-home-uCkDX9\/workspace\/packages\/app\)\.\nCreate one: acpx codex sessions new\n?/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at dist-test/test/session-git-scope.test.js:69:1
+✖ directory routing outside a repository remains limited to exact cwd (7.537378ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '/tmp/acpx-final-proof.6vtyp3/main'
+  - undefined
+  
+      at file:///tmp/acpx-final-proof.6vtyp3/main/dist-test/test/session-git-scope.test.js:75:16
+      at async withTempHome (file:///tmp/acpx-final-proof.6vtyp3/main/dist-test/test/runtime-test-helpers.js:69:16)
+      at async TestContext.<anonymous> (file:///tmp/acpx-final-proof.6vtyp3/main/dist-test/test/session-git-scope.test.js:70:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '/tmp/acpx-final-proof.6vtyp3/main',
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+
+===== CORRECTED TEMP TARGETED TESTS =====
+✔ prompt exits with NO_SESSION when no session exists (no auto-create) (269.328647ms)
+✔ directory routing outside a repository remains limited to exact cwd (9.679426ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 551.456952
+
+
+===== FINAL AUTOREVIEW =====
+autoreview scoped-clean: no accepted/actionable findings in the selected Git scope and priority
+overall: patch is correct (0.97)
+The filter omits only image blocks with the exact boolean optional marker when the connected peer does not advertise image support. Required images, audio, and embedded resources retain strict capability checks, while image-capable peers receive the original blocks. The supplied direct, resumed, and queue-owned paths all reach AcpClient.prompt and use its current initialization capabilities. No P0–P2 defects were found. Assessment is based on the supplied patch and source context; project code was not executed.
+
+
+===== AUTOREVIEW STATUS =====
+{
+  "schema_version": 1,
+  "status": "scoped-clean",
+  "exit_code": 0,
+  "engine": "codex",
+  "report_produced": true,
+  "reason": null,
+  "reviewer_exit_code": null,
+  "timed_out": false,
+  "usage": {
+    "attempts": 1,
+    "reported_attempts": 1,
+    "unknown_attempts": 0,
+    "partial_attempts": 0,
+    "complete": true,
+    "tokens": {
+      "input_tokens": 85354,
+      "cached_input_tokens": 0,
+      "output_tokens": 319,
+      "reasoning_output_tokens": 155
+    }
+  }
+}
+
+
+===== EXECUTED CHECK SCRIPT =====
+#!/usr/bin/env bash
+set -uo pipefail
+echo "HEAD $(git rev-parse HEAD)"
+test "$(git rev-parse HEAD)" = 6ce4ba192588d9a44bfe48a6b9bb912ee6405879 || exit 1
+node --version
+pnpm --version
+pnpm install --frozen-lockfile || exit 1
+mkdir -p .openclaw/tmp/results
+pnpm run check > .openclaw/tmp/results/check.log 2>&1 & check=$!
+(pnpm run check:docs && pnpm exec oxfmt --check CHANGELOG.md && pnpm exec markdownlint-cli2 CHANGELOG.md) > .openclaw/tmp/results/docs.log 2>&1 & docs=$!
+(pnpm run mutate && pnpm dlx slophammer-ts@latest rules --format text && pnpm dlx slophammer-ts@latest dry . && pnpm dlx slophammer-ts@latest check . --only ts.dependency-boundaries-required) > .openclaw/tmp/results/policy.log 2>&1 & policy=$!
+wait "$check"; a=$?; echo "CHECK_EXIT=$a"; tail -35 .openclaw/tmp/results/check.log
+wait "$docs"; b=$?; echo "DOCS_EXIT=$b"; tail -15 .openclaw/tmp/results/docs.log
+wait "$policy"; c=$?; echo "POLICY_EXIT=$c"; tail -25 .openclaw/tmp/results/policy.log
+if [ "$a" = 0 ]; then
+  node .openclaw/tmp/image-proof.mjs head > .openclaw/tmp/results/cli-proof.log 2>&1
+  d=$?
+  echo "CLI_PROOF_EXIT=$d"
+  cat .openclaw/tmp/results/cli-proof.log
+else
+  d=1
+fi
+base="$(mktemp -d)"
+git worktree add --detach "$base" 5cd2309f1b546ef231c084dc5914af5cef7e9ab1 || exit 1
+cp test/client.test.ts "$base/test/client.test.ts"
+ln -s "$PWD/node_modules" "$base/node_modules"
+(cd "$base" && node --import tsx --test --test-name-pattern 'omits only optional images' test/client.test.ts) > .openclaw/tmp/results/main-regression.log 2>&1
+e=$?
+echo "MAIN_REGRESSION_EXIT=$e"
+tail -30 .openclaw/tmp/results/main-regression.log
+echo "BASE_BUNDLE_BUILD"
+base_log="$PWD/.openclaw/tmp/results/base-build.log"
+(cd "$base" && pnpm run build > "$base_log" 2>&1)
+f=$?
+echo "BASE_BUILD_EXIT=$f"
+python3 - "$base/dist" "$PWD/dist" <<'PYB'
+import gzip,json,pathlib,sys
+for label,root in zip(['main','head'],sys.argv[1:]):
+    files=list(pathlib.Path(root).glob('*'))
+    js=[p for p in files if p.suffix=='.js']
+    dts=[p for p in files if p.name.endswith('.d.ts')]
+    print('BUNDLE_SIZE '+json.dumps({'label':label,'js_bytes':sum(p.stat().st_size for p in js),'js_gzip_bytes':sum(len(gzip.compress(p.read_bytes(),mtime=0)) for p in js),'dts_bytes':sum(p.stat().st_size for p in dts),'js_files':len(js),'dts_files':len(dts)}))
+PYB
+git worktree remove --force "$base"
+echo "BUNDLE_BYTES"
+find dist -maxdepth 1 -type f -printf '%f %s\n' | sort
+printf 'summary check=%s docs=%s policy=%s cli=%s main_regression=%s\n' "$a" "$b" "$c" "$d" "$e"
+test "$a" = 0 && test "$b" = 0 && test "$c" = 0 && test "$d" = 0 && test "$e" != 0 && test "$f" = 0
+
+
+===== REMAINING CHECK SCRIPT =====
+#!/usr/bin/env bash
+set -uo pipefail
+echo "HEAD $(git rev-parse HEAD)"
+test "$(git rev-parse HEAD)" = 6ce4ba192588d9a44bfe48a6b9bb912ee6405879 || exit 1
+git diff --exit-code HEAD || exit 1
+mkdir -p .crabbox/proof .crabbox/logs
+mv .openclaw/tmp/image-peer.mjs .openclaw/tmp/image-proof.mjs .crabbox/proof/
+node --version
+pnpm --version
+pnpm install --frozen-lockfile || exit 1
+pnpm run check > .crabbox/logs/check.log 2>&1
+a=$?
+echo "CHECK_EXIT=$a"
+tail -40 .crabbox/logs/check.log
+if [ "$a" = 0 ]; then
+ node .crabbox/proof/image-proof.mjs head > .crabbox/logs/cli-proof.log 2>&1
+ b=$?
+ echo "CLI_PROOF_EXIT=$b"
+ cat .crabbox/logs/cli-proof.log
+else
+ b=1
+ touch .crabbox/logs/cli-proof.log
+fi
+python3 - <<'PYB'
+import gzip,json,pathlib
+files=list(pathlib.Path('dist').glob('*'))
+js=[p for p in files if p.suffix=='.js']
+dts=[p for p in files if p.name.endswith('.d.ts')]
+print('BUNDLE_SIZE '+json.dumps({'label':'head','js_bytes':sum(p.stat().st_size for p in js),'js_gzip_bytes':sum(len(gzip.compress(p.read_bytes(),mtime=0)) for p in js),'dts_bytes':sum(p.stat().st_size for p in dts),'js_files':len(js),'dts_files':len(dts)}))
+PYB
+echo "summary check=$a cli=$b"
+test "$a" = 0 && test "$b" = 0
+
+
+===== FINAL PROOF SCRIPT =====
+#!/usr/bin/env bash
+set -uo pipefail
+echo "HEAD $(git rev-parse HEAD)"
+test "$(git rev-parse HEAD)" = 6ce4ba192588d9a44bfe48a6b9bb912ee6405879 || exit 1
+git diff --exit-code HEAD || exit 1
+mkdir -p .crabbox/proof .crabbox/logs
+touch .crabbox/logs/main-temp-fixture.log .crabbox/logs/targeted-temp-fixed.log .crabbox/logs/coverage.log .crabbox/logs/cli-proof.log
+mv .openclaw/tmp/image-peer.mjs .openclaw/tmp/image-proof.mjs .crabbox/proof/
+node --version
+pnpm --version
+pnpm install --frozen-lockfile || exit 1
+temp="$(mktemp -d /tmp/acpx-final-proof.XXXXXX)"
+export TMPDIR="$temp" TMP="$temp" TEMP="$temp"
+base="$temp/main"
+trap 'git worktree remove --force "$base" 2>/dev/null || true; rm -rf "$temp"' EXIT
+git worktree add --detach "$base" 5cd2309f1b546ef231c084dc5914af5cef7e9ab1 || exit 1
+ln -s "$PWD/node_modules" "$base/node_modules"
+(cd "$base" && pnpm run build && pnpm run build:test) > .crabbox/logs/main-build-test.log 2>&1 || { cat .crabbox/logs/main-build-test.log; exit 1; }
+mkdir -p "$base/.crabbox/runs/tmp"
+(cd "$base" && TMPDIR="$base/.crabbox/runs/tmp" TMP="$base/.crabbox/runs/tmp" TEMP="$base/.crabbox/runs/tmp" node --test --test-name-pattern 'prompt exits with NO_SESSION when no session exists|directory routing outside a repository' dist-test/test/cli.test.js dist-test/test/session-git-scope.test.js) > .crabbox/logs/main-temp-fixture.log 2>&1
+a=$?
+echo "MAIN_TEMP_FIXTURE_EXIT=$a"
+tail -65 .crabbox/logs/main-temp-fixture.log
+pnpm run build && pnpm run build:test || exit 1
+node --test --test-name-pattern 'prompt exits with NO_SESSION when no session exists|directory routing outside a repository' dist-test/test/cli.test.js dist-test/test/session-git-scope.test.js > .crabbox/logs/targeted-temp-fixed.log 2>&1
+b=$?
+echo "TARGETED_TEMP_FIXED_EXIT=$b"
+cat .crabbox/logs/targeted-temp-fixed.log
+coverage="$(node -e "console.log(require('./package.json').scripts['test:coverage'].split(' && ').at(-1))")"
+pnpm exec sh -c "$coverage" > .crabbox/logs/coverage.log 2>&1
+c=$?
+echo "COVERAGE_EXIT=$c"
+tail -35 .crabbox/logs/coverage.log
+node .crabbox/proof/image-proof.mjs head > .crabbox/logs/cli-proof.log 2>&1
+d=$?
+echo "CLI_PROOF_EXIT=$d"
+cat .crabbox/logs/cli-proof.log
+printf 'summary main_temp_fixture=%s targeted=%s coverage=%s cli=%s\n' "$a" "$b" "$c" "$d"
+test "$a" != 0 && test "$b" = 0 && test "$c" = 0 && test "$d" = 0

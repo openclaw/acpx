@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "status": "scoped-clean",
+  "exit_code": 0,
+  "engine": "codex",
+  "report_produced": true,
+  "reason": null,
+  "reviewer_exit_code": null,
+  "timed_out": false,
+  "usage": {
+    "attempts": 1,
+    "reported_attempts": 1,
+    "unknown_attempts": 0,
+    "partial_attempts": 0,
+    "complete": true,
+    "tokens": {
+      "input_tokens": 85354,
+      "cached_input_tokens": 0,
+      "output_tokens": 319,
+      "reasoning_output_tokens": 155
+    }
+  }
+}

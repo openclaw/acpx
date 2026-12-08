@@ -1,0 +1,4 @@
+! Corepack is about to download https://registry.npmjs.org/pnpm/-/pnpm-11.28.12.tgz
+$ tsdown src/cli.ts src/flows.ts src/runtime.ts src/agent-registry.ts --format esm --dts --clean --platform node --target node22 --no-fixedExtension
+[INEFFECTIVE_DYNAMIC_IMPORT] src/cli/output/render.ts is dynamically imported by src/cli/command-handlers.ts but also statically imported by src/cli-core.ts, src/cli/status-command.ts, dynamic import will not move module into another chunk.
+

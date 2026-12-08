@@ -1,0 +1,19 @@
+preparation: target selection
+autoreview target: branch
+branch: openclaw/optional-restored-prompt-images
+engine: codex
+prompt budget: 512000 bytes per pass
+model: gpt-6.1-sol
+fallback_model: gpt-6-sol
+thinking: medium
+codex_speed: service_tier="ultrafast"
+tools: on
+web_search: on
+ref: 5cd2309f1b546ef231c084dc5914af5cef7e9ab1
+preparation: evidence selection
+preparation: initial source snapshot
+preparation: bundle/evidence preparation
+bundle: 5298 bytes; review passes: 1
+review plan: 1 passes; 98182 total prompt bytes; largest 98182 bytes; limit 512000 bytes per pass
+preparation: pre-review verification
+source changed while the review bundle was being created; rerun autoreview against the updated tree
