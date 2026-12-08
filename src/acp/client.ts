@@ -1449,10 +1449,16 @@ export class AcpClient {
   }
 
   private normalizePromptForAgent(prompt: PromptInput | string): PromptInput {
-    const normalizedPrompt = typeof prompt === "string" ? textPrompt(prompt) : prompt;
+    const agentCapabilities = this.initResult?.agentCapabilities;
+    const normalizedPrompt = (typeof prompt === "string" ? textPrompt(prompt) : prompt).filter(
+      (block) =>
+        block.type !== "image" ||
+        block._meta?.["acpx/optional"] !== true ||
+        agentCapabilities?.promptCapabilities?.image === true,
+    );
     const unsupportedPromptContent = getUnsupportedPromptContentMessage(
       normalizedPrompt,
-      this.initResult?.agentCapabilities,
+      agentCapabilities,
     );
     if (unsupportedPromptContent) {
       throw new UnsupportedPromptContentError(unsupportedPromptContent);

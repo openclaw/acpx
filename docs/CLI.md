@@ -75,6 +75,21 @@ Notes:
 - After an agent name, `--file` may appear before or after `prompt`/`exec`; an explicit value on the subcommand wins. `--no-wait` works before or after `prompt`, and omission still waits normally.
 - `acpx` with no args in an interactive terminal shows help.
 
+### Optional restored images
+
+Structured JSON content blocks from `--file` or stdin can mark a historical image
+as optional with `"_meta": { "acpx/optional": true }` on that image block. Use this
+only for images whose omission is acceptable, such as screenshots restored from
+earlier conversation history. Leave newly attached, required images unmarked.
+
+Immediately before sending a prompt, acpx uses the connected peer's live
+`agentCapabilities.promptCapabilities.image` value. If it is not `true`, acpx
+omits only images with that exact boolean marker and sends the remaining blocks
+in order. Image-capable peers still receive those images intact. Required images,
+audio, and embedded resources retain their capability checks; malformed media
+still fails validation. The same rule applies to `exec`, resumed sessions, and
+queued prompts. No CLI flag or configuration change is needed.
+
 ## `flow run` subcommand
 
 ```bash
