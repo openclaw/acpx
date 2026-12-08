@@ -2203,7 +2203,7 @@ test("AcpClient omits only optional images unsupported by the current peer", asy
   const internals = asInternals(client);
   const text = { type: "text" as const, text: "Continue from the restored history" };
   const image = { type: "image" as const, mimeType: "image/png", data: "aW1hZ2U=" };
-  const optionalImage = { ...image, _meta: { "acpx/optional": true } };
+  const optionalImage = { ...image, _meta: { "ai.openclaw/optional": true } };
   let capturedPrompt: unknown;
   internals.connection = {
     agent: {
@@ -2226,8 +2226,8 @@ test("AcpClient omits only optional images unsupported by the current peer", asy
 
   for (const requiredImage of [
     image,
-    { ...image, _meta: { "acpx/optional": false } },
-    { ...image, _meta: { "acpx/optional": "true" } },
+    { ...image, _meta: { "ai.openclaw/optional": false } },
+    { ...image, _meta: { "ai.openclaw/optional": "true" } },
   ]) {
     capturedPrompt = undefined;
     await assert.rejects(

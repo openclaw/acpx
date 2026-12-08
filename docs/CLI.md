@@ -78,7 +78,7 @@ Notes:
 ### Optional restored images
 
 Structured JSON content blocks from `--file` or stdin can mark a historical image
-as optional with `"_meta": { "acpx/optional": true }` on that image block. Use this
+as optional with `"_meta": { "ai.openclaw/optional": true }` on that image block. Use this
 only for images whose omission is acceptable, such as screenshots restored from
 earlier conversation history. Leave newly attached, required images unmarked.
 

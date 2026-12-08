@@ -1453,7 +1453,7 @@ export class AcpClient {
     const normalizedPrompt = (typeof prompt === "string" ? textPrompt(prompt) : prompt).filter(
       (block) =>
         block.type !== "image" ||
-        block._meta?.["acpx/optional"] !== true ||
+        block._meta?.["ai.openclaw/optional"] !== true ||
         agentCapabilities?.promptCapabilities?.image === true,
     );
     const unsupportedPromptContent = getUnsupportedPromptContentMessage(

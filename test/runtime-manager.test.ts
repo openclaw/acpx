@@ -4479,7 +4479,7 @@ test("AcpRuntimeManager preserves optional-image intent alongside required attac
       type: "image",
       mimeType: "image/png",
       data: "cmVzdG9yZWQ=",
-      _meta: { "acpx/optional": true },
+      _meta: { "ai.openclaw/optional": true },
     },
     { type: "image", mimeType: "image/png", data: "cmVxdWlyZWQ=" },
     { type: "audio", mimeType: "audio/wav", data: "UklGRg==" },

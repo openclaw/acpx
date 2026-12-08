@@ -99,7 +99,7 @@ export function toPromptInput(
         type: "image",
         mimeType: attachment.mediaType,
         data: attachment.data,
-        ...(attachment.optional === true ? { _meta: { "acpx/optional": true } } : {}),
+        ...(attachment.optional === true ? { _meta: { "ai.openclaw/optional": true } } : {}),
       });
       continue;
     }
