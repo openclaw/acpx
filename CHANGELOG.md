@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.24.0 - 2026-12-08
+
+**Highlights:** Keep optional restored images from blocking text-only prompts, preserve large media and native session titles, and improve CLI errors and session lookups.
+
 ### Fixes
 
 - Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.
