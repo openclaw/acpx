@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Runtime/embedding: add transient `sessionRequestMeta` for validated agent-specific metadata on new, loaded, and resumed sessions without saving host policy in session records. Thanks @MaktubCN.
+
 ### Fixes
 
 - Embedded runtime: report retained client cleanup failures to callers of ordinary session close so they can retry release.
