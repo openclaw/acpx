@@ -665,13 +665,13 @@ export class AcpRuntimeManager {
     return owner;
   }
 
-  private async closeRetainedSessionOwner(recordId: string): Promise<void> {
+  private async closeRetainedSessionOwner(recordId: string): Promise<FailedAttempt | undefined> {
     const owner = this.retainedSessionOwners.get(recordId);
     if (!owner) {
-      return;
+      return undefined;
     }
     this.removeRetainedSessionOwner(owner);
-    await this.stopSessionOwner(owner);
+    return await this.stopSessionOwner(owner);
   }
 
   private async stopSessionOwner(owner: RuntimeSessionOwner): Promise<FailedAttempt | undefined> {
@@ -2205,7 +2205,7 @@ export class AcpRuntimeManager {
       }
       await this.retrySessionCleanup(record.acpxRecordId);
     } else {
-      await this.closeRetainedSessionOwner(record.acpxRecordId);
+      return await this.closeRetainedSessionOwner(record.acpxRecordId);
     }
     return undefined;
   }
