@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Fixes
+
+- Embedded runtime: report retained client cleanup failures to callers of ordinary session close so they can retry release.
+
 ## 0.24.0 - 2026-12-08
 
 **Highlights:** Keep optional restored images from blocking text-only prompts, preserve large media and native session titles, and improve CLI errors and session lookups.
