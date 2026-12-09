@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { AcpClient } from "../src/acp/client.js";
 import { createAcpRuntime, createAgentRegistry } from "../src/runtime.js";
 import { InMemorySessionStore } from "./runtime-test-helpers.js";
 
@@ -27,7 +28,7 @@ async function waitFor(check: () => boolean | Promise<boolean>, message: string)
   }
 }
 
-for (const mode of ["idle-eof", "idle-limit-error", "idle-exit"]) {
+for (const mode of ["idle-eof", "idle-limit-error", "idle-exit", "release-retry"]) {
   test(`public runtime retires idle agent and delegated terminal after ${mode}`, async (t) => {
     if (mode === "idle-eof" && process.platform === "win32") {
       t.skip("The live-agent stdout fixture does not produce EOF on Windows");
@@ -91,9 +92,17 @@ for (const mode of ["idle-eof", "idle-limit-error", "idle-exit"]) {
     terminalPid = Number(await fs.readFile(terminalPidFile, "utf8"));
     assert.ok(isRunning(launches[0]));
     assert.ok(Number.isSafeInteger(terminalPid) && isRunning(terminalPid));
-    await fs.writeFile(triggerFile, "disconnect");
-
-    // No turn or explicit close runs here: transport failure owns retirement.
+    if (mode === "release-retry") {
+      const error = new Error("retained client cleanup failed");
+      t.mock.method(AcpClient.prototype, "close", () => Promise.reject(error), { times: 1 });
+      const request = { handle, reason: "ordinary release" };
+      await assert.rejects(runtime.close(request), (cause) => cause === error);
+      assert.ok(isRunning(launches[0]) && isRunning(terminalPid));
+      await runtime.close(request);
+    } else {
+      // No explicit close runs here: transport failure owns retirement.
+      await fs.writeFile(triggerFile, "disconnect");
+    }
     await waitFor(
       () => exits.includes(launches[0]),
       "idle agent exit was not observed after trigger",
@@ -102,7 +111,7 @@ for (const mode of ["idle-eof", "idle-limit-error", "idle-exit"]) {
     assert.equal(isRunning(launches[0]), false);
     assert.deepEqual(exits, [launches[0]]);
 
-    await fs.rm(triggerFile);
+    await fs.rm(triggerFile, { force: true });
     const resumed = await runtime.ensureSession(input);
     assert.equal(resumed.backendSessionId, handle.backendSessionId);
     const turn = runtime.startTurn({
