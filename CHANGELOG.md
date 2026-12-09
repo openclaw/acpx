@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Config: let a configured agent run with its own environment through optional `envAllow`, `envBlock`, and `env` keys in its `agents` entry, so it can be limited to listed inherited variables, drop specific ones, and receive its own values without putting credentials in its command. Thanks @hudson-ai.
+
 ### Fixes
 
 - Embedded runtime: report retained client cleanup failures to callers of ordinary session close so they can retry release.
