@@ -84,8 +84,9 @@ at initialize, `--append-system-prompt` (or an embedded
 `systemPrompt: { append }` session option) is also sent as
 `_meta.antigravity.systemPrompt.append` on `session/new`, `session/load`, and
 `session/resume`. The text is saved with the session, so reconnects send the
-same text again. Antigravity has no replacement slot, so `--system-prompt` is
-not forwarded.
+same text again. Passing a different append text to an existing session adds it
+beside the earlier one; create a new session to change it. Antigravity has no
+replacement slot, so it does not apply `--system-prompt`.
 
 ## User questions
 
