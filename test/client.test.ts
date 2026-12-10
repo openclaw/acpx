@@ -1124,6 +1124,67 @@ for (const method of ["load", "resume"] as const) {
   });
 }
 
+const antigravityAppendCapability = { _meta: { antigravity: { systemPrompt: { append: true } } } };
+
+for (const scenario of [
+  {
+    name: "adds the Antigravity append when the agent advertises it",
+    agentCapabilities: antigravityAppendCapability,
+    systemPrompt: { append: "synthetic rules" },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: { append: "synthetic rules" },
+      antigravity: { systemPrompt: { append: "synthetic rules" } },
+    },
+  },
+  {
+    name: "omits the Antigravity append when the agent does not advertise it",
+    agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: false } } } },
+    systemPrompt: { append: "synthetic rules" },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: { append: "synthetic rules" },
+    },
+  },
+  {
+    name: "leaves a replacement system prompt out of the Antigravity slot",
+    agentCapabilities: antigravityAppendCapability,
+    systemPrompt: "synthetic replacement",
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: "synthetic replacement",
+    },
+  },
+]) {
+  for (const method of ["new", "load", "resume"] as const) {
+    test(`AcpClient session/${method} ${scenario.name}`, async (t) => {
+      const fixture = createClientFixture(t, {
+        client: { sessionOptions: { model: "sonnet", systemPrompt: scenario.systemPrompt } },
+      });
+      asInternals(fixture.client).initResult = { agentCapabilities: scenario.agentCapabilities };
+      const cwd = path.resolve("/tmp/acpx-client-meta");
+      const pending = fixture.track(
+        method === "new"
+          ? fixture.client.createSession(cwd)
+          : method === "load"
+            ? fixture.client.loadSession("session-meta", cwd)
+            : fixture.client.resumeSession("session-meta", cwd),
+      );
+      const request = await fixture.message(0);
+      assert("method" in request);
+      assert.equal(request.method, `session/${method}`);
+      assert.deepEqual(request.params, {
+        ...(method === "new" ? {} : { sessionId: "session-meta" }),
+        cwd,
+        mcpServers: [],
+        _meta: scenario.meta,
+      });
+      await fixture.reply(request, { sessionId: "session-meta" });
+      await pending;
+    });
+  }
+}
+
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {
   assert.deepEqual(resolveClaudeCodeSettingSources({}), ["project", "local"]);
   assert.deepEqual(resolveClaudeCodeSettingSources({ ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "1" }), [

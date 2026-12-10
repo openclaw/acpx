@@ -337,6 +337,27 @@ function isAppendSystemPrompt(
   );
 }
 
+/** Antigravity advertises its own append-only system prompt slot at initialize. */
+export function advertisesAntigravitySystemPromptAppend(
+  capabilityMeta: Record<string, unknown> | null | undefined,
+): boolean {
+  const antigravity = capabilityMeta?.antigravity as
+    | { systemPrompt?: { append?: unknown } | null }
+    | null
+    | undefined;
+  return antigravity?.systemPrompt?.append === true;
+}
+
+export function withAntigravitySystemPrompt(
+  meta: Record<string, unknown> | undefined,
+  systemPrompt: NonNullable<AcpClientOptions["sessionOptions"]>["systemPrompt"] | undefined,
+): Record<string, unknown> | undefined {
+  if (!isAppendSystemPrompt(systemPrompt)) {
+    return meta;
+  }
+  return { ...meta, antigravity: { systemPrompt: { append: systemPrompt.append } } };
+}
+
 export function resolveClaudeCodeExecutable(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,

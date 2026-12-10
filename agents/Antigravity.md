@@ -77,6 +77,16 @@ advertised in the session configuration; do not infer them from another Google
 client or silently substitute an unavailable model. acpx uses its existing ACP
 session reconnect and model configuration support.
 
+## Appended system prompt
+
+When the server advertises `agentCapabilities._meta.antigravity.systemPrompt.append`
+at initialize, `--append-system-prompt` (or an embedded
+`systemPrompt: { append }` session option) is also sent as
+`_meta.antigravity.systemPrompt.append` on `session/new`, `session/load`, and
+`session/resume`. The text is saved with the session, so reconnects send the
+same text again. Antigravity has no replacement slot, so `--system-prompt` is
+not forwarded.
+
 ## User questions
 
 Antigravity sends fixed-choice user questions through `session/request_permission`

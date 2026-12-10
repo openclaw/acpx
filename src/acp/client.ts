@@ -77,6 +77,7 @@ import type {
   PromptInput,
 } from "../types.js";
 import {
+  advertisesAntigravitySystemPromptAppend,
   buildClaudeAcpSessionCreateTimeoutMessage,
   buildClaudeCodeOptionsMeta,
   buildGeminiAcpStartupTimeoutMessage,
@@ -94,6 +95,7 @@ import {
   resolveGeminiAcpStartupTimeoutMs,
   resolveGeminiCommandArgs,
   shouldIgnoreNonJsonAgentOutputLine,
+  withAntigravitySystemPrompt,
 } from "./agent-command.js";
 import { extractAgentSessionId } from "./agent-session-id.js";
 import {
@@ -1188,10 +1190,13 @@ export class AcpClient {
       this.options.agentCommand,
       this.options.agentArgv,
     );
-    return buildClaudeCodeOptionsMeta(
+    const meta = buildClaudeCodeOptionsMeta(
       this.options.sessionOptions,
       isClaudeAcpCommand(command, args),
     );
+    return advertisesAntigravitySystemPromptAppend(this.initResult?.agentCapabilities?._meta)
+      ? withAntigravitySystemPrompt(meta, this.options.sessionOptions?.systemPrompt)
+      : meta;
   }
 
   async createSession(
