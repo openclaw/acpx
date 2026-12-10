@@ -5783,3 +5783,244 @@ test("AcpRuntimeManager getStatus accepts legacy available command names", async
 
   assert.deepEqual(status.availableCommands, [{ name: "/compact" }, { name: "/clear" }]);
 });
+
+function createSteeringClient(options: {
+  initializeResult: Record<string, unknown>;
+  steerOutcome?: string;
+  rejectSteerBeforeWrite?: boolean;
+}) {
+  let handlers: FakeClientHandlers = {};
+  const prompts: Array<{
+    text: string;
+    steer: boolean;
+    release: (usage: Record<string, unknown>) => void;
+  }> = [];
+  const promptWritten = createDeferred<void>();
+  const steerRequests: unknown[] = [];
+  const client = {
+    initializeResult: options.initializeResult,
+    start: async () => {},
+    close: async () => {},
+    createSession: async () => ({ sessionId: "unused" }),
+    loadSession: async () => ({ agentSessionId: "unused" }),
+    hasReusableSession: (sessionId: string) => sessionId === "steer-sid",
+    supportsLoadSession: () => true,
+    supportsResumeSession: () => false,
+    loadSessionWithOptions: async () => ({ agentSessionId: "unused" }),
+    getAgentLifecycleSnapshot: () => ({ running: true }),
+    prompt: async (
+      _sessionId: string,
+      input: unknown,
+      onRequestWritten?: () => Promise<void> | void,
+      _onElicitation?: unknown,
+      _onPermissionRequest?: unknown,
+      _authority?: unknown,
+      promptOptions?: { steer?: boolean },
+    ) => {
+      if (promptOptions?.steer && options.rejectSteerBeforeWrite) {
+        throw new Error("unsupported steer content");
+      }
+      const response = createDeferred<Record<string, unknown>>();
+      const text = typeof input === "string" ? input : JSON.stringify(input);
+      prompts.push({ text, steer: promptOptions?.steer === true, release: response.resolve });
+      await onRequestWritten?.();
+      promptWritten.resolve();
+      handlers.onSessionUpdate?.({
+        sessionId: "steer-sid",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: `reply:${text}` },
+        },
+      });
+      const usage = await response.promise;
+      return { stopReason: "end_turn", usage };
+    },
+    steer: async (sessionId: string, prompt: unknown) => {
+      steerRequests.push({ sessionId, prompt });
+      return options.steerOutcome;
+    },
+    waitForSessionUpdatesIdle: async () => {},
+    requestCancelActivePrompt: async () => false,
+    hasActivePrompt: () => prompts.length > 0,
+    setSessionMode: async () => {},
+    setSessionConfigOption: async () => {},
+    clearEventHandlers: () => {
+      handlers = {};
+    },
+    setEventHandlers: (nextHandlers: FakeClientHandlers) => {
+      handlers = nextHandlers;
+    },
+  };
+  return { client, prompts, promptWritten, steerRequests };
+}
+
+function createSteeringManager(client: unknown) {
+  const store = new InMemorySessionStore([
+    makeSessionRecord({
+      acpxRecordId: "steer-session",
+      acpSessionId: "steer-sid",
+      agentCommand: "agy acp",
+      cwd: "/workspace",
+    }),
+  ]);
+  const manager = new AcpRuntimeManager(
+    createRuntimeOptions({ cwd: "/workspace", sessionStore: store }),
+    { clientFactory: () => client as never },
+  );
+  const turn = manager.startTurn({
+    handle: createHandle("steer-session"),
+    text: "write facts",
+    mode: "prompt",
+    sessionMode: "persistent",
+    requestId: "req-first",
+  });
+  return { store, manager, turn };
+}
+
+const antigravityInitializeResult = {
+  protocolVersion: 1,
+  agentCapabilities: { _meta: { antigravity: { tier: true } } },
+  agentInfo: { name: "Antigravity ACP Server", version: "1.5.25" },
+};
+
+test("AcpRuntimeManager steers an active turn with a concurrent prompt and settles after the last prompt", async () => {
+  const fake = createSteeringClient({ initializeResult: antigravityInitializeResult });
+  const { store, manager, turn } = createSteeringManager(fake.client);
+  const collected = collectTurn(turn);
+  await fake.promptWritten.promise;
+
+  await manager.steerTurn({
+    handle: createHandle("steer-session"),
+    requestId: "req-steer",
+    text: "stop now",
+  });
+  assert.deepEqual(
+    fake.prompts.map((prompt) => [prompt.text, prompt.steer]),
+    [
+      ["write facts", false],
+      ["stop now", true],
+    ],
+  );
+
+  let settled = false;
+  void turn.result.then(() => {
+    settled = true;
+  });
+  fake.prompts[0].release({ inputTokens: 3, outputTokens: 5 });
+  await nextTurn();
+  await nextTurn();
+  assert.equal(settled, false, "the turn stays active while the steered prompt runs");
+  fake.prompts[1].release({ inputTokens: 7, outputTokens: 11 });
+
+  const { events, result } = await collected;
+  assert.deepEqual(result, { status: "completed", stopReason: "end_turn" });
+  assert.deepEqual(
+    events.flatMap((event) => (event.type === "text_delta" ? [event.text] : [])),
+    ["reply:write facts", "reply:stop now"],
+  );
+  const saved = await store.load("steer-session");
+  assert.equal(saved?.lastRequestId, "req-steer");
+  assert.deepEqual(
+    Object.values(saved?.request_token_usage ?? {}).map((usage) => [
+      usage.input_tokens,
+      usage.output_tokens,
+    ]),
+    [
+      [3, 5],
+      [7, 11],
+    ],
+  );
+  assert.equal(saved?.cumulative_token_usage.input_tokens, 7);
+  assert.deepEqual(saved?.agentInfo, { name: "Antigravity ACP Server", version: "1.5.25" });
+  await assert.rejects(
+    manager.steerTurn({ handle: createHandle("steer-session"), requestId: "late", text: "x" }),
+    { code: "ACP_TURN_NOT_ACTIVE" },
+  );
+});
+
+test("AcpRuntimeManager rejects steering before sending anything when the agent cannot steer", async () => {
+  const fake = createSteeringClient({
+    initializeResult: {
+      protocolVersion: 1,
+      agentCapabilities: {},
+      agentInfo: { name: "antigravity-acp", version: "2.0.0" },
+    },
+  });
+  const { manager, turn } = createSteeringManager(fake.client);
+  const collected = collectTurn(turn);
+  await fake.promptWritten.promise;
+
+  await assert.rejects(
+    manager.steerTurn({ handle: createHandle("steer-session"), requestId: "r", text: "x" }),
+    { code: "ACP_STEERING_UNSUPPORTED" },
+  );
+  assert.equal(fake.prompts.length, 1);
+  assert.deepEqual(fake.steerRequests, []);
+  fake.prompts[0].release({});
+  assert.equal((await collected).result.status, "completed");
+});
+
+test("AcpRuntimeManager steers through _session/steering when the agent advertises it", async () => {
+  for (const [outcome, expected] of [
+    ["injected", undefined],
+    ["promptRequired", "ACP_TURN_NOT_ACTIVE"],
+  ] as const) {
+    const fake = createSteeringClient({
+      initializeResult: {
+        protocolVersion: 1,
+        agentCapabilities: {},
+        agentInfo: { name: "claude-agent-acp", version: "0.30.0" },
+        _meta: { steering: { supported: true } },
+      },
+      steerOutcome: outcome,
+    });
+    const { store, manager, turn } = createSteeringManager(fake.client);
+    const collected = collectTurn(turn);
+    await fake.promptWritten.promise;
+
+    const steer = manager.steerTurn({
+      handle: createHandle("steer-session"),
+      requestId: "req-steer",
+      text: "use tabs",
+    });
+    if (expected) {
+      await assert.rejects(steer, { code: expected });
+    } else {
+      await steer;
+    }
+    assert.equal(fake.steerRequests.length, 1);
+    assert.equal(fake.prompts.length, 1);
+    fake.prompts[0].release({});
+    assert.equal((await collected).result.status, "completed");
+    const saved = await store.load("steer-session");
+    assert.equal(saved?.lastRequestId, expected ? "req-first" : "req-steer");
+    assert.deepEqual(saved?.initializeMeta, { steering: { supported: true } });
+  }
+});
+
+test("AcpRuntimeManager keeps the active turn when a steer fails before it is sent", async () => {
+  const fake = createSteeringClient({
+    initializeResult: antigravityInitializeResult,
+    rejectSteerBeforeWrite: true,
+  });
+  const { manager, turn } = createSteeringManager(fake.client);
+  const collected = collectTurn(turn);
+  await fake.promptWritten.promise;
+
+  await assert.rejects(
+    manager.steerTurn({ handle: createHandle("steer-session"), requestId: "r", text: "x" }),
+    /unsupported steer content/,
+  );
+  fake.prompts[0].release({});
+  assert.deepEqual((await collected).result, { status: "completed", stopReason: "end_turn" });
+});
+
+test("AcpRuntimeManager rejects steering when no turn is active", async () => {
+  const manager = new AcpRuntimeManager(
+    createRuntimeOptions({ cwd: "/workspace", sessionStore: new InMemorySessionStore() }),
+  );
+  await assert.rejects(
+    manager.steerTurn({ handle: createHandle("idle-session"), requestId: "r", text: "x" }),
+    { code: "ACP_TURN_NOT_ACTIVE" },
+  );
+});

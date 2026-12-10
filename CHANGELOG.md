@@ -6,9 +6,17 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Embedded runtime: add `steerTurn()` to add input to an active turn without cancelling it, for agents that steer with a concurrent `session/prompt` (Antigravity 1.5.0+) or advertise `_session/steering`. Other agents reject with `ACP_STEERING_UNSUPPORTED` before anything is sent.
+
+- Embedded runtime: record the agent's `initialize` identity and `_meta` on sessions and report them, with `steer`, from `getCapabilities()`.
+
 ### Fixes
 
 - Embedded runtime: report retained client cleanup failures to callers of ordinary session close so they can retry release.
+
+- Antigravity: cancel `interaction_` permission questions from servers that report a name other than `antigravity-acp`, such as `agy acp`, instead of answering them through the permission policy.
 
 ## 0.24.0 - 2026-12-08
 

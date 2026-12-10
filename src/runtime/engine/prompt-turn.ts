@@ -30,6 +30,7 @@ type PromptTurnClient = {
     onElicitation?: AcpElicitationHandler,
     onPermissionRequest?: AcpPermissionHandler,
     authority?: AcpControlAuthority,
+    options?: { steer?: boolean },
   ) => Promise<{
     stopReason: RunPromptResult["stopReason"];
     usage?: unknown;
@@ -75,6 +76,19 @@ function promptRequestAuthority(
   };
 }
 
+function releasePromptRequests(
+  lifetime: AbortController,
+  releaseAfter: (() => Promise<unknown> | undefined) | undefined,
+): void {
+  const release = () => lifetime.abort();
+  const pending = releaseAfter?.();
+  if (pending) {
+    void pending.then(release, release);
+  } else {
+    release();
+  }
+}
+
 export async function runPromptTurn(params: {
   client: PromptTurnClient;
   sessionId: string;
@@ -87,6 +101,9 @@ export async function runPromptTurn(params: {
   onElicitation?: AcpElicitationHandler;
   onPermissionRequest?: AcpPermissionHandler;
   authority?: AcpControlAuthority;
+  steer?: boolean;
+  /** Keeps this prompt's open requests alive until the returned work settles. */
+  releaseRequestsAfter?: () => Promise<unknown> | undefined;
 }): Promise<{
   stopReason: RunPromptResult["stopReason"];
   source: "rpc" | "session";
@@ -102,6 +119,7 @@ export async function runPromptTurn(params: {
       params.onElicitation,
       params.onPermissionRequest,
       promptRequestAuthority(lifetime, params.authority),
+      { steer: params.steer === true },
     );
     void promptPromise.then(
       (response) => {
@@ -147,6 +165,6 @@ export async function runPromptTurn(params: {
 
     throw error;
   } finally {
-    lifetime.abort();
+    releasePromptRequests(lifetime, params.releaseRequestsAfter);
   }
 }

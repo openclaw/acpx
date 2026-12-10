@@ -474,7 +474,7 @@ test("AcpClient authenticateIfRequired throws when auth policy is fail and crede
   );
 });
 
-for (const agentName of ["antigravity-acp", "custom-agent"]) {
+for (const agentName of ["antigravity-acp", "Antigravity ACP Server"]) {
   for (const toolCallId of ["interaction_question", "ordinary-tool"]) {
     test(`AcpClient handles ${agentName} ${toolCallId} without inventing user answers`, async (t) => {
       let hostCalls = 0;
@@ -507,7 +507,7 @@ for (const agentName of ["antigravity-acp", "custom-agent"]) {
       const message = await fixture.message(1);
       assert("result" in message);
       const response = message.result as RequestPermissionResponse;
-      const isQuestion = agentName === "antigravity-acp" && toolCallId.startsWith("interaction_");
+      const isQuestion = toolCallId.startsWith("interaction_");
       assert.deepEqual(
         response.outcome,
         isQuestion ? { outcome: "cancelled" } : { outcome: "selected", optionId: "production" },
@@ -1685,6 +1685,66 @@ test(
     await fixture.reply(await fixture.message(0));
     await fixture.reply(secondRequest);
     await Promise.all([first, second]);
+  },
+);
+
+test(
+  "AcpClient steers with a concurrent prompt without cancelling the first prompt's permission request",
+  { timeout: 5_000 },
+  async (t) => {
+    const hostDecision = createDeferred<{ outcome: "allow_once" }>();
+    const hostCalled = createDeferred<void>();
+    const fixture = createClientFixture(t, {
+      client: {
+        onPermissionRequest: async () => {
+          hostCalled.resolve();
+          return await hostDecision.promise;
+        },
+      },
+      release: () => hostDecision.resolve({ outcome: "allow_once" }),
+    });
+    const { client } = fixture;
+    const first = fixture.prompt("session-steer", "first");
+    const firstRequest = await fixture.message(0);
+    const permission = fixture.permission("session-steer");
+    await hostCalled.promise;
+
+    const second = fixture.track(
+      client.prompt("session-steer", "second", undefined, undefined, undefined, undefined, {
+        steer: true,
+      }),
+    );
+    const secondRequest = await fixture.message(1);
+    assert("method" in secondRequest);
+    assert.equal(secondRequest.method, "session/prompt");
+    await fixture.reply(firstRequest);
+    assert.equal((await first).stopReason, "end_turn");
+    assert.equal(client.hasActivePrompt("session-steer"), true);
+
+    hostDecision.resolve({ outcome: "allow_once" });
+    assert.deepEqual((await permission).outcome, { outcome: "selected", optionId: "allow" });
+    await fixture.reply(secondRequest);
+    assert.equal((await second).stopReason, "end_turn");
+    assert.equal(client.hasActivePrompt(), false);
+  },
+);
+
+test(
+  "AcpClient sends _session/steering with a prompt-required idle fallback",
+  { timeout: 5_000 },
+  async (t) => {
+    const fixture = createClientFixture(t);
+    const steer = fixture.track(fixture.client.steer("session-ext", "use tabs"));
+    const request = await fixture.message(0);
+    assert("method" in request);
+    assert.equal(request.method, "_session/steering");
+    assert.deepEqual(request.params, {
+      sessionId: "session-ext",
+      prompt: [{ type: "text", text: "use tabs" }],
+      _meta: { steering: { idleBehavior: "promptRequired" } },
+    });
+    await fixture.reply(request, { outcome: "injected" });
+    assert.equal(await steer, "injected");
   },
 );
 

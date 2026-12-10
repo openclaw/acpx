@@ -456,6 +456,12 @@ export type SessionImportedFrom = {
   exportedAt: string;
 };
 
+export type SessionAgentInfo = {
+  name: string;
+  version: string;
+  title?: string;
+};
+
 export type SessionRecord = {
   schema: typeof SESSION_RECORD_SCHEMA;
   acpxRecordId: string;
@@ -481,6 +487,10 @@ export type SessionRecord = {
   lastAgentDisconnectReason?: string;
   protocolVersion?: number;
   agentCapabilities?: AgentCapabilities;
+  /** Agent identity reported by `initialize`; informational, not a capability. */
+  agentInfo?: SessionAgentInfo;
+  /** `InitializeResponse._meta`, where agents advertise extensions such as steering. */
+  initializeMeta?: Record<string, unknown>;
   title?: string | null;
   messages: SessionMessage[];
   updated_at: string;
