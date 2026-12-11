@@ -368,6 +368,8 @@ export class AcpxRuntime implements AcpxRuntimeLike {
       handle: AcpRuntimeHandle;
       key: string;
       value: string;
+      /** Keeps the agent connected after a cold write so it can publish follow-up option updates. */
+      retainConnection?: boolean;
     },
   ): Promise<SetSessionConfigOptionResponse> {
     const { handle, state } = this.resolveManagerHandle(input.handle);
