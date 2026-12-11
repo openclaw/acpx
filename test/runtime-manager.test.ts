@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
 import type { SessionModelState } from "../src/acp/model-support.js";
 import { AcpxOperationalError } from "../src/errors.js";
+import { createAgentRegistry, createFileSessionStore } from "../src/runtime.js";
 import { AcpRuntimeManager } from "../src/runtime/engine/manager.js";
 import {
   type SystemPromptOption,
@@ -24,6 +26,7 @@ import {
   createRuntimeOptions,
   InMemorySessionStore,
   makeSessionRecord,
+  withTempDir,
 } from "./runtime-test-helpers.js";
 
 type FakeClientHandlers = {
@@ -6024,3 +6027,78 @@ test("AcpRuntimeManager rejects steering when no turn is active", async () => {
     { code: "ACP_TURN_NOT_ACTIVE" },
   );
 });
+
+test(
+  "AcpRuntimeManager stops an agent that never answers session/cancel",
+  {
+    timeout: 30_000,
+  },
+  async () => {
+    await withTempDir("acpx-cancel-deadline-", async (cwd) => {
+      const spawned: number[] = [];
+      const exited: number[] = [];
+      const mockAgentPath = fileURLToPath(new URL("./mock-agent.js", import.meta.url));
+      const manager = new AcpRuntimeManager(
+        {
+          ...createRuntimeOptions({
+            cwd,
+            sessionStore: createFileSessionStore({ stateDir: path.join(cwd, "state") }),
+            agentRegistry: createAgentRegistry({
+              overrides: {
+                // The agent receives session/cancel but keeps the prompt running.
+                fixture: [
+                  process.execPath,
+                  mockAgentPath,
+                  "--supports-load-session",
+                  "--cancel-delay-ms",
+                  "600000",
+                ],
+              },
+            }),
+          }),
+          processLifecycle: {
+            onSpawned: (started) => void spawned.push(started.pid),
+            onExit: (exit) => void exited.push(exit.pid),
+          },
+        },
+        { cancelDeadlineMs: 200 },
+      );
+      try {
+        const ensure = { sessionKey: "frozen", agent: "fixture", mode: "persistent", cwd } as const;
+        const record = await manager.ensureSession(ensure);
+        const turnInput = {
+          handle: createHandle("frozen", record.acpxRecordId),
+          mode: "prompt",
+          sessionMode: "persistent",
+        } as const;
+
+        const frozen = manager.startTurn({
+          ...turnInput,
+          text: "sleep 60000",
+          requestId: "frozen",
+        });
+        const collected = collectTurn(frozen);
+        await frozen.promptStarted;
+        await frozen.cancel();
+        const { result } = await collected;
+        assert.equal(result.status, "failed");
+        assert.match(
+          result.status === "failed" ? result.error.message : "",
+          /did not answer session\/cancel within 200ms/,
+        );
+        assert.ok(spawned.length > 0);
+        assert.deepEqual(
+          spawned.filter((pid) => !exited.includes(pid)),
+          [],
+          "frozen agent was not stopped",
+        );
+
+        const next = manager.startTurn({ ...turnInput, text: "echo after", requestId: "after" });
+        assert.equal((await collectTurn(next)).result.status, "completed");
+        assert.equal((await manager.ensureSession(ensure)).acpSessionId, record.acpSessionId);
+      } finally {
+        await manager.shutdown();
+      }
+    });
+  },
+);

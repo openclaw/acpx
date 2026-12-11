@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Fixes
+
+- Embedded runtime: stop an agent that does not answer `session/cancel` within 10 seconds and fail its turn with a clear error, instead of waiting for the prompt response forever. The next turn starts a fresh agent process and loads the session.
+
 ## 0.24.0 - 2026-12-10
 
 **Highlights:** Steer active turns on supported agents, preserve large media and native session titles, and improve restored-image handling, session cleanup, and CLI diagnostics.
