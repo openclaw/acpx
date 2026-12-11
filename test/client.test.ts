@@ -1130,7 +1130,7 @@ for (const scenario of [
   {
     name: "adds the Antigravity append when the agent advertises it",
     agentCapabilities: antigravityAppendCapability,
-    systemPrompt: { append: "synthetic rules" },
+    sessionOptions: { model: "sonnet", systemPrompt: { append: "synthetic rules" } },
     meta: {
       claudeCode: { options: { model: "sonnet" } },
       systemPrompt: { append: "synthetic rules" },
@@ -1140,7 +1140,7 @@ for (const scenario of [
   {
     name: "omits the Antigravity append when the agent does not advertise it",
     agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: false } } } },
-    systemPrompt: { append: "synthetic rules" },
+    sessionOptions: { model: "sonnet", systemPrompt: { append: "synthetic rules" } },
     meta: {
       claudeCode: { options: { model: "sonnet" } },
       systemPrompt: { append: "synthetic rules" },
@@ -1149,17 +1149,32 @@ for (const scenario of [
   {
     name: "leaves a replacement system prompt out of the Antigravity slot",
     agentCapabilities: antigravityAppendCapability,
-    systemPrompt: "synthetic replacement",
+    sessionOptions: { model: "sonnet", systemPrompt: "synthetic replacement" },
     meta: {
       claudeCode: { options: { model: "sonnet" } },
       systemPrompt: "synthetic replacement",
     },
   },
+  {
+    name: "sends only the Antigravity append when no other option is set",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { systemPrompt: { append: "synthetic rules" } },
+    meta: {
+      systemPrompt: { append: "synthetic rules" },
+      antigravity: { systemPrompt: { append: "synthetic rules" } },
+    },
+  },
+  {
+    name: "adds no Antigravity slot without a system prompt",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { model: "sonnet" },
+    meta: { claudeCode: { options: { model: "sonnet" } } },
+  },
 ]) {
   for (const method of ["new", "load", "resume"] as const) {
     test(`AcpClient session/${method} ${scenario.name}`, async (t) => {
       const fixture = createClientFixture(t, {
-        client: { sessionOptions: { model: "sonnet", systemPrompt: scenario.systemPrompt } },
+        client: { sessionOptions: scenario.sessionOptions },
       });
       asInternals(fixture.client).initResult = { agentCapabilities: scenario.agentCapabilities };
       const cwd = path.resolve("/tmp/acpx-client-meta");
