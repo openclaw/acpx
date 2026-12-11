@@ -80,7 +80,13 @@ import {
 
 export type AcpRuntimeManagerDeps = {
   clientFactory?: (options: ConstructorParameters<typeof AcpClient>[0]) => AcpClient;
+  cancelDeadlineMs?: number;
 };
+
+// ACP agents answer session/cancel with stopReason "cancelled". A frozen or hung agent never
+// answers, so after this deadline the runtime stops its process to settle the turn; the next
+// turn starts a fresh process that loads the session.
+const RUNTIME_CANCEL_DEADLINE_MS = 10_000;
 
 type ActiveSessionController = {
   hasActivePrompt: () => boolean;
@@ -217,6 +223,8 @@ type RuntimeTurnTaskState = {
   pendingCancel: boolean;
   turnActive: boolean;
   activeController: ActiveSessionController | null;
+  cancelDeadline?: NodeJS.Timeout;
+  cancelDeadlineExpired?: boolean;
 };
 
 type RuntimeSessionTask = {
@@ -1787,10 +1795,22 @@ export class AcpRuntimeManager {
       return false;
     }
     if (turn.client.hasActivePrompt()) {
+      this.armRuntimeTurnCancelDeadline(task, turn);
       return await turn.client.requestCancelActivePrompt();
     }
     task.state.pendingCancel = true;
     return true;
+  }
+
+  private armRuntimeTurnCancelDeadline(task: RuntimeTurnTask, turn: RunningRuntimeTurn): void {
+    task.state.cancelDeadline ??= setTimeout(() => {
+      if (!task.state.turnActive || !turn.client.hasActivePrompt()) {
+        return;
+      }
+      task.state.cancelDeadlineExpired = true;
+      // Turn finalization closes the client again and reports a cleanup failure.
+      void this.closeClient(turn.client).catch(() => {});
+    }, this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS);
   }
 
   private async setRuntimeResolvedSessionConfigOption(
@@ -1948,6 +1968,17 @@ export class AcpRuntimeManager {
   }
 
   private handleRuntimeTurnFailure(task: RuntimeTurnTask, error: unknown): AcpRuntimeTurnResult {
+    if (task.state.cancelDeadlineExpired) {
+      const deadlineMs = this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS;
+      return this.failRuntimeTurn(
+        task,
+        new AcpRuntimeError(
+          "ACP_TURN_FAILED",
+          `ACP agent did not answer session/cancel within ${deadlineMs}ms; stopped the agent process.`,
+          { cause: error },
+        ),
+      );
+    }
     if (!task.input.signal?.aborted || error !== task.input.signal.reason) {
       return this.failRuntimeTurn(task, error);
     }
@@ -1976,6 +2007,7 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn | undefined,
   ): Promise<void> {
     task.state.turnActive = false;
+    clearTimeout(task.state.cancelDeadline);
     const abortHandlerAttempt = await settleAttempt(() =>
       task.input.signal?.removeEventListener("abort", task.abortHandler),
     );
