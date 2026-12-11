@@ -18,6 +18,7 @@ import {
   type InitializeRequest,
   type InitializeResponse,
   type JsonRpcId,
+  type ForkSessionResponse,
   type ListSessionsRequest,
   type ListSessionsResponse,
   type LoadSessionResponse,
@@ -513,6 +514,10 @@ export class AcpClient {
 
   supportsListSessions(): boolean {
     return Boolean(this.initResult?.agentCapabilities?.sessionCapabilities?.list);
+  }
+
+  supportsForkSession(): boolean {
+    return Boolean(this.initResult?.agentCapabilities?.sessionCapabilities?.fork);
   }
 
   setEventHandlers(
@@ -1719,6 +1724,21 @@ export class AcpClient {
     return await this.runConnectionRequest(() =>
       connection.agent.request(methods.agent.session.list, params),
     );
+  }
+
+  async forkSession(sessionId: string, cwd = this.options.cwd): Promise<ForkSessionResponse> {
+    const connection = this.getConnection();
+    const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const response = await this.runConnectionRequest(() =>
+      connection.agent.request(methods.agent.session.fork, {
+        sessionId,
+        cwd: sessionCwd,
+        mcpServers: this.options.mcpServers ?? [],
+        _meta: this.sessionMeta(),
+      }),
+    );
+    this.loadedSessionId = response.sessionId;
+    return response;
   }
 
   async requestCancelActivePrompt(): Promise<boolean> {
