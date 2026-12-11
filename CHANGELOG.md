@@ -6,21 +6,15 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.24.0 - 2026-12-10
+
+**Highlights:** Steer active turns on supported agents, preserve large media and native session titles, and improve restored-image handling, session cleanup, and CLI diagnostics.
+
 ### Changes
 
 - Embedded runtime: add `steerTurn()` to add input to an active turn without cancelling it, for agents that steer with a concurrent `session/prompt` (Antigravity 1.5.0+) or advertise `_session/steering`. Other agents reject with `ACP_STEERING_UNSUPPORTED` before anything is sent.
 
 - Embedded runtime: record the agent's `initialize` identity and `_meta` on sessions and report them, with `steer`, from `getCapabilities()`.
-
-### Fixes
-
-- Embedded runtime: report retained client cleanup failures to callers of ordinary session close so they can retry release.
-
-- Antigravity: cancel `interaction_` permission questions from servers that report a name other than `antigravity-acp`, such as `agy acp`, instead of answering them through the permission policy.
-
-## 0.24.0 - 2026-12-08
-
-**Highlights:** Keep optional restored images from blocking text-only prompts, preserve large media and native session titles, and improve CLI errors and session lookups.
 
 ### Fixes
 
@@ -39,6 +33,10 @@ Repo: https://github.com/openclaw/acpx
 - Embedded runtime: report the agent’s conversation title in session status, including when the agent lists its title instead of sending an update. Thanks @daniel-lxs.
 
 - Prompts: allow explicitly optional restored images to be omitted for text-only ACP peers without blocking the follow-up, while keeping required-image validation and image-capable delivery intact. Thanks @daniel-lxs.
+
+- Embedded runtime: report retained client cleanup failures to callers of ordinary session close so they can retry release.
+
+- Antigravity: cancel `interaction_` permission questions from servers that report a name other than `antigravity-acp`, such as `agy acp`, instead of answering them through the permission policy.
 
 ## 0.23.0 - 2026-11-26
 
