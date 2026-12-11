@@ -312,6 +312,15 @@ test(
         assert(!("queued" in outcome));
         assert.equal(outcome.stopReason, "end_turn");
         assert.equal(outcome.record.lastRequestId, "host-request-survives-rpc-ids");
+        assert.ok(
+          outcome.record.messages.some(
+            (message) =>
+              typeof message === "object" &&
+              "User" in message &&
+              message.User.id === "host-request-survives-rpc-ids",
+          ),
+          "the prompt is recorded under the host request id",
+        );
         assert.equal(
           (await resolveSessionRecord(sessionId)).lastRequestId,
           "host-request-survives-rpc-ids",

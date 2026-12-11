@@ -38,9 +38,26 @@ export function trimConversationForRuntime(conversation: SessionConversation): v
   const requestUsageEntries = Object.entries(conversation.request_token_usage);
   if (requestUsageEntries.length > MAX_RUNTIME_REQUEST_TOKEN_USAGE) {
     conversation.request_token_usage = Object.fromEntries(
-      requestUsageEntries.slice(-MAX_RUNTIME_REQUEST_TOKEN_USAGE),
+      sortByPromptOrder(conversation, requestUsageEntries).slice(-MAX_RUNTIME_REQUEST_TOKEN_USAGE),
     );
   }
+}
+
+// Usage keys are prompt message IDs, so recency comes from message order: object key order puts
+// integer-like IDs such as "1" first. Keys whose prompt was already trimmed rank oldest.
+function sortByPromptOrder<T>(
+  conversation: SessionConversation,
+  entries: [string, T][],
+): [string, T][] {
+  const promptIndex = new Map<string, number>();
+  conversation.messages.forEach((message, index) => {
+    if (isUserMessage(message)) {
+      promptIndex.set(message.User.id, index);
+    }
+  });
+  return entries.toSorted(
+    ([left], [right]) => (promptIndex.get(left) ?? -1) - (promptIndex.get(right) ?? -1),
+  );
 }
 
 function trimRuntimeMessage(message: SessionMessage): void {

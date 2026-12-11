@@ -14,6 +14,8 @@ Repo: https://github.com/openclaw/acpx
 
 - Embedded runtime: stop an agent that does not answer `session/cancel` within 10 seconds and fail its turn with a clear error, instead of waiting for the prompt response forever. The next turn starts a fresh agent process and loads the session.
 
+- Embedded runtime: file each turn's token usage in `getStatus().usage.perRequest` under the `requestId` passed to `startTurn()`, `steerTurn()` or a queued send, so hosts can look up a turn's counts by the id they sent. Thanks @stealthybear.
+
 ## 0.24.0 - 2026-12-10
 
 **Highlights:** Steer active turns on supported agents, preserve large media and native session titles, and improve restored-image handling, session cleanup, and CLI diagnostics.

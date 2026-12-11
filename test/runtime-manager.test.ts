@@ -1162,7 +1162,7 @@ test("AcpRuntimeManager persists prompt response usage and surfaces it in status
     (message) => typeof message === "object" && "User" in message,
   );
   assert.ok(typeof userMessage === "object" && userMessage !== null && "User" in userMessage);
-  const userId = userMessage.User.id;
+  assert.equal(userMessage.User.id, "req-response-usage");
 
   assert.deepEqual(saved.cumulative_token_usage, {
     input_tokens: 8,
@@ -1172,7 +1172,7 @@ test("AcpRuntimeManager persists prompt response usage and surfaces it in status
     thought_tokens: 42,
     total_tokens: 84893,
   });
-  assert.deepEqual(saved.request_token_usage[userId], saved.cumulative_token_usage);
+  assert.deepEqual(saved.request_token_usage["req-response-usage"], saved.cumulative_token_usage);
 
   const status = await manager.getStatus(createHandle("response-usage-session"));
   assert.deepEqual(status.usage, {
@@ -1185,7 +1185,7 @@ test("AcpRuntimeManager persists prompt response usage and surfaces it in status
       totalTokens: 84893,
     },
     perRequest: {
-      [userId]: {
+      "req-response-usage": {
         inputTokens: 8,
         outputTokens: 1317,
         cachedReadTokens: 68370,
@@ -5924,13 +5924,14 @@ test("AcpRuntimeManager steers an active turn with a concurrent prompt and settl
   const saved = await store.load("steer-session");
   assert.equal(saved?.lastRequestId, "req-steer");
   assert.deepEqual(
-    Object.values(saved?.request_token_usage ?? {}).map((usage) => [
+    Object.entries(saved?.request_token_usage ?? {}).map(([requestId, usage]) => [
+      requestId,
       usage.input_tokens,
       usage.output_tokens,
     ]),
     [
-      [3, 5],
-      [7, 11],
+      ["req-first", 3, 5],
+      ["req-steer", 7, 11],
     ],
   );
   assert.equal(saved?.cumulative_token_usage.input_tokens, 7);

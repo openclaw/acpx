@@ -1537,7 +1537,7 @@ export class AcpRuntimeManager {
     prompt: PromptInput | string,
     requestId: string,
   ): string | undefined {
-    const promptMessageId = recordPromptSubmission(turn.conversation, prompt, isoNow());
+    const promptMessageId = recordPromptSubmission(turn.conversation, prompt, isoNow(), requestId);
     turn.record.lastRequestId = requestId;
     turn.owner.checkpoint.request();
     return promptMessageId;
@@ -1607,6 +1607,7 @@ export class AcpRuntimeManager {
         conversation,
         task.promptInput,
         promptStartedAt,
+        task.input.requestId,
       );
       record.lastPromptAt = promptStartedAt;
       record.lastUsedAt = promptStartedAt;
