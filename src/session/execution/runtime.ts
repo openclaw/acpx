@@ -679,7 +679,12 @@ function preparePromptConversation(record: SessionRecord, options: RunSessionPro
   const conversation = cloneSessionConversation(record);
   record.acpx = cloneSessionAcpxState(record.acpx);
   const promptStartedAt = isoNow();
-  const promptMessageId = recordPromptSubmission(conversation, options.prompt, promptStartedAt);
+  const promptMessageId = recordPromptSubmission(
+    conversation,
+    options.prompt,
+    promptStartedAt,
+    options.requestId,
+  );
   record.lastPromptAt = promptStartedAt;
   record.lastUsedAt = promptStartedAt;
   if (options.requestId !== undefined) {
