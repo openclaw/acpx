@@ -7,6 +7,7 @@ import { AcpClient } from "../../acp/client.js";
 import { normalizeOutputError } from "../../acp/error-normalization.js";
 import { extractAcpError, isAcpResourceNotFoundError } from "../../acp/error-shapes.js";
 import { resolveRequestedConfigOption, resolveRequestedModelId } from "../../acp/model-support.js";
+import { resolveSteeringMethod, SESSION_STEERING_METHOD } from "../../acp/steering.js";
 import {
   assertControlAuthority,
   TimeoutError,
@@ -38,6 +39,7 @@ import type {
   AcpRuntimeOptions,
   AcpRuntimeSessionContext,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
   AcpRuntimeTurn,
   AcpRuntimeTurnInput,
   AcpRuntimeTurnResult,
@@ -49,6 +51,7 @@ import { withConnectedSession } from "./connected-session.js";
 import { resolveSupportedConfigOptionId } from "./controls.js";
 import {
   applyConversation,
+  applyInitializeResultToRecord,
   applyLifecycleSnapshotToRecord,
   createInitialSessionRecord,
   reconcileAgentSessionId,
@@ -81,6 +84,7 @@ export type AcpRuntimeManagerDeps = {
 
 type ActiveSessionController = {
   hasActivePrompt: () => boolean;
+  steer: (input: AcpRuntimeSteerInput) => Promise<void>;
   requestCancelActivePrompt: () => Promise<boolean>;
   setSessionMode: (modeId: string, authority?: AcpControlAuthority) => Promise<void>;
   setSessionModel: (
@@ -117,6 +121,14 @@ function firstFailedAttempt(
   attempts: readonly SettledAttempt<unknown>[],
 ): FailedAttempt | undefined {
   return attempts.find((attempt): attempt is FailedAttempt => !attempt.ok);
+}
+
+function turnNotActiveError(recordId: string, cause?: unknown): AcpRuntimeError {
+  return new AcpRuntimeError(
+    "ACP_TURN_NOT_ACTIVE",
+    `ACP session ${recordId} has no active turn to steer. Start a turn instead.`,
+    cause === undefined ? undefined : { cause },
+  );
 }
 
 function isoNow(): string {
@@ -223,6 +235,8 @@ type RuntimeTurnTask = {
   abortHandler: () => void;
 };
 
+type RuntimePromptResult = Awaited<ReturnType<typeof runPromptTurn>>;
+
 type RunningRuntimeTurn = {
   record: SessionRecord;
   conversation: ReturnType<typeof cloneSessionConversation>;
@@ -232,6 +246,9 @@ type RunningRuntimeTurn = {
   connected: boolean;
   promptMessageId: string | undefined;
   activeSessionId: string;
+  acceptingSteers: boolean;
+  steeredPrompts: Set<Promise<unknown>>;
+  lastPromptResult?: RuntimePromptResult;
 };
 
 type RuntimeSessionProjection = {
@@ -898,8 +915,7 @@ export class AcpRuntimeManager {
     record.lastUsedAt = isoNow();
     record.closed = false;
     record.closedAt = undefined;
-    record.protocolVersion = owner.client.initializeResult?.protocolVersion;
-    record.agentCapabilities = owner.client.initializeResult?.agentCapabilities;
+    applyInitializeResultToRecord(record, owner.client.initializeResult);
     applyLifecycleSnapshotToRecord(record, owner.client.getAgentLifecycleSnapshot());
   }
 
@@ -1221,8 +1237,7 @@ export class AcpRuntimeManager {
       agentSessionId: session.agentSessionId,
     });
     this.closingActiveRecords.delete(record.acpxRecordId);
-    record.protocolVersion = client.initializeResult?.protocolVersion;
-    record.agentCapabilities = client.initializeResult?.agentCapabilities;
+    applyInitializeResultToRecord(record, client.initializeResult);
     // Fold pre-response notifications first; later controls and their updates
     // then share this record and retain wire order through acknowledgement.
     this.attachIdleProjection(owner, record);
@@ -1378,7 +1393,10 @@ export class AcpRuntimeManager {
         if (this.cancelRuntimeTurnBeforePrompt(task)) {
           terminalResult = { status: "cancelled", stopReason: "cancelled" };
         } else {
-          const response = await this.runRuntimePrompt(task, turn, sessionId);
+          const response = await this.settleSteeredPrompts(
+            turn,
+            await this.runRuntimePrompt(task, turn, sessionId),
+          );
           await this.updateCompletedRuntimeTurn(
             turn,
             firstTurn,
@@ -1409,6 +1427,114 @@ export class AcpRuntimeManager {
     task.settleResult(terminalResult);
   }
 
+  private async settleSteeredPrompts(
+    turn: RunningRuntimeTurn,
+    response: RuntimePromptResult,
+  ): Promise<RuntimePromptResult> {
+    turn.lastPromptResult = response;
+    while (turn.steeredPrompts.size > 0) {
+      await Promise.all(turn.steeredPrompts);
+    }
+    turn.acceptingSteers = false;
+    return turn.lastPromptResult;
+  }
+
+  private releaseAfterSteeredPrompts(turn: RunningRuntimeTurn): Promise<void> | undefined {
+    if (turn.steeredPrompts.size === 0) {
+      return undefined;
+    }
+    return (async () => {
+      while (turn.steeredPrompts.size > 0) {
+        await Promise.allSettled(turn.steeredPrompts);
+      }
+    })();
+  }
+
+  steerTurn(input: AcpRuntimeSteerInput): Promise<void> {
+    this.assertOpen();
+    const recordId = input.handle.acpxRecordId ?? input.handle.sessionKey;
+    const controller = this.activeControllers.get(recordId);
+    if (!controller) {
+      return Promise.reject(turnNotActiveError(recordId));
+    }
+    return this.trackTask(controller.steer(input));
+  }
+
+  private async steerRuntimeTurn(
+    task: RuntimeTurnTask,
+    turn: RunningRuntimeTurn,
+    input: AcpRuntimeSteerInput,
+  ): Promise<void> {
+    const recordId = turn.record.acpxRecordId;
+    await task.promptStarted.promise.catch((error: unknown) => {
+      throw turnNotActiveError(recordId, error);
+    });
+    assertControlAuthority(input);
+    if (!turn.acceptingSteers || !task.state.turnActive) {
+      throw turnNotActiveError(recordId);
+    }
+    const method = resolveSteeringMethod(turn.client.initializeResult);
+    if (!method) {
+      throw new AcpRuntimeError(
+        "ACP_STEERING_UNSUPPORTED",
+        `ACP agent for session ${recordId} does not support steering an active turn.`,
+      );
+    }
+    const prompt = toPromptInput(input.text, input.attachments);
+    if (method === SESSION_STEERING_METHOD) {
+      const outcome = await turn.client.steer(turn.activeSessionId, prompt, task.input);
+      if (outcome !== "injected") {
+        throw turnNotActiveError(recordId);
+      }
+      this.recordSteerSubmission(turn, prompt, input.requestId);
+      return;
+    }
+    const written = createDeferred<void>();
+    let delivered = false;
+    const promptMessageId = this.recordSteerSubmission(turn, prompt, input.requestId);
+    const steered = runPromptTurn({
+      client: turn.client,
+      sessionId: turn.activeSessionId,
+      prompt,
+      timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
+      conversation: turn.conversation,
+      promptMessageId,
+      onPromptRequestWritten: () => {
+        delivered = true;
+        written.resolve();
+      },
+      onElicitation: task.input.onElicitation,
+      onPermissionRequest: task.input.onPermissionRequest,
+      authority: task.input,
+      steer: true,
+      releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn),
+    }).then((result) => {
+      turn.lastPromptResult = result;
+      return result;
+    });
+    // A steer the agent never received fails only steerTurn, not the active turn.
+    const tracked = steered.catch((error: unknown) => {
+      if (delivered) {
+        throw error;
+      }
+    });
+    turn.steeredPrompts.add(tracked);
+    const remove = () => turn.steeredPrompts.delete(tracked);
+    void tracked.then(remove, remove);
+    await Promise.race([written.promise, steered]);
+  }
+
+  private recordSteerSubmission(
+    turn: RunningRuntimeTurn,
+    prompt: PromptInput | string,
+    requestId: string,
+  ): string | undefined {
+    const promptMessageId = recordPromptSubmission(turn.conversation, prompt, isoNow());
+    turn.record.lastRequestId = requestId;
+    turn.owner.checkpoint.request();
+    return promptMessageId;
+  }
+
   private async runRuntimePrompt(
     task: RuntimeTurnTask,
     turn: RunningRuntimeTurn,
@@ -1425,6 +1551,7 @@ export class AcpRuntimeManager {
       onElicitation: task.input.onElicitation,
       onPermissionRequest: task.input.onPermissionRequest,
       authority: task.input,
+      releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn),
     });
   }
 
@@ -1552,6 +1679,8 @@ export class AcpRuntimeManager {
       connected,
       promptMessageId,
       activeSessionId: record.acpSessionId,
+      acceptingSteers: true,
+      steeredPrompts: new Set(),
     };
     return turn;
   }
@@ -1599,6 +1728,7 @@ export class AcpRuntimeManager {
   ): ActiveSessionController {
     return {
       hasActivePrompt: () => turn.client.hasActivePrompt(),
+      steer: async (input) => await this.steerRuntimeTurn(task, turn, input),
       requestCancelActivePrompt: async () => await this.requestRuntimeTurnCancel(task, turn),
       setSessionMode: async (modeId: string, authority) => {
         await this.waitForRuntimeControlSession(task, turn);
@@ -1793,8 +1923,7 @@ export class AcpRuntimeManager {
   ): Promise<void> {
     turn.record.acpSessionId = turn.activeSessionId;
     reconcileAgentSessionId(turn.record, turn.record.agentSessionId);
-    turn.record.protocolVersion = turn.client.initializeResult?.protocolVersion;
-    turn.record.agentCapabilities = turn.client.initializeResult?.agentCapabilities;
+    applyInitializeResultToRecord(turn.record, turn.client.initializeResult);
     if (firstTurn && stopReason === "end_turn" && !signal?.aborted) {
       await this.fillMissingFirstTurnTitle(turn);
     }

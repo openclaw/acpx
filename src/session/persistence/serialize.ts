@@ -28,6 +28,8 @@ export function serializeSessionRecordForDisk(record: SessionRecord): Record<str
     last_agent_disconnect_reason: record.lastAgentDisconnectReason,
     protocol_version: record.protocolVersion,
     agent_capabilities: record.agentCapabilities,
+    agent_info: record.agentInfo,
+    initialize_meta: record.initializeMeta,
     title: record.title,
     messages: record.messages,
     updated_at: record.updated_at,

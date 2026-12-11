@@ -19,7 +19,7 @@ import type {
   SessionRecord,
   SessionResumePolicy,
 } from "../../types.js";
-import { applyLifecycleSnapshotToRecord } from "./lifecycle.js";
+import { applyInitializeResultToRecord, applyLifecycleSnapshotToRecord } from "./lifecycle.js";
 import {
   connectAndLoadSession,
   type ConnectAndLoadSessionOptions,
@@ -178,8 +178,7 @@ export async function withConnectedSession<T>(
         record.lastUsedAt = now;
         record.closed = false;
         record.closedAt = undefined;
-        record.protocolVersion = client.initializeResult?.protocolVersion;
-        record.agentCapabilities = client.initializeResult?.agentCapabilities;
+        applyInitializeResultToRecord(record, client.initializeResult);
         applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
         await options.saveRecord(record);
 

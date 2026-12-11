@@ -13,6 +13,7 @@ import type {
   AcpRuntimeHandle,
   AcpRuntimeOptions,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
   AcpRuntimeTurnInput,
   AcpSessionStore,
   AcpSessionRecord,
@@ -51,6 +52,7 @@ export {
 export type {
   AcpAgentRegistry,
   AcpJsonRpcMessage,
+  AcpRuntimeAgentInfo,
   AcpMessageDirection,
   AcpElicitationContext,
   AcpElicitationHandler,
@@ -84,6 +86,7 @@ export type {
   AcpRuntimeSessionModels,
   AcpRuntimeSessionUsage,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
   AcpRuntimeTurn,
   AcpRuntimeTurnAttachment,
   AcpRuntimeTurnInput,
@@ -291,6 +294,12 @@ export class AcpxRuntime implements AcpxRuntimeLike {
     };
   }
 
+  async steerTurn(input: AcpRuntimeSteerInput): Promise<void> {
+    const { handle } = this.resolveManagerHandle(input.handle);
+    const manager = await this.getManager();
+    await manager.steerTurn({ ...input, handle });
+  }
+
   async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const timeoutMs = input.timeoutMs;
     validateRuntimeTimeoutMs(timeoutMs);
@@ -313,12 +322,13 @@ export class AcpxRuntime implements AcpxRuntimeLike {
 
   async getCapabilities(input?: { handle?: AcpRuntimeHandle }): Promise<AcpRuntimeCapabilities> {
     if (!input?.handle) {
-      return capabilitiesFromRecord(undefined);
+      return capabilitiesFromRecord(undefined, { steering: false });
     }
 
     const { handle } = this.resolveManagerHandle(input.handle);
     return capabilitiesFromRecord(
       await this.options.sessionStore.load(handle.acpxRecordId ?? handle.sessionKey),
+      { steering: true },
     );
   }
 

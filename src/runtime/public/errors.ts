@@ -5,7 +5,9 @@ export const ACP_ERROR_CODES = [
   "ACP_DISPATCH_DISABLED",
   "ACP_INVALID_RUNTIME_OPTION",
   "ACP_SESSION_INIT_FAILED",
+  "ACP_STEERING_UNSUPPORTED",
   "ACP_TURN_FAILED",
+  "ACP_TURN_NOT_ACTIVE",
 ] as const;
 
 export type AcpRuntimeErrorCode = (typeof ACP_ERROR_CODES)[number];

@@ -662,6 +662,7 @@ test("AcpxRuntime falls back to plain runtimeSessionName handles and reuses a si
       "session/set_config_option",
       "session/status",
     ],
+    steer: false,
   });
 
   const plainHandle = {
@@ -744,6 +745,7 @@ for (const shape of ["unscoped", "missing", "empty", "configured"] as const) {
           "session/set_config_option",
           "session/status",
         ],
+        steer: false,
         ...(shape === "configured" ? { configOptionKeys: ["mode", "model"] } : {}),
       };
       const first = await runtimes[0].getCapabilities(input);
@@ -837,6 +839,7 @@ test("AcpxRuntime exposes advertised config option keys for resolved handles", a
         "session/set_config_option",
         "session/status",
       ],
+      steer: false,
       configOptionKeys: ["mode", "model"],
     },
   );

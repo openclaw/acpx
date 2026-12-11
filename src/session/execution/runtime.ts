@@ -19,6 +19,7 @@ import { formatPerfMetric, measurePerf, startPerfTimer } from "../../perf-metric
 import { textPrompt } from "../../prompt-content.js";
 import {
   applyConversation,
+  applyInitializeResultToRecord,
   applyLifecycleSnapshotToRecord,
 } from "../../runtime/engine/lifecycle.js";
 import { runPromptTurn } from "../../runtime/engine/prompt-turn.js";
@@ -1095,8 +1096,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     record.closed = false;
     record.closedAt = undefined;
     if (client.initializeResult) {
-      record.protocolVersion = client.initializeResult.protocolVersion;
-      record.agentCapabilities = client.initializeResult.agentCapabilities;
+      applyInitializeResultToRecord(record, client.initializeResult);
     }
     applyConversation(record, conversation);
     applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
