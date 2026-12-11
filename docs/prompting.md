@@ -154,13 +154,45 @@ behavior. [Shared runtimes](shared-sessions.md) reject this in-process callback.
 
 ### Steer turns
 
-ACP has no request that adds input to a prompt that is already running, so
 `mode: "steer"` does not interrupt or extend the active turn. In-process
 `createAcpRuntime()` admits a steer turn like a prompt turn: it waits behind any
 active turn on the same session, its `promptStarted` resolves only after that
-turn settles, and it runs as the next prompt. To redirect work in progress,
-cancel the active turn first, then start the new one.
+turn settles, and it runs as the next prompt.
 [Shared runtimes](shared-sessions.md) reject steer turns.
+
+### Steering an active turn
+
+ACP v1 has no standard request that adds input to a running prompt. For agents
+that support one of two agent-specific forms, in-process `createAcpRuntime()`
+adds input to the active turn with `steerTurn()`:
+
+```typescript
+const { steer } = await runtime.getCapabilities({ handle });
+if (steer) {
+  await runtime.steerTurn({
+    handle,
+    requestId: crypto.randomUUID(),
+    text: "Stop the list and summarize what you have.",
+  });
+}
+```
+
+- Agents that steer a running turn with the next prompt receive a concurrent
+  `session/prompt` on the same connection. The first prompt's open permission
+  and elicitation requests stay open. Output from both prompts streams through
+  the active turn's `events`, and its `result` settles after the last prompt.
+  Each prompt's reported usage is recorded under its own user message.
+- Agents advertising `InitializeResponse._meta.steering.supported` receive
+  `_session/steering`. acpx asks such agents to refuse rather than start a
+  separate turn when nothing is running.
+
+`steerTurn()` resolves once the agent accepted the input. It rejects with
+`ACP_TURN_NOT_ACTIVE` when no turn is running on the handle, and with
+`ACP_STEERING_UNSUPPORTED`, before anything is sent, when the agent supports
+neither form. acpx never cancels and re-prompts to emulate steering.
+`getCapabilities({ handle })` reports `steer`, plus the `agentInfo` and
+`initializeMeta` the agent last reported to `initialize`.
+[Shared runtimes](shared-sessions.md) reject `steerTurn()`.
 
 ## Timeouts
 

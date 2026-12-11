@@ -46,9 +46,9 @@ export type {
 } from "../../types.js";
 
 /**
- * ACP has no mid-turn steering request. In-process runtimes admit a "steer"
- * turn like "prompt": it waits behind any active turn on the same session and
- * does not change that turn. Shared runtimes reject "steer".
+ * A "steer" turn is admitted like "prompt": it waits behind any active turn on
+ * the same session and does not change that turn. Shared runtimes reject
+ * "steer". Use `AcpRuntime.steerTurn` to add input to the active turn instead.
  */
 export type AcpRuntimePromptMode = "prompt" | "steer";
 
@@ -140,10 +140,34 @@ export type AcpRuntimeTurnInput = AcpControlAuthority & {
   onElicitation?: AcpElicitationHandler;
 };
 
+/**
+ * Input added to the turn running on `handle`. The runtime sends it as a
+ * concurrent `session/prompt` to agents that steer with the next prompt, or as
+ * `_session/steering` to agents advertising `InitializeResponse._meta.steering.supported`.
+ */
+export type AcpRuntimeSteerInput = AcpControlAuthority & {
+  handle: AcpRuntimeHandle;
+  text: string;
+  attachments?: AcpRuntimeTurnAttachment[];
+  requestId: string;
+};
+
+/** Agent identity from ACP `initialize`, as last recorded for the session. */
+export type AcpRuntimeAgentInfo = {
+  name: string;
+  version: string;
+  title?: string;
+};
+
 /** Caller-owned snapshot; local mutations do not change runtime capabilities. */
 export type AcpRuntimeCapabilities = {
   controls: AcpRuntimeControl[];
   configOptionKeys?: string[];
+  /** True when `steerTurn` can add input to an active turn on this session. */
+  steer?: boolean;
+  agentInfo?: AcpRuntimeAgentInfo;
+  /** `InitializeResponse._meta` as last recorded for the session. */
+  initializeMeta?: Record<string, unknown>;
 };
 
 export type AcpRuntimeSessionModels = {
@@ -389,6 +413,14 @@ export interface AcpRuntime {
   findSession?(input: { sessionKey: string; agent: string }): Promise<AcpRuntimeHandle | undefined>;
   ensureSession(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle>;
   startTurn(input: AcpRuntimeTurnInput): AcpRuntimeTurn;
+  /**
+   * Adds input to the turn active on the handle without cancelling it. Resolves
+   * once the agent accepted the input; its output streams through the active
+   * turn, whose result settles after every steered prompt. Rejects with
+   * `ACP_TURN_NOT_ACTIVE` when no turn is running and with
+   * `ACP_STEERING_UNSUPPORTED`, before anything is sent, when the agent cannot steer.
+   */
+  steerTurn?(input: AcpRuntimeSteerInput): Promise<void>;
   /**
    * Compatibility adapter for consumers that expect terminal status in the
    * event stream. Prefer startTurn(...), which separates live events from the

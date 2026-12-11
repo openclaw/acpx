@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { SessionNotification } from "@agentclientprotocol/sdk";
 import {
@@ -410,6 +411,17 @@ test("lossless prompts, messages, and usage exceed runtime caps without changing
   const unchanged = cloneConversation(lossless);
   assert.equal(reducePromptResponseUsage(lossless, { totalTokens: -1 }, undefined, "later"), false);
   assert.deepEqual(lossless, unchanged);
+});
+
+test("runtime usage retention keeps the newest prompt when its id is numeric", () => {
+  const runtime = createSessionConversation(TIMESTAMP);
+  const ids = [...Array.from({ length: 100 }, () => randomUUID()), "1"];
+  for (const id of ids) {
+    assert.equal(recordPromptSubmission(runtime, "p", TIMESTAMP, id), id);
+    assert.equal(recordPromptResponseUsage(runtime, { totalTokens: 7 }, id, TIMESTAMP), true);
+  }
+  assert.deepEqual(Object.keys(runtime.request_token_usage).toSorted(), ids.slice(1).toSorted());
+  assert.equal(runtime.request_token_usage["1"]?.total_tokens, 7);
 });
 
 test("tool results fall back to ACP content text and follow content replacement", () => {

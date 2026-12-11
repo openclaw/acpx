@@ -36,6 +36,7 @@ import {
 } from "./engine/turn.js";
 import type {
   AcpRuntimeCapabilities,
+  AcpRuntimeSteerInput,
   AcpRuntimeEnsureInput,
   AcpRuntimeHandle,
   AcpRuntimeTurn,
@@ -351,12 +352,22 @@ export class SharedAcpRuntime {
     return runtimeStatusFromRecord(await resolveSessionRecord(sharedRecordId(input.handle)));
   }
 
+  async steerTurn(_input: AcpRuntimeSteerInput): Promise<void> {
+    this.assertOpen();
+    throw new AcpRuntimeError(
+      "ACP_STEERING_UNSUPPORTED",
+      "Shared runtimes do not support steering an active turn.",
+    );
+  }
+
   async getCapabilities(input?: { handle?: AcpRuntimeHandle }): Promise<AcpRuntimeCapabilities> {
     this.assertOpen();
     if (!input?.handle) {
-      return capabilitiesFromRecord(undefined);
+      return capabilitiesFromRecord(undefined, { steering: false });
     }
-    return capabilitiesFromRecord(await readSessionRecord(sharedRecordId(input.handle)));
+    return capabilitiesFromRecord(await readSessionRecord(sharedRecordId(input.handle)), {
+      steering: false,
+    });
   }
 
   /**

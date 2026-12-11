@@ -18,6 +18,7 @@ import {
   type InitializeRequest,
   type InitializeResponse,
   type JsonRpcId,
+  type ForkSessionResponse,
   type ListSessionsRequest,
   type ListSessionsResponse,
   type LoadSessionResponse,
@@ -140,6 +141,7 @@ import {
   formatSessionControlAcpSummary,
   maybeWrapSessionControlError,
 } from "./session-control-errors.js";
+import { SESSION_STEERING_METHOD } from "./steering.js";
 import { TerminalManager } from "./terminal-manager.js";
 
 export { buildSpawnCommandOptions };
@@ -514,6 +516,10 @@ export class AcpClient {
 
   supportsListSessions(): boolean {
     return Boolean(this.initResult?.agentCapabilities?.sessionCapabilities?.list);
+  }
+
+  supportsForkSession(): boolean {
+    return Boolean(this.initResult?.agentCapabilities?.sessionCapabilities?.fork);
   }
 
   setEventHandlers(
@@ -1327,13 +1333,14 @@ export class AcpClient {
     onElicitation?: AcpElicitationHandler,
     onPermissionRequest?: AcpPermissionHandler,
     authority?: AcpControlAuthority,
+    options?: { steer?: boolean },
   ): Promise<PromptResponse> {
     const connection = this.getConnection();
     const normalizedPrompt = this.normalizePromptForAgent(prompt);
 
-    const previousActivePrompt = this.activePrompt;
-    const replacedOwners = this.pendingPromptOwners.filter(
-      (owner) => owner.sessionId === sessionId,
+    const { steered, previousActivePrompt, replacedOwners } = this.resolvePromptSuccession(
+      sessionId,
+      options?.steer === true,
     );
     const activePrompt = this.beginActivePrompt(
       sessionId,
@@ -1341,6 +1348,7 @@ export class AcpClient {
       onElicitation,
       onPermissionRequest,
       authority,
+      steered,
     );
 
     try {
@@ -1370,22 +1378,41 @@ export class AcpClient {
     }
   }
 
+  private resolvePromptSuccession(
+    sessionId: string,
+    steer: boolean,
+  ): {
+    steered?: ActivePromptState;
+    previousActivePrompt?: ActivePromptState;
+    replacedOwners: ActivePromptState[];
+  } {
+    const sessionOwners = this.pendingPromptOwners.filter((owner) => owner.sessionId === sessionId);
+    if (steer) {
+      return { steered: sessionOwners.at(-1), replacedOwners: [] };
+    }
+    return { previousActivePrompt: this.activePrompt, replacedOwners: sessionOwners };
+  }
+
   private beginActivePrompt(
     sessionId: string,
     onRequestWritten: (() => Promise<void> | void) | undefined,
     elicitationHandler: AcpElicitationHandler | undefined,
     permissionHandler: AcpPermissionHandler | undefined,
     authority: AcpControlAuthority | undefined,
+    steered?: ActivePromptState,
   ): ActivePromptState {
-    this.cancellingSessionIds.delete(sessionId);
+    if (!steered) {
+      this.cancellingSessionIds.delete(sessionId);
+    }
+    // A steer continues the steered prompt's turn, so open requests keep their owner.
     const active: ActivePromptState = {
       sessionId,
       onRequestWritten,
       authority,
       elicitationHandler,
       permissionHandler,
-      elicitationController: new AbortController(),
-      requestController: new AbortController(),
+      elicitationController: steered?.elicitationController ?? new AbortController(),
+      requestController: steered?.requestController ?? new AbortController(),
     };
     this.activePrompt = active;
     this.pendingPromptOwners.push(active);
@@ -1435,11 +1462,14 @@ export class AcpClient {
     const clearSession = !this.pendingPromptOwners.some(
       (candidate, index) => index > pendingIndex && candidate.sessionId === active.sessionId,
     );
-    if (this.activePrompt === active) {
-      this.activePrompt = undefined;
-    }
     if (pendingIndex >= 0) {
       this.pendingPromptOwners.splice(pendingIndex, 1);
+    }
+    const continuation = this.pendingPromptOwners.findLast(
+      (candidate) => candidate.requestController === active.requestController,
+    );
+    if (this.activePrompt === active) {
+      this.activePrompt = continuation;
     }
     let permissionController: AbortController | undefined;
     if (clearSession) {
@@ -1448,8 +1478,10 @@ export class AcpClient {
       this.promptPermissionFailures.delete(active.sessionId);
     }
     // Finish bookkeeping before callbacks can admit another prompt or permission request.
-    active.elicitationController.abort();
-    active.requestController.abort();
+    if (!continuation) {
+      active.elicitationController.abort();
+      active.requestController.abort();
+    }
     permissionController?.abort();
   }
 
@@ -1657,6 +1689,27 @@ export class AcpClient {
     await cancellation;
   }
 
+  async steer(
+    sessionId: string,
+    prompt: PromptInput | string,
+    authority?: AcpControlAuthority,
+  ): Promise<string | undefined> {
+    const connection = this.getConnection();
+    const response = await this.runConnectionRequest(
+      () =>
+        connection.agent.request<Record<string, unknown>, Record<string, unknown>>(
+          SESSION_STEERING_METHOD,
+          {
+            sessionId,
+            prompt: this.normalizePromptForAgent(prompt),
+            _meta: { steering: { idleBehavior: "promptRequired" } },
+          },
+        ),
+      authority,
+    );
+    return typeof response?.outcome === "string" ? response.outcome : undefined;
+  }
+
   async closeSession(sessionId: string): Promise<void> {
     const connection = this.getConnection();
     this.cancellingSessionIds.add(sessionId);
@@ -1676,6 +1729,21 @@ export class AcpClient {
     return await this.runConnectionRequest(() =>
       connection.agent.request(methods.agent.session.list, params),
     );
+  }
+
+  async forkSession(sessionId: string, cwd = this.options.cwd): Promise<ForkSessionResponse> {
+    const connection = this.getConnection();
+    const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const response = await this.runConnectionRequest(() =>
+      connection.agent.request(methods.agent.session.fork, {
+        sessionId,
+        cwd: sessionCwd,
+        mcpServers: this.options.mcpServers ?? [],
+        _meta: this.sessionMeta(),
+      }),
+    );
+    this.loadedSessionId = response.sessionId;
+    return response;
   }
 
   async requestCancelActivePrompt(): Promise<boolean> {
@@ -2204,10 +2272,8 @@ export class AcpClient {
 
     // Antigravity encodes questions as permissions, with answers marked allow_once.
     // Neither permission policies nor the host's allow/reject API can answer them.
-    if (
-      this.initResult?.agentInfo?.name === "antigravity-acp" &&
-      params.toolCall.toolCallId.startsWith("interaction_")
-    ) {
+    // Its servers report different agent names, so only the tool-call prefix identifies them.
+    if (params.toolCall.toolCallId.startsWith("interaction_")) {
       const response = this.handleModePermissionError(
         params.sessionId,
         new PermissionPromptUnavailableError(
@@ -2268,7 +2334,7 @@ export class AcpClient {
       );
     const outcome = await raceWithAbort(signal, handlerAttempt);
 
-    if (this.activePrompt !== active) {
+    if (!this.isCurrentElicitationOwner(active)) {
       return cancelledElicitationResponse(ELICITATION_CANCEL_MESSAGES.inactive);
     }
     if (!outcome || signal.aborted) {
@@ -2278,6 +2344,10 @@ export class AcpClient {
       return cancelledElicitationResponse(ELICITATION_CANCEL_MESSAGES.unavailable);
     }
     return outcome.response;
+  }
+
+  private isCurrentElicitationOwner(active: ActivePromptState): boolean {
+    return this.activePrompt?.elicitationController === active.elicitationController;
   }
 
   private resolveElicitationOwner(

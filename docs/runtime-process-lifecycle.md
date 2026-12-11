@@ -150,3 +150,17 @@ of at most 2,147,483,647 milliseconds and defaults to 120 seconds. Success,
 failure, cancellation, and timeout all wait for owned client cleanup. Cleanup
 can extend beyond the discovery deadline. A pre-aborted call does not launch
 the agent.
+
+## List and fork native sessions without a runtime store
+
+`listAgentSessions()` and `forkAgentSession()` from `acpx/runtime` use the same
+one-shot launch, options, permission policy and cleanup as `inspectAgentModels()`.
+`listAgentSessions({ agentCommand, cwd, cursor })` sends `session/list` filtered
+to `cwd` and returns one page of `{ sessionId, cwd, title, updatedAt,
+additionalDirectories }` entries with an opaque `nextCursor`.
+`forkAgentSession({ agentCommand, cwd, sessionId })` sends `session/fork` and
+returns the new native session id. Neither saves an ACPX session record. Attach
+a listed session or a fork with `ensureSession({ resumeSessionId })`. When the
+agent does not advertise `sessionCapabilities.list` or
+`sessionCapabilities.fork`, the call rejects with
+`ACP_BACKEND_UNSUPPORTED_CONTROL` before sending the request.
