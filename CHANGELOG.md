@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Embedded runtime: add `listAgentSessions()` and `forkAgentSession()` to list an agent's own native sessions for a workspace (`session/list`) and fork one (`session/fork`) without a runtime store. Agents that do not advertise the capability reject with `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request. Attach the result with `ensureSession({ resumeSessionId })`.
+
 ### Fixes
 
 - Embedded runtime: stop an agent that does not answer `session/cancel` within 10 seconds and fail its turn with a clear error, instead of waiting for the prompt response forever. The next turn starts a fresh agent process and loads the session.
