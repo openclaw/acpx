@@ -996,8 +996,8 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     );
   }
 
-  // An explicit empty or null summary clears the previous one.
-  for (const summary of [[], null]) {
+  // An explicit empty, null or empty-text summary clears the previous one.
+  for (const summary of [[], null, [{ type: "text", text: "" }]]) {
     assert.deepEqual(
       eventFromSessionUpdate({
         sessionUpdate: "compaction_update",

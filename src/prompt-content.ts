@@ -309,16 +309,16 @@ function resourceBlockDisplayText(block: Extract<ContentBlock, { type: "resource
 /**
  * Concatenate the text of compaction summary content blocks. Only `text`
  * blocks contribute; all other block types are skipped. Returns undefined
- * when no text remains.
+ * when there is no text block; empty text blocks give an empty string.
  */
 export function compactionSummaryText(blocks: readonly unknown[]): string | undefined {
-  let text = "";
+  let text: string | undefined;
   for (const block of blocks) {
     const record = asRecord(block);
     if (!record || record.type !== "text" || typeof record.text !== "string") {
       continue;
     }
-    text += record.text;
+    text = (text ?? "") + record.text;
   }
-  return text.length > 0 ? text : undefined;
+  return text;
 }
