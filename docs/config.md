@@ -149,12 +149,15 @@ control what a configured agent receives:
 
 - `envAllow`: when present, the agent inherits only process essentials (`PATH`,
   `HOME`, locale, temp directories and similar), these names and `ACPX_AUTH_*`
-  grants. `[]` keeps only the essentials.
+  grants. `[]` keeps only the essentials and explicit grants.
 - `envBlock`: names removed from the inherited environment after `envAllow`.
   `ACPX_AUTH_*` grants are never removed.
 - `env`: string values set on the agent after `envAllow` and `envBlock` are
-  applied. Like `auth`, values written here are stored in plain text; keep
-  secrets out of project `.acpxrc.json` files that are committed.
+  applied. Protected authentication values, from `ACPX_AUTH_*` grants and
+  `auth`, and the names they set take precedence: `env` does not replace them.
+  Like `auth`, values written here are stored in plain text; keep secrets out of
+  project `.acpxrc.json` files that are committed. See
+  [runtime environment](runtime-environment.md) for the full precedence.
 
 The same policy applies to probes and to agents used by `acpx flow run`.
 Terminals the agent starts follow `envAllow` and `envBlock`; `env` values are
