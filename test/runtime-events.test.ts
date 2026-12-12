@@ -917,8 +917,13 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
       sessionUpdate: "compaction_update",
       compactionId: "c1",
       status: " paused_for_review ",
-    })?.compaction,
-    { compactionId: "c1", status: " paused_for_review " },
+    }),
+    {
+      type: "status",
+      text: "compaction paused_for_review",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: " paused_for_review " },
+    },
   );
 
   // An explicit empty or null summary clears the previous one.
@@ -929,8 +934,13 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
         compactionId: "c1",
         status: "completed",
         summary,
-      })?.compaction,
-      { compactionId: "c1", status: "completed", summary: "" },
+      }),
+      {
+        type: "status",
+        text: "compaction completed",
+        tag: "compaction_update",
+        compaction: { compactionId: "c1", status: "completed", summary: "" },
+      },
     );
   }
 
