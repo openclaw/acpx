@@ -154,6 +154,35 @@ test("loadResolvedConfig merges global and project config with project priority"
   });
 });
 
+test("non-string agent environment entries are reported by field and position", async () => {
+  await withTempEnv(async ({ homeDir }) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    for (const [agent, reason] of [
+      [{ envAllow: ["KEPT", 42] }, /agents\.work\.envAllow\[1\] in .*: expected a string$/u],
+      [{ envBlock: [null] }, /agents\.work\.envBlock\[0\] in .*: expected a string$/u],
+      [{ env: { MODE: "ci", COUNT: 2 } }, /agents\.work\.env in .*: entry 1 is not a string$/u],
+      [
+        { env: { SECRET_NAME: { nested: "secret" } } },
+        /agents\.work\.env in .*: entry 0 is not a string$/u,
+      ],
+    ] as const) {
+      await fs.writeFile(
+        path.join(cwd, ".acpxrc.json"),
+        JSON.stringify({ agents: { work: { command: "my-agent", ...agent } } }),
+      );
+      await assert.rejects(loadResolvedConfig(cwd), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, reason);
+        // The reason after the source path never includes entry names or values.
+        const detail = error.message.slice(error.message.lastIndexOf(": "));
+        assert.doesNotMatch(detail, /42|null|COUNT|MODE|secret/iu);
+        return true;
+      });
+    }
+  });
+});
+
 test("agents sharing a session command need equivalent environment policies", async () => {
   await withTempEnv(async ({ homeDir }) => {
     const cwd = path.join(homeDir, "workspace");

@@ -244,24 +244,33 @@ function parseAgentEnvConfig(
     }
   }
   if (raw.env !== undefined) {
-    if (!isObject(raw.env) || !Object.values(raw.env).every((value) => typeof value === "string")) {
-      throw new Error(
-        `Invalid config agents.${name}.env in ${sourcePath}: expected object of string values`,
-      );
-    }
-    // Reject what the agent launch would reject, before any command can close a
-    // session it means to replace. Report the position, never the entry.
-    const invalid = Object.entries(raw.env).findIndex(
-      ([key, value]) => !isAgentProcessEnvEntry(key, value),
-    );
-    if (invalid !== -1) {
-      throw new Error(
-        `Invalid config agents.${name}.env in ${sourcePath}: entry ${invalid} contains NUL or a name with '='`,
-      );
-    }
-    config.env = { ...(raw.env as Record<string, string>) };
+    config.env = parseEnvOverlay(raw.env, `agents.${name}.env`, sourcePath);
   }
   return config;
+}
+
+/**
+ * Reject what the agent launch would reject, before any command can close a
+ * session it means to replace. Errors give the position, never the entry.
+ */
+function parseEnvOverlay(value: unknown, key: string, sourcePath: string): Record<string, string> {
+  if (!isObject(value)) {
+    throw new Error(`Invalid config ${key} in ${sourcePath}: expected object of string values`);
+  }
+  const entries: [string, string][] = [];
+  for (const [index, [name, entry]] of Object.entries(value).entries()) {
+    if (typeof entry !== "string") {
+      throw new Error(`Invalid config ${key} in ${sourcePath}: entry ${index} is not a string`);
+    }
+    if (!isAgentProcessEnvEntry(name, entry)) {
+      throw new Error(
+        `Invalid config ${key} in ${sourcePath}: entry ${index} contains NUL or a name with '='`,
+      );
+    }
+    entries.push([name, entry]);
+  }
+  // fromEntries keeps every name as an own property, including `__proto__`.
+  return Object.fromEntries(entries);
 }
 
 /**
@@ -352,17 +361,22 @@ export function assertSessionEnvironmentIsolated(
 }
 
 function parseEnvNames(value: unknown, key: string, sourcePath: string): string[] {
-  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
+  if (!Array.isArray(value)) {
     throw new Error(`Invalid config ${key} in ${sourcePath}: expected array of strings`);
   }
-  // The same names the agent launch accepts; report the index, never the entry.
-  const invalid = value.findIndex((entry) => !isEnvName(entry));
-  if (invalid !== -1) {
-    throw new Error(
-      `Invalid config ${key}[${invalid}] in ${sourcePath}: expected a non-empty name without NUL or '='`,
-    );
-  }
-  return [...value];
+  const entries: readonly unknown[] = value;
+  // The same names the agent launch accepts; errors give the index, never the entry.
+  return entries.map((entry, index) => {
+    if (typeof entry !== "string") {
+      throw new Error(`Invalid config ${key}[${index}] in ${sourcePath}: expected a string`);
+    }
+    if (!isEnvName(entry)) {
+      throw new Error(
+        `Invalid config ${key}[${index}] in ${sourcePath}: expected a non-empty name without NUL or '='`,
+      );
+    }
+    return entry;
+  });
 }
 
 function parseArgvAgentEntry(
