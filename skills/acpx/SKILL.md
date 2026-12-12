@@ -84,7 +84,7 @@ If prompt text is omitted and stdin is piped, `acpx` reads prompt text from stdi
 Friendly agent names resolve to commands:
 
 - `pi` -> `npx --package=pi-acp -- pi-acp` (ACPX-owned package range; see `agents/Pi.md`)
-- `openclaw` -> `openclaw acp` (see the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md))
+- `openclaw` -> `openclaw acp`. Existing sessions require advertised `session/resume` support and are restored with `requireExisting`; failed recovery never creates a replacement session. See the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md).
 - `codex` -> `npx -y --package=@agentclientprotocol/codex-acp -- codex-acp` (ACPX-owned package range)
 - `claude` -> `npx -y --package=@agentclientprotocol/claude-agent-acp -- claude-agent-acp` (ACPX-owned package range; see `agents/Claude.md`)
 - `gemini` -> `gemini --acp`
@@ -107,7 +107,7 @@ Friendly agent names resolve to commands:
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
 - `mux` -> `npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `octomind` -> `octomind acp developer:general` (install Octomind and sign in with `octomind login` or provider keys first; see the [Octomind guide](https://github.com/openclaw/acpx/blob/main/agents/Octomind.md))
-- `opencode` -> `npx -y --package=opencode-ai -- opencode acp`
+- `opencode` -> `opencode acp` when `opencode` is on `PATH`, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - `pool` -> `pool acp`
 - `qoder` -> `qodercli --acp`
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.

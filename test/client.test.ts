@@ -52,6 +52,7 @@ test("parseAcpJsonMessageLine preserves object-shaped protocol values", () => {
 });
 
 type ClientInternals = {
+  resolveAgentLaunchPlan?: (epoch: number) => Promise<{ spawnCommand: string; args: string[] }>;
   createTappedStream?: (base: {
     readable: ReadableStream<AnyMessage>;
     writable: WritableStream<AnyMessage>;
@@ -1348,6 +1349,68 @@ for (const scenario of [
       await pending;
     });
   }
+}
+
+for (const method of ["load", "resume"] as const) {
+  for (const scenario of [
+    {
+      command: "openclaw acp",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: "acp-bridge:12ab3456-7890-1234-abcd-123456789abc",
+    },
+    {
+      command: "openclaw acp --session agent:main:custom",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "openclaw acp --session-label=review",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "custom-launcher",
+      name: "openclaw-acp",
+      id: "agent:main:review",
+      key: "agent:main:review",
+    },
+  ]) {
+    test(`AcpClient OpenClaw ${method} strictly resumes ${scenario.id}`, async (t) => {
+      const fixture = createClientFixture(t, { client: { agentCommand: scenario.command } });
+      asInternals(fixture.client).initResult = {
+        agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+        ...(scenario.name ? { agentInfo: { name: scenario.name, version: "test" } } : {}),
+      };
+      const cwd = path.resolve("/tmp/acpx-openclaw");
+      const pending = fixture.track(
+        method === "load"
+          ? fixture.client.loadSession(scenario.id, cwd)
+          : fixture.client.resumeSession(scenario.id, cwd),
+      );
+      const request = await fixture.message(0);
+      assert("method" in request);
+      assert.equal(request.method, "session/resume");
+      assert.deepEqual(request.params, {
+        sessionId: scenario.id,
+        cwd,
+        mcpServers: [],
+        _meta: { ...(scenario.key ? { sessionKey: scenario.key } : {}), requireExisting: true },
+      });
+      await fixture.reply(request, {});
+      await pending;
+    });
+  }
+  test(`AcpClient OpenClaw ${method} rejects agents without resume support`, async (t) => {
+    const fixture = createClientFixture(t, { client: { agentCommand: "openclaw acp" } });
+    asInternals(fixture.client).initResult = { agentCapabilities: { loadSession: true } };
+    await assert.rejects(
+      method === "load"
+        ? fixture.client.loadSession("existing")
+        : fixture.client.resumeSession("existing"),
+      /OpenClaw.*session\/resume/u,
+    );
+    assert.equal(fixture.messages.length, 0);
+  });
 }
 
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {
@@ -2843,6 +2906,37 @@ test(
         );
         return true;
       });
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "AcpClient launches installed opencode only from an agent PATH",
+  { skip: process.platform === "win32" },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-opencode-path-"));
+    const bin = path.join(cwd, "bin");
+    await fs.mkdir(bin);
+    // A workspace-local executable must never stand in for the installed CLI.
+    for (const dir of [cwd, bin]) {
+      await fs.writeFile(path.join(dir, "opencode"), "#!/bin/sh\n", { mode: 0o755 });
+    }
+    const defaultArgv = ["npx", "-y", "--package=opencode-ai", "--", "opencode", "acp"];
+    const launchFor = async (env: Partial<ConstructorParameters<typeof AcpClient>[0]>) =>
+      await asInternals(
+        makeClient({ agentCommand: defaultArgv.join(" "), agentArgv: defaultArgv, cwd, ...env }),
+      ).resolveAgentLaunchPlan?.(0);
+    try {
+      for (const env of [{ agentProcessEnvBlock: ["PATH"] }, { agentProcessEnv: { PATH: "" } }]) {
+        const plan = await launchFor(env);
+        assert.equal(plan?.spawnCommand, "npx", JSON.stringify(env));
+        assert.deepEqual(plan?.args, defaultArgv.slice(1));
+      }
+      const plan = await launchFor({ agentProcessEnv: { PATH: bin } });
+      assert.equal(plan?.spawnCommand, path.join(bin, "opencode"));
+      assert.deepEqual(plan?.args, ["acp"]);
     } finally {
       await fs.rm(cwd, { recursive: true, force: true });
     }

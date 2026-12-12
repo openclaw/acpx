@@ -26,7 +26,7 @@ Built-in agents:
 - `mcode -> mcode acp`
 - `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `octomind -> octomind acp developer:general`
-- `opencode -> npx -y --package=opencode-ai -- opencode acp`
+- `opencode -> opencode acp` when installed, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - `pool -> pool acp`
 - `qoder -> qodercli --acp`
 - `qwen -> qwen --acp`
@@ -59,7 +59,7 @@ Harness-specific docs in this directory:
 - [MCode](MCode.md): built-in `mcode -> mcode acp`
 - [Mux](Mux.md): built-in `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - [Octomind](Octomind.md): built-in `octomind -> octomind acp developer:general`
-- [OpenCode](OpenCode.md): built-in `opencode -> npx -y --package=opencode-ai -- opencode acp`
+- [OpenCode](OpenCode.md): built-in `opencode -> opencode acp` when installed, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - [Pool](Pool.md): built-in `pool -> pool acp`
 - [Qoder](Qoder.md): built-in `qoder -> qodercli --acp`
 - [Qwen](Qwen.md): built-in `qwen -> qwen --acp`
