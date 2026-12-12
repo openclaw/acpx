@@ -228,7 +228,9 @@ test("import admission and opaque record turns keep independent ownership", asyn
 
 test("import admission shares canonical store aliases and separates independent stores", async (t) => {
   await withTempHome(async (home) => {
-    await using _admission = await acquireSessionImport(AbortSignal.timeout(2_000));
+    await using admission = await acquireSessionImport(AbortSignal.timeout(2_000));
+    // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Mark the disposal-only binding as used without releasing it early.
+    void admission;
     const directory = path.join(home, ".acpx", "sessions");
     const marker = path.join(directory, ".import-admission.lock");
     const payload = await fs.readFile(marker, "utf8");
@@ -249,7 +251,9 @@ test("import admission shares canonical store aliases and separates independent 
       }
     }
     await withTempHome(async (otherHome) => {
-      await using _independent = await acquireSessionImport(AbortSignal.timeout(2_000));
+      await using independent = await acquireSessionImport(AbortSignal.timeout(2_000));
+      // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Mark the disposal-only binding as used without releasing it early.
+      void independent;
       await fs.access(path.join(otherHome, ".acpx", "sessions", ".import-admission.lock"));
       assert.equal(await fs.readFile(marker, "utf8"), payload);
     });

@@ -335,12 +335,16 @@ export async function importSession(
     name: options.name,
   });
 
-  await using _scope = await acquireSessionScope({
+  await using scope = await acquireSessionScope({
     agentCommand: newRecord.agentCommand,
     cwd: absolutePath(newRecord.cwd),
     name: normalizeName(newRecord.name),
   });
-  await using _admission = await acquireSessionImport();
+  // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Mark the disposal-only binding as used without releasing it early.
+  void scope;
+  await using admission = await acquireSessionImport();
+  // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Mark the disposal-only binding as used without releasing it early.
+  void admission;
   await assertDestinationScopeAvailable(newRecord);
   await assertProviderSessionAvailable(newRecord);
 
