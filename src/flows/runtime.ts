@@ -189,6 +189,8 @@ export class FlowRunner {
   private readonly pendingClientReleases = new WeakMap<AcpClient, () => void>();
   private readonly runInterruptions = new Map<string, InterruptedError>();
   private readonly shellOwners = new Map<string, Set<ShellProcessOwner>>();
+  /** Per run directory: binding key to the environment its agent process started with. */
+  private readonly bindingEnvironments = new Map<string, Map<string, string>>();
 
   constructor(options: FlowRunnerOptions) {
     this.resolveAgent = options.resolveAgent;
@@ -1041,24 +1043,27 @@ export class FlowRunner {
   }
 
   /**
-   * Bindings are keyed by command, cwd and handle, not agent name. Another agent
-   * may reuse a binding only when neither one sets its own environment;
-   * otherwise it would run in the other's agent process.
+   * Bindings are keyed by command, cwd and handle, not agent or profile. A node
+   * may reuse a binding only with the environment the binding's agent process
+   * started with; the environment is kept in memory, never in run records.
    */
   private assertSameBindingEnvironment(
-    existing: FlowSessionBinding,
-    agentName: string,
+    runDir: string,
+    binding: FlowSessionBinding,
     prepared: PreparedAcpPrompt,
   ): void {
-    if (existing.agentName === agentName) {
+    const environments = this.bindingEnvironments.get(runDir) ?? new Map<string, string>();
+    this.bindingEnvironments.set(runDir, environments);
+    const current = environmentIdentity(prepared.agentProcessEnvironment);
+    const original = environments.get(binding.key);
+    if (original === undefined) {
+      // A binding loaded from an earlier process: its first user sets the identity.
+      environments.set(binding.key, current);
       return;
     }
-    const ownEnvironment =
-      prepared.agentProcessEnvironment !== undefined ||
-      this.resolveAgent(existing.profile).agentProcessEnvironment !== undefined;
-    if (ownEnvironment) {
+    if (original !== current) {
       throw new Error(
-        `Flow agents "${existing.agentName}" and "${agentName}" would share session handle "${existing.handle}": they use the same command, and one sets envAllow, envBlock or env. Give the nodes different session handles or the agents different commands.`,
+        `Flow session handle "${binding.handle}" of agent "${binding.agentName}" is reused by agent "${prepared.agentInfo.agentName}" with a different envAllow, envBlock or env. Give the nodes different session handles or the agents different commands.`,
       );
     }
   }
@@ -1077,7 +1082,7 @@ export class FlowRunner {
     const existing = state.sessionBindings[key];
     if (existing) {
       assertCompatibleSessionSettings(node, existing);
-      this.assertSameBindingEnvironment(existing, agent.agentName, prepared);
+      this.assertSameBindingEnvironment(runDir, existing, prepared);
       await attempt.own(() => this.store.ensureSessionBundle(runDir, state, existing));
       return existing;
     }
@@ -1133,6 +1138,7 @@ export class FlowRunner {
       agentSessionId: created.record.agentSessionId,
     };
     state.sessionBindings[key] = binding;
+    this.assertSameBindingEnvironment(runDir, binding, prepared);
     let clients = this.pendingPersistentSessionClients.get(runDir);
     if (!clients) {
       clients = new Map();
@@ -1288,6 +1294,7 @@ export class FlowRunner {
   private async closePendingPersistentSessionClients(runDir: string): Promise<void> {
     const pendingClients = [...(this.pendingPersistentSessionClients.get(runDir)?.values() ?? [])];
     this.pendingPersistentSessionClients.delete(runDir);
+    this.bindingEnvironments.delete(runDir);
     const closed = await Promise.allSettled(
       pendingClients.map(async (client) => {
         this.pendingClientReleases.get(client)?.();
@@ -1375,4 +1382,13 @@ export class FlowRunner {
       },
     );
   }
+}
+
+/** Comparable identity of an agent environment policy; key order does not matter. */
+function environmentIdentity(environment: AgentProcessEnvironment | undefined): string {
+  return JSON.stringify([
+    environment?.agentProcessEnvAllow ?? null,
+    environment?.agentProcessEnvBlock ?? null,
+    Object.entries(environment?.agentProcessEnv ?? {}).toSorted(([a], [b]) => a.localeCompare(b)),
+  ]);
 }

@@ -216,7 +216,11 @@ test("flow nodes of agents sharing a command and an environment need separate se
       path.join(home, ".acpx", "config.json"),
       JSON.stringify({
         defaultAgent: "work",
-        agents: { work: { command, envAllow: [] }, plain: { command } },
+        agents: {
+          work: { command, envAllow: [] },
+          review: { command, envAllow: [] },
+          plain: { command },
+        },
       }),
     );
     const run = async (name: string, nodes: string) => {
@@ -242,13 +246,17 @@ test("flow nodes of agents sharing a command and an environment need separate se
     );
     assert.equal(separate.status, 0, separate.stderr || separate.stdout);
 
+    // Agents with the same command and environment settings may share a handle.
+    const same = await run("same", `a:${node("work", "main")},b:${node("review", "main")}`);
+    assert.equal(same.status, 0, same.stderr || same.stdout);
+
     // The same handle would put plain in work's agent process.
     const shared = await run("shared", `a:${node("work", "main")},b:${node("plain", "main")}`);
     assert.notEqual(shared.status, 0);
     // JSON output escapes the quotes.
     assert.match(
       shared.stderr + shared.stdout,
-      /Flow agents \\?"work\\?" and \\?"plain\\?" would share session handle/u,
+      /Flow session handle \\?"main\\?" of agent \\?"work\\?" is reused by agent \\?"plain\\?"/u,
     );
   });
 });
