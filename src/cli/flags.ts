@@ -21,7 +21,11 @@ import {
   type OutputPolicy,
   type PermissionMode,
 } from "../types.js";
-import type { AgentEnvConfig, ResolvedAcpxConfig } from "./config.js";
+import {
+  assertSessionEnvironmentIsolated,
+  type AgentEnvConfig,
+  type ResolvedAcpxConfig,
+} from "./config.js";
 import { toTimerMilliseconds } from "./timer-duration.js";
 
 export type PermissionFlags = {
@@ -628,6 +632,34 @@ export function resolveAgentInvocation(
   };
 }
 
+/**
+ * Resolve an agent for a command that starts or joins a persistent session.
+ * Rejects a named agent that shares its session command with another agent
+ * when either one sets its own environment. One-shot commands use
+ * `resolveAgentInvocation` directly.
+ */
+export function resolveSessionAgentInvocation(
+  explicitAgentName: string | undefined,
+  globalFlags: GlobalFlags,
+  config: ResolvedAcpxConfig,
+): ReturnType<typeof resolveAgentInvocation> {
+  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  if (resolveAgentOverride(globalFlags.agent) === undefined) {
+    assertSessionEnvironmentIsolated(
+      config.agents,
+      configuredAgentName(agent.agentName, config) ?? resolveCanonicalAgentName(agent.agentName),
+    );
+  }
+  return agent;
+}
+
+/** The `agents` config key an agent name resolves to, if any. */
+function configuredAgentName(agentName: string, config: ResolvedAcpxConfig): string | undefined {
+  return [normalizeAgentName(agentName), resolveCanonicalAgentName(agentName)].find((name) =>
+    Object.hasOwn(config.agents, name),
+  );
+}
+
 function resolveInvocationCommand(
   agentName: string,
   override: string | undefined,
@@ -636,13 +668,8 @@ function resolveInvocationCommand(
   if (override !== undefined) {
     return { agentCommand: override };
   }
-  const normalizedAgentName = normalizeAgentName(agentName);
-  const canonicalAgentName = resolveCanonicalAgentName(agentName);
-  const configuredAgent = Object.hasOwn(config.agents, normalizedAgentName)
-    ? config.agents[normalizedAgentName]
-    : Object.hasOwn(config.agents, canonicalAgentName)
-      ? config.agents[canonicalAgentName]
-      : undefined;
+  const configuredName = configuredAgentName(agentName, config);
+  const configuredAgent = configuredName === undefined ? undefined : config.agents[configuredName];
   if (configuredAgent) {
     const { command, argv, ...agentEnv } = configuredAgent;
     return {

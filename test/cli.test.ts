@@ -3645,6 +3645,47 @@ for (const mode of ["json", "strict", "quiet", "config-quiet"] as const) {
   });
 }
 
+test("agents sharing a command with an agent environment are rejected only for session use", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    await fs.writeFile(
+      path.join(homeDir, ".acpx", "config.json"),
+      `${JSON.stringify({
+        agents: {
+          work: { command: MOCK_AGENT_COMMAND, envAllow: [], env: { TOKEN: "work" } },
+          plain: { command: MOCK_AGENT_COMMAND },
+        },
+      })}\n`,
+      "utf8",
+    );
+
+    // Inspection and one-shot launches do not share a queue owner.
+    const shown = await runCli(["--cwd", cwd, "config", "show"], homeDir);
+    assert.equal(shown.code, 0, shown.stderr);
+    for (const agent of ["work", "plain"]) {
+      const exec = await runCli(
+        ["--cwd", cwd, "--format", "quiet", agent, "exec", "echo hi"],
+        homeDir,
+      );
+      assert.equal(exec.code, 0, exec.stderr);
+      assert.equal(exec.stdout.trim(), "hi");
+    }
+
+    // Starting or joining a persistent session would share one environment.
+    for (const args of [
+      ["work", "sessions", "new"],
+      ["plain", "sessions", "new"],
+      ["plain", "prompt", "echo hi"],
+    ]) {
+      const result = await runCli(["--cwd", cwd, ...args], homeDir);
+      assert.notEqual(result.code, 0, args.join(" "));
+      assert.match(result.stderr, /Agents "work" and "plain" use the same command/u);
+    }
+  });
+});
+
 test("exec subcommand works when disableExec is false", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");

@@ -165,9 +165,11 @@ belongs to the session's queue owner: a prompt sent to a running owner uses the
 environment that owner started with, so close the session after changing these
 keys. Sessions are identified by agent command and working directory, not agent
 name, so an agent with any of these keys must use a command that no other
-configured or built-in agent uses; acpx rejects the config otherwise. Give the
-agent a distinct command, or replace the built-in agent under its own name.
-The check covers the agents of one resolved config. A prompt without an open
+configured or built-in agent uses. Otherwise acpx refuses to start or join a
+session with either agent (prompts, `sessions new`/`ensure`, mode, model and
+config changes, flows). `exec`, inspection and cleanup commands still work.
+Give the agent a distinct command, or replace the built-in agent under its own
+name. The check covers the agents of one resolved config. A prompt without an open
 session in its directory can use a session from a parent directory. While that
 session's queue owner is running, the prompt uses the owner's environment; once
 the owner has exited, the next prompt starts a new owner with the environment of

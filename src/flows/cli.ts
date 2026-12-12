@@ -6,10 +6,10 @@ import { InvalidArgumentError, type Command } from "commander";
 import type { ResolvedAcpxConfig } from "../cli/config.js";
 import {
   hasExplicitPermissionModeFlag,
-  resolveAgentInvocation,
   resolveGlobalFlags,
   resolveOutputPolicy,
   resolvePermissionMode,
+  resolveSessionAgentInvocation,
   type GlobalFlags,
   type SessionConfigOptionAssignment,
 } from "../cli/flags.js";
@@ -51,7 +51,7 @@ export async function handleFlowRun(
 
   const runner = new FlowRunner({
     resolveAgent: (profile?: string) => {
-      const { agentEnv, ...agent } = resolveAgentInvocation(
+      const { agentEnv, ...agent } = resolveSessionAgentInvocation(
         profile ?? flags.defaultAgent,
         globalFlags,
         config,

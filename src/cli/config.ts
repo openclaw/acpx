@@ -256,21 +256,6 @@ function hasAgentEnvConfig(agent: ResolvedAgentConfig): boolean {
 }
 
 /**
- * Session commands of built-in agents that no configured entry replaces. Only a
- * configured entry under the built-in's own name replaces it; an alias such as
- * `factory-droid` is a separate agent next to the built-in `droid`.
- */
-function builtInAgentCommands(agents: Record<string, ResolvedAgentConfig>): [string, string][] {
-  const replaced = new Set(Object.keys(agents).map((name) => normalizeAgentName(name)));
-  return Object.entries(AGENT_ARGV_REGISTRY)
-    .filter(([name]) => !replaced.has(name))
-    .flatMap(([name, argv]): [string, string][] => [
-      [name, argv.join(" ")],
-      [name, renderArgvIdentity(argv)],
-    ]);
-}
-
-/**
  * Session lookup files records of an earlier built-in default command under the
  * current one, so compare commands after that migration.
  */
@@ -278,29 +263,67 @@ function sessionCommand(command: string): string {
   return canonicalAgentCommand(command);
 }
 
+type SessionCommandEntry = {
+  name: string;
+  commands: ReadonlySet<string>;
+  ownEnvironment: boolean;
+};
+
+/**
+ * Configured agents, plus built-in agents that no configured entry replaces.
+ * Only a configured entry under the built-in's own name replaces it; an alias
+ * such as `factory-droid` is a separate agent next to the built-in `droid`.
+ */
+function sessionCommandEntries(agents: Record<string, ResolvedAgentConfig>): SessionCommandEntry[] {
+  const configured = Object.entries(agents).map(([name, agent]) => ({
+    name,
+    commands: new Set([sessionCommand(agent.command)]),
+    ownEnvironment: hasAgentEnvConfig(agent),
+  }));
+  const replaced = new Set(Object.keys(agents).map((name) => normalizeAgentName(name)));
+  const builtIn = Object.entries(AGENT_ARGV_REGISTRY)
+    .filter(([name]) => !replaced.has(name))
+    .map(([name, argv]) => ({
+      name,
+      commands: new Set([argv.join(" "), renderArgvIdentity(argv)].map(sessionCommand)),
+      ownEnvironment: false,
+    }));
+  return [...configured, ...builtIn];
+}
+
+function sharesCommand(a: SessionCommandEntry, b: SessionCommandEntry): boolean {
+  return [...a.commands].some((command) => b.commands.has(command));
+}
+
 /**
  * Sessions and their queue owners are matched by agent command, not agent name.
- * An agent with its own environment therefore needs a command no other agent
- * uses, or the other agent would run with that environment, and this agent
- * with the other's.
+ * Before an agent starts or joins a persistent session, reject it when another
+ * agent uses the same command and either one sets envAllow, envBlock or env:
+ * one would otherwise run with the other's environment. `agentName` is the
+ * configured entry or built-in name the invocation resolved to.
  */
-function assertAgentEnvironmentsIsolated(agents: Record<string, ResolvedAgentConfig>): void {
-  const commands: [string, string][] = [
-    ...Object.entries(agents).map(([name, agent]): [string, string] => [name, agent.command]),
-    ...builtInAgentCommands(agents),
-  ].map(([name, command]): [string, string] => [name, sessionCommand(command)]);
-  for (const [name, agent] of Object.entries(agents)) {
-    if (!hasAgentEnvConfig(agent)) {
-      continue;
-    }
-    const own = sessionCommand(agent.command);
-    const shared = commands.find(([other, command]) => other !== name && command === own);
-    if (shared) {
-      throw new Error(
-        `Invalid config agents.${name}: envAllow, envBlock and env need a command that no other agent uses, but agent "${shared[0]}" has the same command. Agents with the same command share sessions and their environment.`,
-      );
-    }
+export function assertSessionEnvironmentIsolated(
+  agents: Record<string, ResolvedAgentConfig>,
+  agentName: string,
+): void {
+  const entries = sessionCommandEntries(agents);
+  const self = entries.find((entry) => entry.name === agentName);
+  const other =
+    self &&
+    entries.find(
+      (entry) =>
+        entry.name !== self.name &&
+        (self.ownEnvironment || entry.ownEnvironment) &&
+        sharesCommand(self, entry),
+    );
+  if (!self || !other) {
+    return;
   }
+  const owner = self.ownEnvironment ? self : other;
+  const peer = owner === self ? other : self;
+  throw new Error(
+    `Agents "${owner.name}" and "${peer.name}" use the same command, and agents.${owner.name} sets envAllow, envBlock or env. Agents with the same command share sessions and their environment; give agents.${owner.name} a command that no other agent uses.`,
+  );
 }
 
 function parseEnvNames(value: unknown, key: string, sourcePath: string): string[] {
@@ -519,7 +542,6 @@ export async function loadResolvedConfig(
     ...parseAgents(globalConfig?.agents, globalPath),
     ...parseAgents(projectConfig?.agents, projectPath),
   };
-  assertAgentEnvironmentsIsolated(agents);
   const auth = {
     ...parseAuth(globalConfig?.auth, globalPath),
     ...parseAuth(projectConfig?.auth, projectPath),

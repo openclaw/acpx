@@ -5,7 +5,12 @@ import path from "node:path";
 import test from "node:test";
 import { resolveAgentCommandParts, splitCommandLine } from "../src/acp/client-process.js";
 import { AGENT_ARGV_REGISTRY } from "../src/agent-registry.js";
-import { initGlobalConfigFile, loadResolvedConfig, toConfigDisplay } from "../src/cli/config.js";
+import {
+  assertSessionEnvironmentIsolated,
+  initGlobalConfigFile,
+  loadResolvedConfig,
+  toConfigDisplay,
+} from "../src/cli/config.js";
 
 test("config preserves prototype property names through loading and display", async () => {
   await withTempEnv(async ({ homeDir }) => {
@@ -149,39 +154,53 @@ test("loadResolvedConfig merges global and project config with project priority"
   });
 });
 
-test("an agent with its own environment cannot share its command with another agent", async () => {
+test("an agent with its own environment cannot share a session command with another agent", async () => {
   await withTempEnv(async ({ homeDir }) => {
     const cwd = path.join(homeDir, "workspace");
     await fs.mkdir(cwd, { recursive: true });
-    const write = async (agents: Record<string, unknown>) =>
+    const load = async (agents: Record<string, unknown>) => {
       await fs.writeFile(path.join(cwd, ".acpxrc.json"), JSON.stringify({ agents }));
+      // Loading never rejects; only session use of an affected agent does.
+      return (await loadResolvedConfig(cwd)).agents;
+    };
+    const check = (agents: Awaited<ReturnType<typeof load>>, name: string) => () =>
+      assertSessionEnvironmentIsolated(agents, name);
     const isolated = { argv: ["./bin/agent"], env: { TOKEN: "work" } };
 
-    await write({ work: isolated, personal: { argv: ["./bin/agent"], env: { TOKEN: "home" } } });
-    await assert.rejects(loadResolvedConfig(cwd), /agents\.work: .*agent "personal"/u);
+    let agents = await load({
+      work: isolated,
+      personal: { argv: ["./bin/agent"], env: { TOKEN: "home" } },
+      other: { argv: ["./bin/other"] },
+    });
+    assert.throws(check(agents, "work"), /Agents "work" and "personal" .*agents\.work sets/u);
+    assert.throws(check(agents, "personal"), /Agents "personal" and "work"/u);
+    // Unrelated agents keep working.
+    assert.doesNotThrow(check(agents, "other"));
+    assert.doesNotThrow(check(agents, "codex"));
 
-    await write({ work: isolated, plain: { argv: ["./bin/agent"] } });
-    await assert.rejects(loadResolvedConfig(cwd), /agents\.work: .*agent "plain"/u);
+    // Both directions: the agent without its own environment is rejected too.
+    agents = await load({ work: isolated, plain: { argv: ["./bin/agent"] } });
+    assert.throws(check(agents, "work"), /Agents "work" and "plain"/u);
+    assert.throws(check(agents, "plain"), /Agents "work" and "plain" .*agents\.work sets/u);
 
     // A built-in agent with the same command would share the session too.
     const claude = AGENT_ARGV_REGISTRY.claude;
-    await write({ "claude-work": { argv: claude, envAllow: [] } });
-    await assert.rejects(loadResolvedConfig(cwd), /agents\.claude-work: .*agent "claude"/u);
+    agents = await load({ "claude-work": { argv: claude, envAllow: [] } });
+    assert.throws(check(agents, "claude-work"), /Agents "claude-work" and "claude"/u);
+    assert.throws(check(agents, "claude"), /agents\.claude-work sets/u);
 
     // An earlier built-in default command is filed under the current one.
-    await write({ "gemini-work": { command: "gemini", envAllow: [] } });
-    await assert.rejects(loadResolvedConfig(cwd), /agents\.gemini-work: .*agent "gemini"/u);
+    agents = await load({ "gemini-work": { command: "gemini", envAllow: [] } });
+    assert.throws(check(agents, "gemini-work"), /Agents "gemini-work" and "gemini"/u);
 
     // An alias does not replace the built-in it names.
-    await write({ "factory-droid": { argv: AGENT_ARGV_REGISTRY.droid, envAllow: [] } });
-    await assert.rejects(loadResolvedConfig(cwd), /agents\.factory-droid: .*agent "droid"/u);
+    agents = await load({ "factory-droid": { argv: AGENT_ARGV_REGISTRY.droid, envAllow: [] } });
+    assert.throws(check(agents, "factory-droid"), /Agents "factory-droid" and "droid"/u);
 
     // Replacing the built-in under its own name, or using a distinct command, is fine.
-    await write({ claude: { argv: claude, envAllow: [] }, work: isolated });
-    assert.deepEqual(Object.keys((await loadResolvedConfig(cwd)).agents).toSorted(), [
-      "claude",
-      "work",
-    ]);
+    agents = await load({ claude: { argv: claude, envAllow: [] }, work: isolated });
+    assert.doesNotThrow(check(agents, "claude"));
+    assert.doesNotThrow(check(agents, "work"));
   });
 });
 
