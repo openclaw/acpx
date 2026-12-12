@@ -678,14 +678,21 @@ function replacementSummary(value: unknown): string | undefined {
   return value === null ? "" : undefined;
 }
 
+/** An explicit null or empty error clears the previous one, reported as "". */
+function replacementError(value: unknown): string | undefined {
+  if (value === null) {
+    return "";
+  }
+  return typeof value === "string" ? value : undefined;
+}
+
 function compactionUpdate(
   compactionId: string,
   status: string,
   payload: Record<string, unknown>,
 ): AcpRuntimeCompaction {
   const summary = replacementSummary(payload.summary);
-  // An explicit null error clears the previous one, reported as an empty string.
-  const error = payload.error === null ? "" : asOptionalString(payload.error);
+  const error = replacementError(payload.error);
   return {
     compactionId,
     status,

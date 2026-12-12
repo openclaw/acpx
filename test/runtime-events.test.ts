@@ -942,6 +942,32 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     },
   );
 
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+      error: "",
+    }),
+    {
+      type: "status",
+      text: "compaction completed",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "completed", error: "" },
+    },
+  );
+
+  // A malformed replacement summary is dropped, not treated as a clear.
+  assert.equal(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+      summary: [{ type: "text", text: 42 }],
+    }),
+    null,
+  );
+
   // Malformed chunks are dropped on the runtime path, as on the CLI path.
   for (const content of [undefined, { type: "text" }, "text"]) {
     assert.equal(

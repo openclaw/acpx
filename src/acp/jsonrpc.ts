@@ -124,7 +124,14 @@ function isCompactionUpdate(update: Record<string, unknown>): boolean {
     hasCompactionId(update) &&
     isNonBlankString(update.status) &&
     (update.error === undefined || update.error === null || typeof update.error === "string") &&
-    (update.summary === undefined || update.summary === null || Array.isArray(update.summary))
+    isReplacementSummary(update.summary)
+  );
+}
+
+/** Omitted, null (cleared), or a list of well-formed content blocks. */
+function isReplacementSummary(value: unknown): boolean {
+  return (
+    value === undefined || value === null || (Array.isArray(value) && value.every(isChunkContent))
   );
 }
 
