@@ -3694,6 +3694,55 @@ test("agents sharing a command with an agent environment are rejected only for s
   });
 });
 
+test("agents with equivalent environment policies share a session command", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    await fs.writeFile(
+      path.join(homeDir, ".acpx", "config.json"),
+      `${JSON.stringify({
+        agents: {
+          work: { command: MOCK_AGENT_COMMAND, envAllow: ["KEPT"], env: { TOKEN: "shared" } },
+          review: {
+            command: MOCK_AGENT_COMMAND,
+            envAllow: ["KEPT", "KEPT"],
+            envBlock: [],
+            env: { TOKEN: "shared" },
+          },
+        },
+      })}\n`,
+      "utf8",
+    );
+    const env = { KEPT: "kept", DROPPED: "dropped" };
+    const envPrompt = "env KEPT DROPPED TOKEN";
+    const expectedEnv = { KEPT: "kept", TOKEN: "shared" };
+
+    const created = await runCli(["--cwd", cwd, "work", "sessions", "new"], homeDir, { env });
+    assert.equal(created.code, 0, created.stderr);
+    const ensured = await runCli(["--cwd", cwd, "review", "sessions", "ensure"], homeDir, { env });
+    assert.equal(ensured.code, 0, ensured.stderr);
+    for (const agent of ["review", "work"]) {
+      const prompted = await runCli(
+        ["--cwd", cwd, "--format", "quiet", "--ttl", "0.01", agent, "prompt", envPrompt],
+        homeDir,
+        { env },
+      );
+      assert.equal(prompted.code, 0, `${agent}: ${prompted.stderr}`);
+      assert.deepEqual(JSON.parse(prompted.stdout), expectedEnv);
+    }
+
+    // A raw command inherits everything, so it differs from both and is refused.
+    const raw = await runCli(
+      ["--cwd", cwd, "--agent", MOCK_AGENT_COMMAND, "prompt", "echo hi"],
+      homeDir,
+      { env },
+    );
+    assert.notEqual(raw.code, 0);
+    assert.match(raw.stderr, /Agents "(work|review)" and "--agent .+" use the same command/u);
+  });
+});
+
 test("exec subcommand works when disableExec is false", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");

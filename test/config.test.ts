@@ -154,7 +154,7 @@ test("loadResolvedConfig merges global and project config with project priority"
   });
 });
 
-test("an agent with its own environment cannot share a session command with another agent", async () => {
+test("agents sharing a session command need equivalent environment policies", async () => {
   await withTempEnv(async ({ homeDir }) => {
     const cwd = path.join(homeDir, "workspace");
     await fs.mkdir(cwd, { recursive: true });
@@ -204,6 +204,44 @@ test("an agent with its own environment cannot share a session command with anot
     agents = await load({ work: { command: "my-agent", envAllow: [] } });
     assert.throws(check(agents, "my-agent"), /Agents "work" and "my-agent"/u);
     assert.doesNotThrow(check(agents, "other-agent"));
+
+    // Equivalent policies may share: allow and block lists compare as sets, an
+    // empty block list equals none, and a later overlay entry wins.
+    const command = { argv: ["./bin/agent"] };
+    agents = await load({
+      work: { ...command, envAllow: ["B", "A"], env: { TOKEN: "x" } },
+      review: { ...command, envAllow: ["A", "B", "A"], envBlock: [], env: { TOKEN: "x" } },
+    });
+    assert.doesNotThrow(check(agents, "work"));
+    assert.doesNotThrow(check(agents, "review"));
+    agents = await load({ work: { ...command, envBlock: [] }, plain: command });
+    assert.doesNotThrow(check(agents, "work"));
+    assert.doesNotThrow(check(agents, "plain"));
+    // A raw command inherits everything, which equals an empty block list.
+    agents = await load({ work: { command: "my-agent", envBlock: [] } });
+    assert.doesNotThrow(check(agents, "my-agent"));
+
+    // Policies compare as configured: an empty allow list (essentials only)
+    // differs from an omitted one (everything), and overlay values count.
+    agents = await load({ work: { ...command, envAllow: [] }, plain: command });
+    assert.throws(check(agents, "plain"), /Agents "work" and "plain" .*agents\.work sets/u);
+    agents = await load({
+      work: { ...command, env: { TOKEN: "a" } },
+      review: { ...command, env: { TOKEN: "b" } },
+    });
+    assert.throws(check(agents, "work"), /Agents "work" and "review" use the same command/u);
+    agents = await load({
+      work: { ...command, envAllow: ["A"] },
+      review: { ...command, envAllow: ["A"], envBlock: ["A"] },
+    });
+    assert.throws(check(agents, "review"), /Agents "review" and "work"/u);
+
+    // A raw command that agents with different policies use stays ambiguous.
+    agents = await load({
+      plain: { command: "my-agent", envBlock: [] },
+      work: { command: "my-agent", envAllow: [] },
+    });
+    assert.throws(check(agents, "my-agent"), /Agents "work" and "my-agent"/u);
 
     // Replacing the built-in under its own name, or using a distinct command, is fine.
     agents = await load({ claude: { argv: claude, envAllow: [] }, work: isolated });

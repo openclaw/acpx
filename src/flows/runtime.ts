@@ -1,4 +1,5 @@
 import type { AcpClient } from "../acp/client.js";
+import { agentEnvironmentIdentity } from "../acp/inherited-env.js";
 import { InterruptedError, withInterrupt } from "../async-control.js";
 import { promptToDisplayText } from "../prompt-content.js";
 import type { SessionConfiguration } from "../session/configuration.js";
@@ -1054,7 +1055,7 @@ export class FlowRunner {
   ): void {
     const environments = this.bindingEnvironments.get(runDir) ?? new Map<string, string>();
     this.bindingEnvironments.set(runDir, environments);
-    const current = environmentIdentity(prepared.agentProcessEnvironment);
+    const current = agentEnvironmentIdentity(prepared.agentProcessEnvironment);
     const original = environments.get(binding.key);
     if (original === undefined) {
       // A binding loaded from an earlier process: its first user sets the identity.
@@ -1382,26 +1383,4 @@ export class FlowRunner {
       },
     );
   }
-}
-
-/**
- * Comparable identity of an agent environment policy: the allow and block lists
- * as sets and the overlay as the environment it produces. Windows environment
- * names are case-insensitive, and a later overlay entry wins.
- */
-function environmentIdentity(environment: AgentProcessEnvironment | undefined): string {
-  const name = (key: string) => (process.platform === "win32" ? key.toUpperCase() : key);
-  const names = (list: readonly string[] | undefined) =>
-    list === undefined ? null : [...new Set(list.map(name))].toSorted();
-  // An empty block list removes nothing, like an omitted one.
-  const blocked = environment?.agentProcessEnvBlock;
-  const overlay = new Map<string, string>();
-  for (const [key, value] of Object.entries(environment?.agentProcessEnv ?? {})) {
-    overlay.set(name(key), value);
-  }
-  return JSON.stringify([
-    names(environment?.agentProcessEnvAllow),
-    names(blocked?.length ? blocked : undefined),
-    [...overlay].toSorted(([a], [b]) => a.localeCompare(b)),
-  ]);
 }

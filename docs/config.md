@@ -164,12 +164,17 @@ name; `--agent <command>` ignores them. Like authentication, the environment
 belongs to the session's queue owner: a prompt sent to a running owner uses the
 environment that owner started with, so close the session after changing these
 keys. Sessions are identified by agent command and working directory, not agent
-name, so an agent with any of these keys must use a command that no other
-configured or built-in agent uses. Otherwise acpx refuses to start or join a
+name, so agents that use the same command must have equivalent environment
+settings. Settings are compared as configured, not by the values they take from
+the current environment: `envAllow` and `envBlock` as sets of names (an empty
+`envBlock` equals none, while `envAllow: []` differs from no `envAllow`) and
+`env` by the values it sets. Built-in agents and `--agent <command>` count as
+having no settings. When the settings differ, acpx refuses to start or join a
 session with either agent (prompts, `sessions new`/`ensure`, mode, model and
-config changes), including through `--agent` with that command. `exec`,
-inspection and cleanup commands still work. In `acpx flow run`, nodes that share
-a session handle and command must also use the same environment settings.
+config changes), including through `--agent` with that command; give such an
+agent a command that no other agent uses. `exec`, inspection and cleanup
+commands still work. In `acpx flow run`, nodes that share a session handle and
+command must also have equivalent environment settings.
 Give the agent a distinct command, or replace the built-in agent under its own
 name. The check covers the agents of one resolved config. A prompt without an open
 session in its directory can use a session from a parent directory. While that

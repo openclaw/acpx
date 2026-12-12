@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
 import { renderArgvIdentity } from "../acp/client-process.js";
+import { agentEnvironmentIdentity } from "../acp/inherited-env.js";
 import { AGENT_ARGV_REGISTRY, DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
@@ -251,10 +252,6 @@ function parseAgentEnvConfig(
   return config;
 }
 
-function hasAgentEnvConfig(agent: ResolvedAgentConfig): boolean {
-  return agent.envAllow !== undefined || agent.envBlock !== undefined || agent.env !== undefined;
-}
-
 /**
  * Session lookup files records of an earlier built-in default command under the
  * current one, so compare commands after that migration.
@@ -266,8 +263,20 @@ function sessionCommand(command: string): string {
 type SessionCommandEntry = {
   name: string;
   commands: ReadonlySet<string>;
-  ownEnvironment: boolean;
+  /** `agentEnvironmentIdentity` of the entry's envAllow, envBlock and env. */
+  environment: string;
 };
+
+/** Identity of an agent with no environment settings: it inherits everything. */
+const INHERITED_ENVIRONMENT = agentEnvironmentIdentity(undefined);
+
+function configuredEnvironment(agent: ResolvedAgentConfig): string {
+  return agentEnvironmentIdentity({
+    agentProcessEnvAllow: agent.envAllow,
+    agentProcessEnvBlock: agent.envBlock,
+    agentProcessEnv: agent.env,
+  });
+}
 
 /**
  * Configured agents, plus built-in agents that no configured entry replaces.
@@ -278,7 +287,7 @@ function sessionCommandEntries(agents: Record<string, ResolvedAgentConfig>): Ses
   const configured = Object.entries(agents).map(([name, agent]) => ({
     name,
     commands: new Set([sessionCommand(agent.command)]),
-    ownEnvironment: hasAgentEnvConfig(agent),
+    environment: configuredEnvironment(agent),
   }));
   const replaced = new Set(Object.keys(agents).map((name) => normalizeAgentName(name)));
   const builtIn = Object.entries(AGENT_ARGV_REGISTRY)
@@ -286,7 +295,7 @@ function sessionCommandEntries(agents: Record<string, ResolvedAgentConfig>): Ses
     .map(([name, argv]) => ({
       name,
       commands: new Set([argv.join(" "), renderArgvIdentity(argv)].map(sessionCommand)),
-      ownEnvironment: false,
+      environment: INHERITED_ENVIRONMENT,
     }));
   return [...configured, ...builtIn];
 }
@@ -298,10 +307,11 @@ function sharesCommand(a: SessionCommandEntry, b: SessionCommandEntry): boolean 
 /**
  * Sessions and their queue owners are matched by agent command, not agent name.
  * Before an agent starts or joins a persistent session, reject it when another
- * agent uses the same command and either one sets envAllow, envBlock or env:
- * one would otherwise run with the other's environment. `agentName` is the
- * configured entry or built-in name the invocation resolved to, and
- * `agentCommand` the command it launches.
+ * agent uses the same command with a different environment policy (envAllow,
+ * envBlock and env, compared as configured): one would otherwise run with the
+ * other's environment. Agents whose policies are equivalent may share sessions.
+ * `agentName` is the configured entry or built-in name the invocation resolved
+ * to, and `agentCommand` the command it launches.
  */
 export function assertSessionEnvironmentIsolated(
   agents: Record<string, ResolvedAgentConfig>,
@@ -309,25 +319,26 @@ export function assertSessionEnvironmentIsolated(
   agentCommand: string,
 ): void {
   const entries = sessionCommandEntries(agents);
-  // A positional name that is neither configured nor built in runs as a raw command.
+  // A positional name that is neither configured nor built in runs as a raw
+  // command, which inherits the whole environment.
   const self = entries.find((entry) => entry.name === agentName) ?? {
     name: agentName,
     commands: new Set([sessionCommand(agentCommand)]),
-    ownEnvironment: false,
+    environment: INHERITED_ENVIRONMENT,
   };
   const other = entries.find(
     (entry) =>
       entry.name !== self.name &&
-      (self.ownEnvironment || entry.ownEnvironment) &&
+      entry.environment !== self.environment &&
       sharesCommand(self, entry),
   );
   if (!other) {
     return;
   }
-  const owner = self.ownEnvironment ? self : other;
+  const owner = self.environment === INHERITED_ENVIRONMENT ? other : self;
   const peer = owner === self ? other : self;
   throw new Error(
-    `Agents "${owner.name}" and "${peer.name}" use the same command, and agents.${owner.name} sets envAllow, envBlock or env. Agents with the same command share sessions and their environment; give agents.${owner.name} a command that no other agent uses.`,
+    `Agents "${owner.name}" and "${peer.name}" use the same command with different environments: agents.${owner.name} sets envAllow, envBlock or env. Agents with the same command share sessions and their environment; give them equivalent settings or give agents.${owner.name} a command that no other agent uses.`,
   );
 }
 
