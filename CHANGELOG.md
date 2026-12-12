@@ -28,6 +28,7 @@ Repo: https://github.com/openclaw/acpx
 - Terminals: run valid long shell commands and commands with a regular-file prefix through the existing shell fallback when direct launch reports an invalid executable path. Thanks @o98k-ok.
 - Claude: resume persistent sessions after the model is switched back to the adapter's `default` entry by no longer sending `default` as a native Claude model override. Thanks @goutamadwant.
 - Grok Build: retain cached-token authentication for the `grok agent --no-leader stdio` command without removing its launch flag. Thanks @MaktubCN.
+- CodeBuddy: normalize known legacy permission kinds before ACP validation while preserving exact option IDs and rejecting unknown combinations. Thanks @MaktubCN.
 
 ## 0.24.0 - 2026-12-10
 
