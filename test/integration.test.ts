@@ -1318,7 +1318,7 @@ const EXPLICIT_OPENCODE_NPX_ARGV = [
 
 for (const via of ["config argv", "--agent"] as const) {
   test(
-    `integration: explicit OpenCode npx command from ${via} launches unchanged`,
+    `integration: explicit opencode npx command from ${via} launches unchanged`,
     // Raw --agent command strings are not supported on Windows.
     { skip: via === "--agent" && process.platform === "win32" },
     async () => {
