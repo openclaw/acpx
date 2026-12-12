@@ -10,6 +10,7 @@ Repo: https://github.com/openclaw/acpx
 
 - Antigravity: send `--append-system-prompt` and embedded `systemPrompt: { append }` text to Antigravity's own system-prompt slot when the server advertises it, on new, loaded and resumed sessions. Thanks @stealthybear.
 - Embedded runtime: add `listAgentSessions()` and `forkAgentSession()` to list an agent's own native sessions for a workspace (`session/list`) and fork one (`session/fork`) without a runtime store. Agents that do not advertise the capability reject with `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request. Attach the result with `ensureSession({ resumeSessionId })`.
+- Embedded runtime: forward `sessionOptions.disallowedTools` to the Claude adapter as its native tool deny list on new, loaded and resumed sessions, and keep it with the session so reconnects reapply it. Thanks @taras.
 
 ### Fixes
 
