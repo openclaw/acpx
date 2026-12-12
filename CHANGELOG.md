@@ -6,11 +6,16 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.25.0 - 2026-12-12
+
+**Highlights:** List and fork native agent sessions, restrict tools in embedded Claude sessions, and recover more reliably when a turn stalls or a session reconnects.
+
 ### Changes
 
 - Antigravity: send `--append-system-prompt` and embedded `systemPrompt: { append }` text to Antigravity's own system-prompt slot when the server advertises it, on new, loaded and resumed sessions. Thanks @stealthybear.
 - Embedded runtime: add `listAgentSessions()` and `forkAgentSession()` to list an agent's own native sessions for a workspace (`session/list`) and fork one (`session/fork`) without a runtime store. Agents that do not advertise the capability reject with `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request. Attach the result with `ensureSession({ resumeSessionId })`.
 - Embedded runtime: forward `sessionOptions.disallowedTools` to the Claude adapter as its native tool deny list on new, loaded and resumed sessions, and keep it with the session so reconnects reapply it. Thanks @taras.
+- Embedded runtime: pass `retainConnection: true` to `setConfigOption()` to keep a reopened session connected and receive options that arrive after a model change, such as thinking effort. Thanks @sahilsatralkar.
 
 ### Fixes
 
