@@ -277,8 +277,8 @@ test(
       requestId: "active-control-authority",
     });
     const events = (async () => {
-      for await (const event of turn.events) {
-        void event;
+      for await (const _event of turn.events) {
+        // Drain the stream before observing completion.
       }
     })();
     await turn.promptStarted;

@@ -120,8 +120,8 @@ for (const mode of ["idle-eof", "idle-limit-error", "idle-exit", "release-retry"
       mode: "prompt",
       requestId: "resumed-turn",
     });
-    for await (const event of turn.events) {
-      void event;
+    for await (const _event of turn.events) {
+      // Drain the stream before observing completion.
     }
     assert.equal((await turn.result).status, "completed");
     assert.equal(launches.length, 2);

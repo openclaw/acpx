@@ -1924,8 +1924,7 @@ if (disconnectGateDirectory) {
   }, 30_000);
 }
 
-const connection = new AgentSideConnection(
+new AgentSideConnection(
   (agentConnection) => new MockAgent(agentConnection, mockAgentOptions),
   stream,
 );
-void connection;

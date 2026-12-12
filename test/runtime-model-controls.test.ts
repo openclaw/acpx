@@ -118,8 +118,8 @@ for (const active of [false, true]) {
       : undefined;
     const events = turn
       ? (async () => {
-          for await (const event of turn.events) {
-            void event;
+          for await (const _event of turn.events) {
+            // Drain the stream before observing completion.
           }
         })()
       : undefined;

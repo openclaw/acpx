@@ -335,14 +335,12 @@ export async function importSession(
     name: options.name,
   });
 
-  await using scope = await acquireSessionScope({
+  await using _scope = await acquireSessionScope({
     agentCommand: newRecord.agentCommand,
     cwd: absolutePath(newRecord.cwd),
     name: normalizeName(newRecord.name),
   });
-  void scope;
-  await using admission = await acquireSessionImport();
-  void admission;
+  await using _admission = await acquireSessionImport();
   await assertDestinationScopeAvailable(newRecord);
   await assertProviderSessionAvailable(newRecord);
 

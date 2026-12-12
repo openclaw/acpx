@@ -1369,8 +1369,7 @@ export function createOutputFormatter(
       return new QuietOutputFormatter(stdout, stderr);
     default: {
       const exhaustive: never = format;
-      void exhaustive;
-      throw new Error("Unsupported output format");
+      throw new Error(`Unsupported output format: ${exhaustive}`);
     }
   }
 }
