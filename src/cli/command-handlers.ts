@@ -198,9 +198,43 @@ async function findScopedSessionOrThrow(
   return record;
 }
 
+// Single quotes preserve shell metacharacters; Windows hints explicitly target PowerShell.
+function quoteShellArg(value: string): string {
+  if (process.platform === "win32") {
+    return `'${value.replace(/['\u2018\u2019\u201a\u201b]/gu, "$&$&")}'`;
+  }
+  return /^[\w./:=@%+,-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+// A session created by `acpx <name>` belongs to that agent's command, so with an
+// `--agent` override the hint must repeat the override to create a matching session.
+function createSessionCommand(
+  agentName: string | undefined,
+  agentOverride: string | undefined,
+  cwd: string,
+  sessionName: string | undefined,
+): string {
+  const agentArgs =
+    agentOverride === undefined
+      ? agentName
+        ? quoteShellArg(agentName)
+        : undefined
+      : `--agent ${quoteShellArg(agentOverride)}`;
+  return [
+    "acpx",
+    `--cwd ${quoteShellArg(cwd)}`,
+    agentArgs,
+    "sessions new",
+    sessionName ? `--name ${quoteShellArg(sessionName)}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 async function findRoutedSessionOrThrow(
   agentCommand: string,
-  agentName: string,
+  agentName: string | undefined,
+  agentOverride: string | undefined,
   cwd: string,
   sessionName: string | undefined,
 ): Promise<SessionRecord> {
@@ -219,11 +253,9 @@ async function findRoutedSessionOrThrow(
     return record;
   }
 
-  const createCmd = sessionName
-    ? `acpx ${agentName} sessions new --name ${sessionName}`
-    : `acpx ${agentName} sessions new`;
+  const createCmd = createSessionCommand(agentName, agentOverride, cwd, sessionName);
   throw new NoSessionError(
-    `⚠ No acpx session found (searched up to ${walkBoundary}).\nCreate one: ${createCmd}`,
+    `⚠ No acpx session found (searched up to ${walkBoundary}).\nCreate one${process.platform === "win32" ? " (PowerShell 7.3+)" : ""}: ${createCmd}`,
   );
 }
 
@@ -248,7 +280,8 @@ export async function handlePrompt(
   ] = await Promise.all([loadOutputModule(), loadOutputRenderModule(), loadSessionModule()]);
   const record = await findRoutedSessionOrThrow(
     agent.agentCommand,
-    agent.agentName,
+    explicitAgentName,
+    globalFlags.agent,
     agent.cwd,
     resolveSessionNameFromFlags(flags, command),
   );
@@ -505,7 +538,8 @@ export async function handleSetMode(
   const { setSessionMode } = await loadSessionModule();
   const record = await findRoutedSessionOrThrow(
     agent.agentCommand,
-    agent.agentName,
+    explicitAgentName,
+    globalFlags.agent,
     agent.cwd,
     resolveSessionNameFromFlags(flags, command),
   );
@@ -536,7 +570,8 @@ export async function handleSetModel(
   const { setSessionModel } = await loadSessionModule();
   const record = await findRoutedSessionOrThrow(
     agent.agentCommand,
-    agent.agentName,
+    explicitAgentName,
+    globalFlags.agent,
     agent.cwd,
     resolveSessionNameFromFlags(flags, command),
   );
@@ -573,7 +608,8 @@ export async function handleSetConfigOption(
   const { setSessionConfigOption } = await loadSessionModule();
   const record = await findRoutedSessionOrThrow(
     agent.agentCommand,
-    agent.agentName,
+    explicitAgentName,
+    globalFlags.agent,
     agent.cwd,
     resolveSessionNameFromFlags(flags, command),
   );

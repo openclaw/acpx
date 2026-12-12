@@ -21,6 +21,9 @@ Repo: https://github.com/openclaw/acpx
 
 - Dependencies: update fs-safe to 0.29.0 and development tooling, retaining the ACP SDK 1.x line and existing security overrides.
 
+- CLI: repeat the working directory and custom agent command in missing-session hints and quote shell arguments so the suggested command creates the matching session. Thanks @KrasimirKralev.
+- CLI: keep commands usable when a configured agent shares a top-level command name; the agent remains available through the default agent setting. Thanks @JYunth.
+
 ## 0.24.0 - 2026-12-10
 
 **Highlights:** Steer active turns on supported agents, preserve large media and native session titles, and improve restored-image handling, session cleanup, and CLI diagnostics.
