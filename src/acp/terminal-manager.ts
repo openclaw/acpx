@@ -673,7 +673,7 @@ async function spawnTerminalProcess(
     };
   } catch (error) {
     const fallbackCommand =
-      params.args === undefined && isNotFoundSpawnError(error)
+      params.args === undefined && isShellFallbackSpawnError(error)
         ? buildTerminalFallbackSpawnCommand(params.command, params.cwd ?? context.cwd)
         : undefined;
     if (!fallbackCommand) {
@@ -722,8 +722,11 @@ async function spawnAndWait(
   return proc;
 }
 
-function isNotFoundSpawnError(error: unknown): boolean {
-  return error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT";
+const SHELL_FALLBACK_SPAWN_ERROR_CODES = new Set(["ENOENT", "ENAMETOOLONG", "ENOTDIR"]);
+
+function isShellFallbackSpawnError(error: unknown): boolean {
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+  return typeof code === "string" && SHELL_FALLBACK_SPAWN_ERROR_CODES.has(code);
 }
 
 function buildTerminalFallbackSpawnCommand(
