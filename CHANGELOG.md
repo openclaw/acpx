@@ -10,6 +10,7 @@ Repo: https://github.com/openclaw/acpx
 
 - Antigravity: send `--append-system-prompt` and embedded `systemPrompt: { append }` text to Antigravity's own system-prompt slot when the server advertises it, on new, loaded and resumed sessions. Thanks @stealthybear.
 - Embedded runtime: add `listAgentSessions()` and `forkAgentSession()` to list an agent's own native sessions for a workspace (`session/list`) and fork one (`session/fork`) without a runtime store. Agents that do not advertise the capability reject with `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request. Attach the result with `ensureSession({ resumeSessionId })`.
+- Embedded runtime: forward `sessionOptions.disallowedTools` to the Claude adapter as its native tool deny list on new, loaded and resumed sessions, and keep it with the session so reconnects reapply it. Thanks @taras.
 
 ### Fixes
 
@@ -25,6 +26,7 @@ Repo: https://github.com/openclaw/acpx
 - CLI: keep commands usable when a configured agent shares a top-level command name; the agent remains available through the default agent setting. Thanks @JYunth.
 
 - Terminals: run valid long shell commands and commands with a regular-file prefix through the existing shell fallback when direct launch reports an invalid executable path. Thanks @o98k-ok.
+- Claude: resume persistent sessions after the model is switched back to the adapter's `default` entry by no longer sending `default` as a native Claude model override. Thanks @goutamadwant.
 - CLI: send `set <key> <value>` values for non-model controls exactly as typed, including surrounding whitespace; model selectors are still trimmed. Thanks @marcus-beauregard.
 
 ## 0.24.0 - 2026-12-10

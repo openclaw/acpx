@@ -1049,9 +1049,39 @@ for (const scenario of [
     },
   },
   {
+    name: "AcpClient createSession forwards a Claude tool deny list in _meta",
+    options: {
+      agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
+      sessionOptions: { disallowedTools: ["Bash", "WebFetch"] },
+    },
+    meta: {
+      claudeCode: {
+        options: { settingSources: ["project", "local"], disallowedTools: ["Bash", "WebFetch"] },
+      },
+    },
+  },
+  {
+    name: "AcpClient createSession forwards an explicit empty Claude tool deny list in _meta",
+    options: { sessionOptions: { disallowedTools: [] } },
+    meta: { claudeCode: { options: { disallowedTools: [] } } },
+  },
+  {
     name: "AcpClient creates built-in Claude sessions without user settings by default",
     options: { agentCommand: "npx -y @agentclientprotocol/claude-agent-acp" },
     meta: { claudeCode: { options: { settingSources: ["project", "local"] } } },
+  },
+  {
+    name: "AcpClient omits Claude's default model sentinel from session metadata",
+    options: {
+      agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
+      sessionOptions: { model: "default" },
+    },
+    meta: { claudeCode: { options: { settingSources: ["project", "local"] } } },
+  },
+  {
+    name: "AcpClient preserves a non-Claude model named default",
+    options: { sessionOptions: { model: "default" } },
+    meta: { claudeCode: { options: { model: "default" } } },
   },
   {
     name: "AcpClient createSession forwards systemPrompt string in _meta",
@@ -1078,6 +1108,7 @@ for (const scenario of [
   },
 ]) {
   test(scenario.name, async (t) => {
+    pinClaudeUserSettingsOptOut(t);
     const fixture = createClientFixture(t, { client: scenario.options });
     const cwd = path.resolve("/tmp/acpx-client-meta");
     const pending = fixture.track(fixture.client.createSession(cwd));
@@ -1093,10 +1124,17 @@ for (const scenario of [
 
 for (const method of ["load", "resume"] as const) {
   test(`AcpClient ${method} preserves Claude setting isolation and session metadata`, async (t) => {
+    pinClaudeUserSettingsOptOut(t);
     const fixture = createClientFixture(t, {
       client: {
         agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
-        sessionOptions: { allowedTools: ["Read"], maxTurns: 5, systemPrompt: "synthetic" },
+        sessionOptions: {
+          model: "default",
+          allowedTools: ["Read"],
+          disallowedTools: ["Bash"],
+          maxTurns: 5,
+          systemPrompt: "synthetic",
+        },
       },
     });
     const cwd = path.resolve("/tmp/acpx-client-meta");
@@ -1114,7 +1152,12 @@ for (const method of ["load", "resume"] as const) {
       mcpServers: [],
       _meta: {
         claudeCode: {
-          options: { settingSources: ["project", "local"], allowedTools: ["Read"], maxTurns: 5 },
+          options: {
+            settingSources: ["project", "local"],
+            allowedTools: ["Read"],
+            disallowedTools: ["Bash"],
+            maxTurns: 5,
+          },
         },
         systemPrompt: "synthetic",
       },
@@ -3734,6 +3777,19 @@ function makePermissionRequest(
       },
     ],
   };
+}
+
+// Claude session metadata reads ACPX_CLAUDE_INCLUDE_USER_SETTINGS when each request is built.
+function pinClaudeUserSettingsOptOut(t: TestContext): void {
+  const previous = process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+  delete process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+  t.after(() => {
+    if (previous === undefined) {
+      delete process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+    } else {
+      process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS = previous;
+    }
+  });
 }
 
 async function withEnv(
