@@ -1543,7 +1543,6 @@ for (const [connection, modelMetadata, replacingConfig, savedEffort, siblingChan
           legacyModelMetadataPresent: false,
         }),
         setSessionMode: async (sessionId, value) => {
-          assert.equal(connection, "fresh", "legacy mode must remain fresh-only");
           configCalls.push({ sessionId, configId: "mode", value });
         },
         setSessionModel: async (sessionId, value) => {
@@ -1594,9 +1593,7 @@ for (const [connection, modelMetadata, replacingConfig, savedEffort, siblingChan
       assert.equal(result.sessionId, expectedSessionId);
       assert.equal(result.resumed, connection !== "fresh");
       assert.deepEqual(configCalls, [
-        ...(connection === "fresh"
-          ? [{ sessionId: expectedSessionId, configId: "mode", value: "plan" }]
-          : []),
+        { sessionId: expectedSessionId, configId: "mode", value: "plan" },
         ...(shouldSetModel
           ? [{ sessionId: expectedSessionId, configId: "model", value: "gpt-5.4" }]
           : []),

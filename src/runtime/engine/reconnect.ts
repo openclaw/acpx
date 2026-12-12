@@ -202,7 +202,7 @@ async function replayDesiredMode(params: {
     params.replay.acknowledged = true;
     if (params.verbose) {
       process.stderr.write(
-        `[acpx] replayed desired mode ${params.desiredModeId} on fresh ACP session ${params.sessionId} (previous ${params.previousSessionId})\n`,
+        `[acpx] replayed desired mode ${params.desiredModeId} on ACP session ${params.sessionId} (previous ${params.previousSessionId})\n`,
       );
     }
     // A received mode update may remove models; an absent catalog is authoritative.
@@ -213,7 +213,7 @@ async function replayDesiredMode(params: {
   } catch (error) {
     rethrowAuthorityFailure(params.replay, error);
     throw new SessionModeReplayError(
-      `Failed to replay saved session mode ${params.desiredModeId} on fresh ACP session ${params.sessionId}: ${formatErrorMessage(error)}`,
+      `Failed to replay saved session mode ${params.desiredModeId} on ACP session ${params.sessionId}: ${formatErrorMessage(error)}`,
       {
         cause: error instanceof Error ? error : undefined,
         retryable: true,
@@ -702,7 +702,7 @@ async function replaySessionPreferences(
       client: params.client,
       record: params.record,
       sessionId: params.sessionId,
-      desiredModeId: params.createdFreshSession ? params.desiredModeId : undefined,
+      desiredModeId: params.desiredModeId,
       replay,
       previousSessionId: params.originalSessionId,
       timeoutMs: params.timeoutMs,

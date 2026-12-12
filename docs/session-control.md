@@ -78,7 +78,7 @@ Calls ACP `session/set_config_option` with the adapter's config key. Values for 
 
 A config key named `mode` keeps config-option transport; `set-mode` uses the separate legacy mode control. Their saved preferences remain independent. Existing legacy-mode preferences are not reinterpreted as config selections.
 
-After a genuine resume or load, ACPX restores the saved model first when the adapter advertises model controls, then replays saved configuration. An already loaded, reusable session needs no replay. A failed replay stops the operation with an error instead of silently continuing with defaults.
+After a genuine resume or load, ACPX restores an explicitly saved mode first, then the saved model when the adapter advertises model controls, and finally saved configuration. An already loaded, reusable session needs no replay. A failed replay stops the operation with an error instead of silently continuing with defaults.
 
 For applications using `acpx/runtime`, `AcpxRuntime.setConfigOption(...)` returns the native ACP response, including its complete `configOptions`, after saving the accepted state. Use that response to update displayed model and reasoning controls from the same operation, including changed or removed sibling options.
 

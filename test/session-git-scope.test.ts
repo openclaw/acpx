@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { findGitRepositoryRoot, findSessionByDirectoryWalk } from "../src/session/persistence.js";
+import { withNonRepositoryDir } from "./non-repository-test-helpers.js";
 import { makeSessionRecord, withTempHome, writeSessionRecordFile } from "./runtime-test-helpers.js";
 
 const agentCommand = "unused-synthetic-scope-agent";
@@ -85,14 +86,16 @@ test("a nested gitfile repository does not borrow a session from the outer repos
 
 test("directory routing outside a repository remains limited to exact cwd", async () => {
   await withTempHome("acpx-no-git-scope-", async (home) => {
-    const parent = path.join(home, "workspace");
-    const cwd = path.join(parent, "nested");
-    await fs.mkdir(cwd, { recursive: true });
-    await saveSession(home, "parent-session", parent);
-    assert.equal(findGitRepositoryRoot(cwd), undefined);
-    assert.equal(await routedSession(cwd), undefined);
-    await saveSession(home, "exact-session", cwd);
-    assert.equal((await routedSession(cwd))?.acpxRecordId, "exact-session");
+    await withNonRepositoryDir(async (directory) => {
+      const parent = path.join(directory, "workspace");
+      const cwd = path.join(parent, "nested");
+      await fs.mkdir(cwd, { recursive: true });
+      await saveSession(home, "parent-session", parent);
+      assert.equal(findGitRepositoryRoot(cwd), undefined);
+      assert.equal(await routedSession(cwd), undefined);
+      await saveSession(home, "exact-session", cwd);
+      assert.equal((await routedSession(cwd))?.acpxRecordId, "exact-session");
+    });
   });
 });
 

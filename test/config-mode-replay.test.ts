@@ -187,19 +187,14 @@ for (const connection of ["fresh", "load"] as const) {
     await f.controls.setSessionMode("legacy-plan");
     f.calls.length = 0;
     await f.reconnect();
-    assert.deepEqual(
-      f.calls,
-      connection === "fresh"
-        ? [
-            {
-              method: "session/set_mode",
-              sessionId: "fresh-session",
-              key: "mode",
-              value: "legacy-plan",
-            },
-          ]
-        : [],
-    );
+    assert.deepEqual(f.calls, [
+      {
+        method: "session/set_mode",
+        sessionId: connection === "fresh" ? "fresh-session" : "previous-session",
+        key: "mode",
+        value: "legacy-plan",
+      },
+    ]);
     assert.equal(f.record.acpx?.desired_mode_id, "legacy-plan");
     assert.equal(f.record.acpx?.desired_config_options, undefined);
   });
