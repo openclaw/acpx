@@ -42,7 +42,7 @@ These launch profiles identify supported ACP entry points. Follow each agent gui
 | ![Qoder](assets/agents/qoder.png)                       | [Qoder](https://github.com/openclaw/acpx/blob/main/agents/Qoder.md)                      | `qoder`            | `qodercli --acp`                                                             |
 | ![Qwen Code](assets/agents/qwen.png)                    | [Qwen Code](https://github.com/openclaw/acpx/blob/main/agents/Qwen.md)                   | `qwen`             | `qwen --acp`                                                                 |
 | ![Trae](assets/agents/trae.png)                         | [Trae](https://github.com/openclaw/acpx/blob/main/agents/Trae.md)                        | `trae`             | `traecli acp serve`                                                          |
-|                                                         | [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md)                | `mistral-vibe`     | `vibe-acp`                                                                   |
+|                                                         | [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md)                | `vibe`             | `vibe-acp`                                                                   |
 | ![ZeroClaw](assets/agents/zeroclaw.png)                 | [ZeroClaw](https://github.com/openclaw/acpx/blob/main/agents/ZeroClaw.md)                | `zeroclaw`         | `zeroclaw acp`                                                               |
 
 `factory-droid` and `factorydroid` also resolve to the built-in `droid` adapter.

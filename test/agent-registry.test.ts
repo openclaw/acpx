@@ -148,10 +148,10 @@ test("pool built-in runs the Poolside ACP entrypoint", () => {
   assert.equal(resolveAgentCommand("pool"), "pool acp");
 });
 
-test("mistral-vibe uses the dedicated Mistral Vibe ACP executable without arguments", () => {
-  assert.deepEqual(AGENT_ARGV_REGISTRY["mistral-vibe"], ["vibe-acp"]);
-  assert.equal(resolveAgentCommand("mistral-vibe"), "vibe-acp");
-  assert.equal(resolveAgentCommand("vibe"), "vibe");
+test("vibe uses the dedicated Mistral Vibe ACP executable without arguments", () => {
+  assert.deepEqual(AGENT_ARGV_REGISTRY.vibe, ["vibe-acp"]);
+  assert.equal(resolveAgentCommand("vibe"), "vibe-acp");
+  assert.equal(resolveAgentCommand("vibe", { vibe: "vibe" }), "vibe");
 });
 
 test("zeroclaw built-in launches the native ZeroClaw ACP server", () => {
@@ -188,7 +188,6 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "kimi",
     "kiro",
     "mcode",
-    "mistral-vibe",
     "mux",
     "octomind",
     "opencode",
@@ -196,6 +195,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "qoder",
     "qwen",
     "trae",
+    "vibe",
     "zeroclaw",
   ]);
 });

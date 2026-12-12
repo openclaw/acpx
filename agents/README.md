@@ -31,7 +31,7 @@ Built-in agents:
 - `qoder -> qodercli --acp`
 - `qwen -> qwen --acp`
 - `trae -> traecli acp serve`
-- `mistral-vibe -> vibe-acp`
+- `vibe -> vibe-acp`
 - `zeroclaw -> zeroclaw acp`
 
 Harness-specific docs in this directory:
@@ -65,5 +65,5 @@ Harness-specific docs in this directory:
 - [Qoder](Qoder.md): built-in `qoder -> qodercli --acp`
 - [Qwen](Qwen.md): built-in `qwen -> qwen --acp`
 - [Trae](Trae.md): built-in `trae -> traecli acp serve`
-- [Mistral Vibe](Vibe.md): built-in `mistral-vibe -> vibe-acp`
+- [Mistral Vibe](Vibe.md): built-in `vibe -> vibe-acp`
 - [ZeroClaw](ZeroClaw.md): built-in `zeroclaw -> zeroclaw acp`

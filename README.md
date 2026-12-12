@@ -80,7 +80,7 @@ These built-in launch profiles share one command shape. Each guide covers the re
 | ![Qoder](https://raw.githubusercontent.com/openclaw/acpx/main/docs/assets/agents/qoder.png)                       | [Qoder](https://github.com/openclaw/acpx/blob/main/agents/Qoder.md)                      | `acpx qoder …`            |
 | ![Qwen Code](https://raw.githubusercontent.com/openclaw/acpx/main/docs/assets/agents/qwen.png)                    | [Qwen Code](https://github.com/openclaw/acpx/blob/main/agents/Qwen.md)                   | `acpx qwen …`             |
 | ![Trae](https://raw.githubusercontent.com/openclaw/acpx/main/docs/assets/agents/trae.png)                         | [Trae](https://github.com/openclaw/acpx/blob/main/agents/Trae.md)                        | `acpx trae …`             |
-|                                                                                                                   | [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md)                | `acpx mistral-vibe …`     |
+|                                                                                                                   | [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md)                | `acpx vibe …`             |
 | ![ZeroClaw](https://raw.githubusercontent.com/openclaw/acpx/main/docs/assets/agents/zeroclaw.png)                 | [ZeroClaw](https://github.com/openclaw/acpx/blob/main/agents/ZeroClaw.md)                | `acpx zeroclaw …`         |
 
 Need another ACP server? Use `acpx --agent '<command>' …` or configure a [custom agent](docs/custom-agents.md). See the [agent registry](docs/agents.md) for adapter commands and aliases. [Logo credits](docs/assets/agents/README.md).

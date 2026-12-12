@@ -1272,22 +1272,13 @@ test("integration: built-in deepseek-harness resolves to dsh --profile acp", asy
   });
 });
 
-test("integration: built-in mistral-vibe agent launches its native ACP server", async () => {
+test("integration: built-in vibe agent launches its native ACP server", async () => {
   await withTempHome(async (homeDir) => {
     const binDir = path.join(homeDir, "vibe bin");
     await fs.mkdir(binDir);
     await writeFakeHarnessAgent(binDir, "vibe-acp");
     const result = await runCli(
-      [
-        "--approve-all",
-        "--cwd",
-        homeDir,
-        "--format",
-        "quiet",
-        "mistral-vibe",
-        "exec",
-        "echo hello",
-      ],
+      ["--approve-all", "--cwd", homeDir, "--format", "quiet", "vibe", "exec", "echo hello"],
       homeDir,
       { env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}` } },
     );

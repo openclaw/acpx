@@ -113,7 +113,7 @@ Friendly agent names resolve to commands:
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.
 - `qwen` -> `qwen --acp` (Qwen Code, distinct from QwenWork; see the [Qwen Code guide](https://github.com/openclaw/acpx/blob/main/agents/Qwen.md) for text filesystem delegation and native file discovery)
 - `trae` -> `traecli acp serve`
-- `mistral-vibe` -> `vibe-acp` (install and authenticate [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md) first)
+- `vibe` -> `vibe-acp` (install and authenticate [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md) first)
 - `zeroclaw` -> `zeroclaw acp`
 
 Rules:
