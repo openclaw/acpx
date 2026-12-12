@@ -67,9 +67,10 @@ function sessionInfoStatusText(payload: Record<string, unknown>): string {
   return asTrimmedString(payload.summary) || asTrimmedString(payload.message) || "session updated";
 }
 
-function compactionStatusText(payload: Record<string, unknown>): string {
-  const status = asTrimmedString(payload.status);
-  // Summary chunks carry no status.
+function compactionStatusText(compaction: AcpRuntimeCompaction): string {
+  // Read the normalized event: summary chunks carry no status, even when the
+  // wire payload has an extra one.
+  const status = compaction.status?.trim();
   return status ? `compaction ${status}` : "compaction summary";
 }
 
@@ -643,7 +644,7 @@ function compactionUpdateEvent(
   if (!compaction) {
     return null;
   }
-  return { type: "status", text: compactionStatusText(payload), tag, compaction };
+  return { type: "status", text: compactionStatusText(compaction), tag, compaction };
 }
 
 function normalizeCompactionPayload(

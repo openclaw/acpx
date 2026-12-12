@@ -911,6 +911,22 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     },
   );
 
+  // A summary chunk never reports a lifecycle status, even with an extra field.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c1",
+      status: "completed",
+      content: { type: "text", text: "more" },
+    }),
+    {
+      type: "status",
+      text: "compaction summary",
+      tag: "compaction_summary_chunk",
+      compaction: { compactionId: "c1", summary: "more" },
+    },
+  );
+
   // Unknown statuses are preserved for generic display; malformed updates are dropped.
   assert.deepEqual(
     eventFromSessionUpdate({
