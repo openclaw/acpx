@@ -430,53 +430,57 @@ for (const launch of [
   { agentCommand: "grok", agentArgv: ["/opt/bin/grok", "agent", "--no-leader", "stdio"] },
   { agentCommand: "grok", agentArgv: ["C:\\tools\\grok.exe", "agent", "--no-leader", "stdio"] },
 ]) {
-  test(`AcpClient selects Grok Build cached_token for ${JSON.stringify(launch)}`, async () => {
-    await withEnv(
-      {
-        XAI_API_KEY: undefined,
-        ACPX_AUTH_CACHED_TOKEN: undefined,
-      },
-      async () => {
-        const client = makeClient(launch);
-        const internals = asInternals(client);
+  // Raw command strings are rejected on Windows; the argv rows cover that platform.
+  const rawCommandOnWindows = !("agentArgv" in launch) && process.platform === "win32";
+  test(
+    `AcpClient selects Grok Build cached_token for ${JSON.stringify(launch)}`,
+    { skip: rawCommandOnWindows },
+    async () => {
+      await withEnv(
+        {
+          XAI_API_KEY: undefined,
+          ACPX_AUTH_CACHED_TOKEN: undefined,
+        },
+        async () => {
+          const client = makeClient(launch);
+          const internals = asInternals(client);
 
-        const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
-        assert.deepEqual(selection, {
-          methodId: "cached_token",
-          source: "agent",
-        });
+          const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
+          assert.deepEqual(selection, {
+            methodId: "cached_token",
+            source: "agent",
+          });
 
-        let authenticatedMethod: string | undefined;
-        await internals.authenticateIfRequired?.(
-          {
-            agent: {
-              request: async (method: string, { methodId }: { methodId: string }) => {
-                assert.equal(method, "authenticate");
-                authenticatedMethod = methodId;
+          let authenticatedMethod: string | undefined;
+          await internals.authenticateIfRequired?.(
+            {
+              agent: {
+                request: async (method: string, { methodId }: { methodId: string }) => {
+                  assert.equal(method, "authenticate");
+                  authenticatedMethod = methodId;
+                },
               },
             },
-          },
-          [{ id: "cached_token" }],
-        );
+            [{ id: "cached_token" }],
+          );
 
-        assert.equal(authenticatedMethod, "cached_token");
-      },
-    );
-  });
+          assert.equal(authenticatedMethod, "cached_token");
+        },
+      );
+    },
+  );
 }
 
 test("Grok cached-token authentication remains scoped to supported ACP commands", async () => {
   await withEnv({ ACPX_AUTH_CACHED_TOKEN: undefined }, async () => {
-    for (const agentCommand of [
-      "custom-agent agent --no-leader stdio",
-      "grok agent --no-leader chat",
-      "grok agent --unknown stdio",
-      "grok agent --model stdio",
+    for (const agentArgv of [
+      ["custom-agent", "agent", "--no-leader", "stdio"],
+      ["grok", "agent", "--no-leader", "chat"],
+      ["grok", "agent", "--unknown", "stdio"],
+      ["grok", "agent", "--model", "stdio"],
     ]) {
-      assert.equal(
-        asInternals(makeClient({ agentCommand })).selectAuthMethod?.([{ id: "cached_token" }]),
-        undefined,
-      );
+      const client = makeClient({ agentCommand: agentArgv.join(" "), agentArgv });
+      assert.equal(asInternals(client).selectAuthMethod?.([{ id: "cached_token" }]), undefined);
     }
   });
 });
