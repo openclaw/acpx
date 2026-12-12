@@ -19,6 +19,8 @@ Repo: https://github.com/openclaw/acpx
 
 - Embedded runtime: preserve a tool's title when a status-only update omits it, so hosts can merge progress without replacing the original name. Thanks @digitalfrost84.
 
+- Dependencies: update fs-safe to 0.29.0 and development tooling, retaining the ACP SDK 1.x line and existing security overrides.
+
 ## 0.24.0 - 2026-12-10
 
 **Highlights:** Steer active turns on supported agents, preserve large media and native session titles, and improve restored-image handling, session cleanup, and CLI diagnostics.
