@@ -334,6 +334,10 @@ export type AcpRuntimeEvent =
       tag?: AcpSessionUpdateTag;
       toolCallId?: string;
       status?: string;
+      /**
+       * Omitted on `tool_call_update` events when the agent did not include a
+       * new title, so hosts can preserve the title from the initial `tool_call`.
+       */
       title?: string;
       kind?: ToolKind;
       locations?: ToolCallLocation[];
