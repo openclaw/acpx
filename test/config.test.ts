@@ -168,6 +168,14 @@ test("an agent with its own environment cannot share its command with another ag
     await write({ "claude-work": { argv: claude, envAllow: [] } });
     await assert.rejects(loadResolvedConfig(cwd), /agents\.claude-work: .*agent "claude"/u);
 
+    // An earlier built-in default command is filed under the current one.
+    await write({ "gemini-work": { command: "gemini", envAllow: [] } });
+    await assert.rejects(loadResolvedConfig(cwd), /agents\.gemini-work: .*agent "gemini"/u);
+
+    // An alias does not replace the built-in it names.
+    await write({ "factory-droid": { argv: AGENT_ARGV_REGISTRY.droid, envAllow: [] } });
+    await assert.rejects(loadResolvedConfig(cwd), /agents\.factory-droid: .*agent "droid"/u);
+
     // Replacing the built-in under its own name, or using a distinct command, is fine.
     await write({ claude: { argv: claude, envAllow: [] }, work: isolated });
     assert.deepEqual(Object.keys((await loadResolvedConfig(cwd)).agents).toSorted(), [

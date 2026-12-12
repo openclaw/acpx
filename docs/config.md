@@ -156,8 +156,10 @@ control what a configured agent receives:
   applied. Like `auth`, values written here are stored in plain text; keep
   secrets out of project `.acpxrc.json` files that are committed.
 
-The same policy applies to probes and to terminals the agent starts, including
-agents used by `acpx flow run`. These keys apply only to agents selected by
+The same policy applies to probes and to agents used by `acpx flow run`.
+Terminals the agent starts follow `envAllow` and `envBlock`; `env` values are
+set on the agent process only, and a terminal receives them only when the agent
+passes them in its terminal request. These keys apply only to agents selected by
 name; `--agent <command>` ignores them. Like authentication, the environment
 belongs to the session's queue owner: a prompt sent to a running owner uses the
 environment that owner started with, so close the session after changing these
@@ -165,6 +167,10 @@ keys. Sessions are identified by agent command and working directory, not agent
 name, so an agent with any of these keys must use a command that no other
 configured or built-in agent uses; acpx rejects the config otherwise. Give the
 agent a distinct command, or replace the built-in agent under its own name.
+The check covers the agents of one resolved config. A prompt without an open
+session in its directory can use a session from a parent directory, and that
+session keeps the environment it started with; use a distinct command per
+environment when project configs in nested directories differ.
 
 ## Authentication
 

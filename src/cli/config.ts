@@ -3,11 +3,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { renderArgvIdentity } from "../acp/client-process.js";
+import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
 import {
   AGENT_ARGV_REGISTRY,
   DEFAULT_AGENT_NAME,
   normalizeAgentName,
-  resolveCanonicalAgentName,
 } from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
@@ -259,15 +259,27 @@ function hasAgentEnvConfig(agent: ResolvedAgentConfig): boolean {
   return agent.envAllow !== undefined || agent.envBlock !== undefined || agent.env !== undefined;
 }
 
-/** Session commands of built-in agents that no configured entry replaces. */
+/**
+ * Session commands of built-in agents that no configured entry replaces. Only a
+ * configured entry under the built-in's own name replaces it; an alias such as
+ * `factory-droid` is a separate agent next to the built-in `droid`.
+ */
 function builtInAgentCommands(agents: Record<string, ResolvedAgentConfig>): [string, string][] {
-  const replaced = new Set(Object.keys(agents).map((name) => resolveCanonicalAgentName(name)));
+  const replaced = new Set(Object.keys(agents).map((name) => normalizeAgentName(name)));
   return Object.entries(AGENT_ARGV_REGISTRY)
     .filter(([name]) => !replaced.has(name))
     .flatMap(([name, argv]): [string, string][] => [
       [name, argv.join(" ")],
       [name, renderArgvIdentity(argv)],
     ]);
+}
+
+/**
+ * Session lookup files records of an earlier built-in default command under the
+ * current one, so compare commands after that migration.
+ */
+function sessionCommand(command: string): string {
+  return canonicalAgentCommand(command);
 }
 
 /**
@@ -280,12 +292,13 @@ function assertAgentEnvironmentsIsolated(agents: Record<string, ResolvedAgentCon
   const commands: [string, string][] = [
     ...Object.entries(agents).map(([name, agent]): [string, string] => [name, agent.command]),
     ...builtInAgentCommands(agents),
-  ];
+  ].map(([name, command]): [string, string] => [name, sessionCommand(command)]);
   for (const [name, agent] of Object.entries(agents)) {
     if (!hasAgentEnvConfig(agent)) {
       continue;
     }
-    const shared = commands.find(([other, command]) => other !== name && command === agent.command);
+    const own = sessionCommand(agent.command);
+    const shared = commands.find(([other, command]) => other !== name && command === own);
     if (shared) {
       throw new Error(
         `Invalid config agents.${name}: envAllow, envBlock and env need a command that no other agent uses, but agent "${shared[0]}" has the same command. Agents with the same command share sessions and their environment.`,
