@@ -3,7 +3,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { renderArgvIdentity } from "../acp/client-process.js";
-import { DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
+import {
+  AGENT_ARGV_REGISTRY,
+  DEFAULT_AGENT_NAME,
+  normalizeAgentName,
+  resolveCanonicalAgentName,
+} from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
   AuthPolicy,
@@ -250,6 +255,45 @@ function parseAgentEnvConfig(
   return config;
 }
 
+function hasAgentEnvConfig(agent: ResolvedAgentConfig): boolean {
+  return agent.envAllow !== undefined || agent.envBlock !== undefined || agent.env !== undefined;
+}
+
+/** Session commands of built-in agents that no configured entry replaces. */
+function builtInAgentCommands(agents: Record<string, ResolvedAgentConfig>): [string, string][] {
+  const replaced = new Set(Object.keys(agents).map((name) => resolveCanonicalAgentName(name)));
+  return Object.entries(AGENT_ARGV_REGISTRY)
+    .filter(([name]) => !replaced.has(name))
+    .flatMap(([name, argv]): [string, string][] => [
+      [name, argv.join(" ")],
+      [name, renderArgvIdentity(argv)],
+    ]);
+}
+
+/**
+ * Sessions and their queue owners are matched by agent command, not agent name.
+ * An agent with its own environment therefore needs a command no other agent
+ * uses, or the other agent would run with that environment, and this agent
+ * with the other's.
+ */
+function assertAgentEnvironmentsIsolated(agents: Record<string, ResolvedAgentConfig>): void {
+  const commands: [string, string][] = [
+    ...Object.entries(agents).map(([name, agent]): [string, string] => [name, agent.command]),
+    ...builtInAgentCommands(agents),
+  ];
+  for (const [name, agent] of Object.entries(agents)) {
+    if (!hasAgentEnvConfig(agent)) {
+      continue;
+    }
+    const shared = commands.find(([other, command]) => other !== name && command === agent.command);
+    if (shared) {
+      throw new Error(
+        `Invalid config agents.${name}: envAllow, envBlock and env need a command that no other agent uses, but agent "${shared[0]}" has the same command. Agents with the same command share sessions and their environment.`,
+      );
+    }
+  }
+}
+
 function parseEnvNames(value: unknown, key: string, sourcePath: string): string[] {
   if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
     throw new Error(`Invalid config ${key} in ${sourcePath}: expected array of strings`);
@@ -466,6 +510,7 @@ export async function loadResolvedConfig(
     ...parseAgents(globalConfig?.agents, globalPath),
     ...parseAgents(projectConfig?.agents, projectPath),
   };
+  assertAgentEnvironmentsIsolated(agents);
   const auth = {
     ...parseAuth(globalConfig?.auth, globalPath),
     ...parseAuth(projectConfig?.auth, projectPath),

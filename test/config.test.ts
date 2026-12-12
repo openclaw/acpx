@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { resolveAgentCommandParts, splitCommandLine } from "../src/acp/client-process.js";
+import { AGENT_ARGV_REGISTRY } from "../src/agent-registry.js";
 import { initGlobalConfigFile, loadResolvedConfig, toConfigDisplay } from "../src/cli/config.js";
 
 test("config preserves prototype property names through loading and display", async () => {
@@ -145,6 +146,34 @@ test("loadResolvedConfig merges global and project config with project priority"
     ]);
     assert.equal(config.hasGlobalConfig, true);
     assert.equal(config.hasProjectConfig, true);
+  });
+});
+
+test("an agent with its own environment cannot share its command with another agent", async () => {
+  await withTempEnv(async ({ homeDir }) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    const write = async (agents: Record<string, unknown>) =>
+      await fs.writeFile(path.join(cwd, ".acpxrc.json"), JSON.stringify({ agents }));
+    const isolated = { argv: ["./bin/agent"], env: { TOKEN: "work" } };
+
+    await write({ work: isolated, personal: { argv: ["./bin/agent"], env: { TOKEN: "home" } } });
+    await assert.rejects(loadResolvedConfig(cwd), /agents\.work: .*agent "personal"/u);
+
+    await write({ work: isolated, plain: { argv: ["./bin/agent"] } });
+    await assert.rejects(loadResolvedConfig(cwd), /agents\.work: .*agent "plain"/u);
+
+    // A built-in agent with the same command would share the session too.
+    const claude = AGENT_ARGV_REGISTRY.claude;
+    await write({ "claude-work": { argv: claude, envAllow: [] } });
+    await assert.rejects(loadResolvedConfig(cwd), /agents\.claude-work: .*agent "claude"/u);
+
+    // Replacing the built-in under its own name, or using a distinct command, is fine.
+    await write({ claude: { argv: claude, envAllow: [] }, work: isolated });
+    assert.deepEqual(Object.keys((await loadResolvedConfig(cwd)).agents).sort(), [
+      "claude",
+      "work",
+    ]);
   });
 });
 

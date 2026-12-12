@@ -3658,8 +3658,9 @@ test("exec subcommand works when disableExec is false", async () => {
           disableExec: false,
           agents: {
             codex: { command: MOCK_AGENT_COMMAND },
+            // An agent with its own environment needs a command no other agent uses.
             isolated: {
-              command: MOCK_AGENT_COMMAND,
+              command: `${MOCK_AGENT_COMMAND} --supports-close-session`,
               envAllow: ["KEPT", "BLOCKED"],
               envBlock: ["BLOCKED"],
               env: { INJECTED: "from-config" },
