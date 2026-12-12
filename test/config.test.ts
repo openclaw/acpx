@@ -163,8 +163,11 @@ test("an agent with its own environment cannot share a session command with anot
       // Loading never rejects; only session use of an affected agent does.
       return (await loadResolvedConfig(cwd)).agents;
     };
-    const check = (agents: Awaited<ReturnType<typeof load>>, name: string) => () =>
-      assertSessionEnvironmentIsolated(agents, name);
+    // Configured and built-in names resolve by name; other names run as raw commands.
+    const check =
+      (agents: Awaited<ReturnType<typeof load>>, name: string, command = name) =>
+      () =>
+        assertSessionEnvironmentIsolated(agents, name, command);
     const isolated = { argv: ["./bin/agent"], env: { TOKEN: "work" } };
 
     let agents = await load({
@@ -196,6 +199,11 @@ test("an agent with its own environment cannot share a session command with anot
     // An alias does not replace the built-in it names.
     agents = await load({ "factory-droid": { argv: AGENT_ARGV_REGISTRY.droid, envAllow: [] } });
     assert.throws(check(agents, "factory-droid"), /Agents "factory-droid" and "droid"/u);
+
+    // A positional raw command that a configured agent with an environment uses.
+    agents = await load({ work: { command: "my-agent", envAllow: [] } });
+    assert.throws(check(agents, "my-agent"), /Agents "work" and "my-agent"/u);
+    assert.doesNotThrow(check(agents, "other-agent"));
 
     // Replacing the built-in under its own name, or using a distinct command, is fine.
     agents = await load({ claude: { argv: claude, envAllow: [] }, work: isolated });

@@ -238,6 +238,13 @@ test("flow run checks agent environment isolation only for agents its ACP nodes 
     const computeOnly = await run("compute-only", 'compute({run: () => "done"})');
     assert.equal(computeOnly.status, 0, computeOnly.stderr || computeOnly.stdout);
 
+    // An isolated node runs one-shot and joins no session.
+    const isolated = await run(
+      "isolated",
+      'acp({profile: "work", session: {isolated: true}, prompt: () => "hi"})',
+    );
+    assert.doesNotMatch(isolated.stderr + isolated.stdout, /use the same command/u);
+
     const shared = await run("shared", 'acp({profile: "plain", prompt: () => "hi"})');
     assert.notEqual(shared.status, 0);
     // JSON output escapes the quotes.

@@ -300,23 +300,28 @@ function sharesCommand(a: SessionCommandEntry, b: SessionCommandEntry): boolean 
  * Before an agent starts or joins a persistent session, reject it when another
  * agent uses the same command and either one sets envAllow, envBlock or env:
  * one would otherwise run with the other's environment. `agentName` is the
- * configured entry or built-in name the invocation resolved to.
+ * configured entry or built-in name the invocation resolved to, and
+ * `agentCommand` the command it launches.
  */
 export function assertSessionEnvironmentIsolated(
   agents: Record<string, ResolvedAgentConfig>,
   agentName: string,
+  agentCommand: string,
 ): void {
   const entries = sessionCommandEntries(agents);
-  const self = entries.find((entry) => entry.name === agentName);
-  const other =
-    self &&
-    entries.find(
-      (entry) =>
-        entry.name !== self.name &&
-        (self.ownEnvironment || entry.ownEnvironment) &&
-        sharesCommand(self, entry),
-    );
-  if (!self || !other) {
+  // A positional name that is neither configured nor built in runs as a raw command.
+  const self = entries.find((entry) => entry.name === agentName) ?? {
+    name: agentName,
+    commands: new Set([sessionCommand(agentCommand)]),
+    ownEnvironment: false,
+  };
+  const other = entries.find(
+    (entry) =>
+      entry.name !== self.name &&
+      (self.ownEnvironment || entry.ownEnvironment) &&
+      sharesCommand(self, entry),
+  );
+  if (!other) {
     return;
   }
   const owner = self.ownEnvironment ? self : other;

@@ -648,6 +648,7 @@ export function resolveSessionAgentInvocation(
     assertSessionEnvironmentIsolated(
       config.agents,
       configuredAgentName(agent.agentName, config) ?? resolveCanonicalAgentName(agent.agentName),
+      agent.agentCommand,
     );
   }
   return agent;

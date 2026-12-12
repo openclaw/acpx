@@ -86,10 +86,15 @@ export async function handleFlowRun(
   printFlowRunResult(result, globalFlags);
 }
 
-/** Distinct agent profiles of ACP nodes; `undefined` stands for the default agent. */
+/**
+ * Distinct agent profiles of persistent ACP nodes; `undefined` stands for the
+ * default agent. Isolated nodes run one-shot and share no session.
+ */
 function flowAgentProfiles(flow: FlowDefinition): Set<string | undefined> {
   return new Set(
-    Object.values(flow.nodes).flatMap((node) => (node.nodeType === "acp" ? [node.profile] : [])),
+    Object.values(flow.nodes).flatMap((node) =>
+      node.nodeType === "acp" && node.session?.isolated !== true ? [node.profile] : [],
+    ),
   );
 }
 
