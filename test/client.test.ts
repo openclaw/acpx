@@ -552,6 +552,86 @@ for (const agentName of ["antigravity-acp", "Antigravity ACP Server"]) {
   }
 }
 
+for (const identity of [
+  { agentCommand: "codebuddy --acp" },
+  {
+    agentCommand: "C:\\tools\\codebuddy.cmd --acp",
+    agentArgv: ["C:\\tools\\codebuddy.cmd", "--acp"],
+  },
+  { agentName: "CodeBuddy" },
+]) {
+  for (const selected of ["allow_once", "allow_session", "deny"]) {
+    test(`CodeBuddy legacy permission kinds preserve ${selected} for ${JSON.stringify(identity)}`, async (t) => {
+      let received: RequestPermissionRequest["options"] | undefined;
+      const fixture = createClientFixture(t, {
+        client: {
+          ...identity,
+          onPermissionRequest: async (request) => {
+            received = request.raw.options;
+            return { outcome: "selected", optionId: selected };
+          },
+        },
+      });
+      if (identity.agentName) {
+        asInternals(fixture.client).initResult = {
+          agentInfo: { name: identity.agentName, version: "1.0.0" },
+        };
+      }
+      const options = [
+        { optionId: "allow_once", kind: "allow", name: "Once" },
+        { optionId: "allow_session", kind: "allow", name: "Session" },
+        { optionId: "deny", kind: "reject", name: "Deny" },
+      ];
+      await fixture.send({
+        jsonrpc: "2.0",
+        id: "legacy-permission",
+        method: "session/request_permission",
+        params: { ...makePermissionRequest("legacy", "edit"), options },
+      });
+      const response = await fixture.response("legacy-permission");
+      assert("result" in response);
+      assert.deepEqual(response.result, { outcome: { outcome: "selected", optionId: selected } });
+      assert.deepEqual(received, [
+        { ...options[0], kind: "allow_once" },
+        { ...options[1], kind: "allow_always" },
+        { ...options[2], kind: "reject_once" },
+      ]);
+      assert.equal(options[0].kind, "allow");
+    });
+  }
+}
+
+for (const scenario of [
+  { command: "some-codebuddy-wrapper --acp", optionId: "allow_once", kind: "allow" },
+  { command: "codebuddy --acp", optionId: "unknown", kind: "allow" },
+  { command: "codebuddy --acp", optionId: "deny", kind: "allow" },
+]) {
+  test(`CodeBuddy compatibility rejects unrecognized legacy permission ${JSON.stringify(scenario)}`, async (t) => {
+    let called = false;
+    const fixture = createClientFixture(t, {
+      client: {
+        agentCommand: scenario.command,
+        onPermissionRequest: async () => {
+          called = true;
+          return { outcome: "allow_once" };
+        },
+      },
+    });
+    await fixture.send({
+      jsonrpc: "2.0",
+      id: "invalid-permission",
+      method: "session/request_permission",
+      params: {
+        ...makePermissionRequest("legacy", "edit"),
+        options: [{ optionId: scenario.optionId, kind: scenario.kind, name: "Unknown" }],
+      },
+    });
+    const response = await fixture.response("invalid-permission");
+    assert("error" in response);
+    assert.equal(called, false);
+  });
+}
+
 test("AcpClient handlePermissionRequest short-circuits cancels and tracks unavailable prompts", async () => {
   const client = makeClient({
     permissionMode: "approve-reads",
@@ -1268,6 +1348,68 @@ for (const scenario of [
       await pending;
     });
   }
+}
+
+for (const method of ["load", "resume"] as const) {
+  for (const scenario of [
+    {
+      command: "openclaw acp",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: "acp-bridge:12ab3456-7890-1234-abcd-123456789abc",
+    },
+    {
+      command: "openclaw acp --session agent:main:custom",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "openclaw acp --session-label=review",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "custom-launcher",
+      name: "openclaw-acp",
+      id: "agent:main:review",
+      key: "agent:main:review",
+    },
+  ]) {
+    test(`AcpClient OpenClaw ${method} strictly resumes ${scenario.id}`, async (t) => {
+      const fixture = createClientFixture(t, { client: { agentCommand: scenario.command } });
+      asInternals(fixture.client).initResult = {
+        agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+        ...(scenario.name ? { agentInfo: { name: scenario.name, version: "test" } } : {}),
+      };
+      const cwd = path.resolve("/tmp/acpx-openclaw");
+      const pending = fixture.track(
+        method === "load"
+          ? fixture.client.loadSession(scenario.id, cwd)
+          : fixture.client.resumeSession(scenario.id, cwd),
+      );
+      const request = await fixture.message(0);
+      assert("method" in request);
+      assert.equal(request.method, "session/resume");
+      assert.deepEqual(request.params, {
+        sessionId: scenario.id,
+        cwd,
+        mcpServers: [],
+        _meta: { ...(scenario.key ? { sessionKey: scenario.key } : {}), requireExisting: true },
+      });
+      await fixture.reply(request, {});
+      await pending;
+    });
+  }
+  test(`AcpClient OpenClaw ${method} rejects agents without resume support`, async (t) => {
+    const fixture = createClientFixture(t, { client: { agentCommand: "openclaw acp" } });
+    asInternals(fixture.client).initResult = { agentCapabilities: { loadSession: true } };
+    await assert.rejects(
+      method === "load"
+        ? fixture.client.loadSession("existing")
+        : fixture.client.resumeSession("existing"),
+      /OpenClaw.*session\/resume/u,
+    );
+    assert.equal(fixture.messages.length, 0);
+  });
 }
 
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {

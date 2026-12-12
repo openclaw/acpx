@@ -84,7 +84,7 @@ If prompt text is omitted and stdin is piped, `acpx` reads prompt text from stdi
 Friendly agent names resolve to commands:
 
 - `pi` -> `npx --package=pi-acp -- pi-acp` (ACPX-owned package range; see `agents/Pi.md`)
-- `openclaw` -> `openclaw acp` (see the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md))
+- `openclaw` -> `openclaw acp`. Existing sessions require advertised `session/resume` support and are restored with `requireExisting`; failed recovery never creates a replacement session. See the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md).
 - `codex` -> `npx -y --package=@agentclientprotocol/codex-acp -- codex-acp` (ACPX-owned package range)
 - `claude` -> `npx -y --package=@agentclientprotocol/claude-agent-acp -- claude-agent-acp` (ACPX-owned package range; see `agents/Claude.md`)
 - `gemini` -> `gemini --acp`
@@ -438,6 +438,12 @@ listing it in the allowlist and leaving it off the blocklist, or pass it as an
 `ACPX_AUTH_*` grant (for Grok Build, `ACPX_AUTH_XAI_API_KEY`). See
 [`docs/runtime-environment.md`](https://github.com/openclaw/acpx/blob/main/docs/runtime-environment.md)
 and [`agents/GrokBuild.md`](https://github.com/openclaw/acpx/blob/main/agents/GrokBuild.md).
+
+## CodeBuddy permission compatibility
+
+For custom `codebuddy --acp` commands, ACPX normalizes known legacy permission
+kinds while preserving the agent’s option IDs. Unknown kinds are not guessed;
+see [the CodeBuddy guide](https://github.com/openclaw/acpx/blob/main/agents/CodeBuddy.md).
 
 ## Devin ACP compatibility
 
