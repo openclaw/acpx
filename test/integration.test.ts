@@ -1307,6 +1307,60 @@ for (const installed of [true, false]) {
   });
 }
 
+const EXPLICIT_OPENCODE_NPX_ARGV = [
+  "npx",
+  "-y",
+  "--package=opencode-ai@latest",
+  "--",
+  "opencode",
+  "acp",
+];
+
+for (const via of ["config argv", "--agent"] as const) {
+  test(
+    `integration: explicit OpenCode npx command from ${via} launches unchanged`,
+    // Raw --agent command strings are not supported on Windows.
+    { skip: via === "--agent" && process.platform === "win32" },
+    async () => {
+      await withTempHome(async (homeDir) => {
+        const binDir = path.join(homeDir, "opencode bin");
+        await fs.mkdir(binDir);
+        const opencodeLog = path.join(homeDir, "opencode args.jsonl");
+        const npxLog = path.join(homeDir, "npx args.jsonl");
+        // Both launchers exist, so only the command choice decides which one runs.
+        await writeFakeHarnessAgent(binDir, "opencode", opencodeLog);
+        await writeFakeHarnessAgent(binDir, "npx", npxLog);
+        let target: string[];
+        if (via === "config argv") {
+          await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+          await fs.writeFile(
+            path.join(homeDir, ".acpx", "config.json"),
+            `${JSON.stringify({ agents: { opencode: { argv: EXPLICIT_OPENCODE_NPX_ARGV } } })}\n`,
+          );
+          target = ["opencode", "exec", "echo hello"];
+        } else {
+          target = ["--agent", EXPLICIT_OPENCODE_NPX_ARGV.join(" "), "exec", "echo hello"];
+        }
+        const result = await runCli(
+          ["--approve-all", "--cwd", homeDir, "--format", "quiet", ...target],
+          homeDir,
+          { env: { PATH: binDir } },
+        );
+        assert.equal(result.code, 0, result.stderr);
+        assert.equal(result.stdout.trim(), "hello");
+        assert.deepEqual(
+          (await fs.readFile(npxLog, "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line)),
+          [EXPLICIT_OPENCODE_NPX_ARGV.slice(1)],
+        );
+        await assert.rejects(fs.access(opencodeLog));
+      });
+    },
+  );
+}
+
 test("integration: built-in droid agent resolves to droid exec --output-format acp", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));

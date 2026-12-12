@@ -61,8 +61,12 @@ function mockArguments(): string[] {
     case "goose":
     case "opencode":
       return consumePrefix(["acp"]);
-    case "npx":
-      return consumePrefix(["-y", "--package=opencode-ai", "--", "opencode", "acp"]);
+    case "npx": {
+      // The built-in OpenCode default, or the explicit latest-package override.
+      const pkg =
+        args[1] === "--package=opencode-ai@latest" ? args[1] : "--package=opencode-ai";
+      return consumePrefix(["-y", pkg, "--", "opencode", "acp"]);
+    }
     case "dsh":
       return consumePrefix(["--profile", "acp"]);
     case "droid":

@@ -522,8 +522,10 @@ export function resolveBuiltInAgentLaunch(
 
 /**
  * Returns the installed entrypoint for a built-in agent that prefers it over its
- * package-exec default, when the configured command is that default and the
- * installed executable resolves. Otherwise the configured command is launched.
+ * package-exec default, when the effective argv is exactly that default and the
+ * installed executable resolves. Saved sessions identify built-ins by command
+ * text, so a command spelled exactly like the default is the built-in; any other
+ * argv, including a different package-exec form, is launched unchanged.
  */
 export function resolvePreferredInstalledAgentCommand(
   configured: { command: string; args: readonly string[] },
