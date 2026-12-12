@@ -984,8 +984,24 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     },
   );
 
+  // Unknown block types, including inherited property names, are kept opaque.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+      summary: [{ type: "constructor" }, { type: "text", text: "kept" }],
+    })?.type,
+    "status",
+  );
+
   // Malformed known block shapes are dropped, not treated as a replacement.
-  for (const block of [{ type: "image" }, { type: "resource_link", uri: "file:///x" }]) {
+  for (const block of [
+    { type: "image" },
+    { type: "resource_link", uri: "file:///x" },
+    { type: "resource", resource: {} },
+    { type: "resource", resource: { uri: "file:///x" } },
+  ]) {
     assert.equal(
       eventFromSessionUpdate({
         sessionUpdate: "compaction_update",

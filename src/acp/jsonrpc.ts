@@ -162,10 +162,22 @@ function isSummaryBlock(value: unknown): boolean {
     return false;
   }
   if (block.type === "resource") {
-    return asRecord(block.resource) !== null;
+    return isEmbeddedResource(block.resource);
   }
-  const required = REQUIRED_BLOCK_FIELDS[block.type] ?? [];
+  const required = Object.hasOwn(REQUIRED_BLOCK_FIELDS, block.type)
+    ? REQUIRED_BLOCK_FIELDS[block.type]
+    : [];
   return required.every((field) => typeof block[field] === "string");
+}
+
+/** An embedded resource needs a `uri` and its `text` or `blob` contents. */
+function isEmbeddedResource(value: unknown): boolean {
+  const resource = asRecord(value);
+  return (
+    resource !== null &&
+    typeof resource.uri === "string" &&
+    (typeof resource.text === "string" || typeof resource.blob === "string")
+  );
 }
 
 function isChunkContent(value: unknown): boolean {
