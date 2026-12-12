@@ -133,6 +133,7 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   kimi: { name: "Kimi Code", argv: ["kimi", "acp"] },
   kiro: { name: "Kiro", argv: ["kiro-cli-chat", "acp"] },
   mcode: { name: "MCode", argv: ["mcode", "acp"] },
+  "mistral-vibe": { name: "Mistral Vibe", argv: ["vibe-acp"] },
   mux: {
     name: "Mux",
     argv: ["npx", "-y", `--package=mux@${ACP_ADAPTER_PACKAGE_RANGES.mux}`, "--", "mux", "acp"],
@@ -148,7 +149,6 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   qoder: { name: "Qoder", argv: ["qodercli", "--acp"] },
   qwen: { name: "Qwen Code", argv: ["qwen", "--acp"] },
   trae: { name: "Trae", argv: ["traecli", "acp", "serve"] },
-  vibe: { name: "Mistral Vibe", argv: ["vibe-acp"] },
   zeroclaw: { name: "ZeroClaw", argv: ["zeroclaw", "acp"] },
 };
 
