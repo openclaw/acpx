@@ -70,6 +70,7 @@ export type WithConnectedSessionOptions<T> = {
   onClientClosed?: () => void;
   onConnectedRecord?: (record: SessionRecord) => void;
   onInterrupt?: (params: { client: AcpClient; record: SessionRecord }) => Promise<void>;
+  retainConnection?: () => Promise<boolean>;
   run: (context: ConnectedSessionContext) => Promise<T>;
 };
 
@@ -134,6 +135,7 @@ export async function withConnectedSession<T>(
   const client = options.createClient?.(clientOptions) ?? new AcpClient(clientOptions);
   let activeSessionIdForControl = record.acpSessionId;
   let notifiedClientAvailable = false;
+  let retained = false;
   const activeController = createActiveSessionController({
     client,
     record,
@@ -141,7 +143,7 @@ export async function withConnectedSession<T>(
   });
 
   try {
-    return await withInterrupt(
+    const result = await withInterrupt(
       async () => {
         const { sessionId, resumed, loadError } = await connectAndLoadSession({
           client,
@@ -181,7 +183,6 @@ export async function withConnectedSession<T>(
         applyInitializeResultToRecord(record, client.initializeResult);
         applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
         await options.saveRecord(record);
-
         return {
           value,
           record,
@@ -203,14 +204,18 @@ export async function withConnectedSession<T>(
         await client.close();
       },
     );
+    retained = (await options.retainConnection?.()) === true;
+    return result;
   } finally {
     if (notifiedClientAvailable) {
       options.onClientClosed?.();
     }
-    await client.close();
-    applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
-    await options.saveRecord(record).catch(() => {
-      // best effort on close
-    });
+    if (!retained) {
+      await client.close();
+      applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
+      await options.saveRecord(record).catch(() => {
+        // best effort on close
+      });
+    }
   }
 }

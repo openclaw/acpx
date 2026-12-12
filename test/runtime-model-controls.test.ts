@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   createAcpRuntime,
@@ -180,6 +181,50 @@ test("model config control rejects an alias made ambiguous by cold session load"
     (await context.store.load(handle.acpxRecordId!))?.acpSessionId,
     handle.backendSessionId,
   );
+});
+
+test("a retained cold model control receives late options before the first prompt", async (t) => {
+  const context = await fixture(t);
+  await context.restart();
+  await context.mark("late-effort");
+  const { handle, runtime } = context;
+  const input = { handle, key: "llm", value: "selected", retainConnection: true };
+  const ack = await runtime.setConfigOption(input);
+  assert.equal(
+    ack.configOptions.some((option) => option.id === "effort"),
+    false,
+  );
+
+  await withinDeadline(
+    t,
+    (async () => {
+      while (!t.signal.aborted) {
+        const capabilities = await runtime.getCapabilities({ handle });
+        if (capabilities.configOptionKeys?.includes("effort")) {
+          return;
+        }
+        await delay(10, undefined, { signal: t.signal });
+      }
+    })(),
+    "late effort menu",
+  );
+
+  await runtime.setConfigOption({ handle, key: "effort", value: "high" });
+  const turn = runtime.startTurn({
+    handle,
+    text: "report-effort",
+    mode: "prompt",
+    requestId: "effort",
+  });
+  let output = "";
+  for await (const event of turn.events) {
+    if (event.type === "text_delta") {
+      output += event.text;
+    }
+  }
+  assert.equal((await turn.result).status, "completed");
+  assert.equal(output, "high");
+  assert.equal(await context.read("sessions.jsonl"), '"new"\n"load"\n');
 });
 
 for (const change of ["ambiguous-models", "remove-model-control"]) {

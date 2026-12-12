@@ -830,7 +830,12 @@ export class AcpRuntimeManager {
     record: SessionRecord,
     sessionMode: "persistent" | "oneshot",
     run: (context: { client: AcpClient; sessionId: string; record: SessionRecord }) => Promise<T>,
-    replayOptions?: Pick<ConnectAndLoadSessionOptions, "replacingMode" | "replacingConfigOption">,
+    replayOptions?: Pick<
+      ConnectAndLoadSessionOptions,
+      "replacingMode" | "replacingConfigOption"
+    > & {
+      retainConnection?: boolean;
+    },
     authority?: AcpControlAuthority,
   ): Promise<T> {
     await this.retrySessionCleanup(record.acpxRecordId);
@@ -854,6 +859,8 @@ export class AcpRuntimeManager {
     }
 
     let controlClient: AcpClient | undefined;
+    let controlOwner: RuntimeSessionOwner | undefined;
+    let retained = false;
     let controlledRecord = record;
     // Callback-driven ensure can reopen this record before the control replies.
     // Serialize that save with the accepted response and cleanup.
@@ -899,7 +906,28 @@ export class AcpRuntimeManager {
           replacingMode: replayOptions?.replacingMode,
           replacingConfigOption: replayOptions?.replacingConfigOption,
           authority,
-          run,
+          run: async (context) => {
+            if (replayOptions?.retainConnection) {
+              controlOwner = this.createSessionOwner({
+                client: context.client,
+                sessionKey: context.record.name ?? context.record.acpxRecordId,
+                mode: sessionMode,
+              });
+              this.attachIdleProjection(controlOwner, context.record);
+            }
+            return await run(context);
+          },
+          retainConnection: async () => {
+            if (
+              !controlOwner ||
+              !controlOwner.client.hasReusableSession(controlledRecord.acpSessionId)
+            ) {
+              return false;
+            }
+            await this.retainInitializedSessionOwner(controlOwner, controlledRecord);
+            retained = true;
+            return true;
+          },
         }),
       );
       this.controlSessionRecords.delete(record.acpxRecordId);
@@ -913,7 +941,7 @@ export class AcpRuntimeManager {
       return result.value.value;
     } finally {
       this.controlSessionRecords.delete(record.acpxRecordId);
-      if (controlClient) {
+      if (controlClient && !retained) {
         this.liveClients.delete(controlClient);
       }
     }
@@ -2203,7 +2231,7 @@ export class AcpRuntimeManager {
     key: string,
     value: string,
     sessionMode: "persistent" | "oneshot" = "persistent",
-    authority?: AcpControlAuthority,
+    authority?: AcpControlAuthority & { retainConnection?: boolean },
   ): Promise<SetSessionConfigOptionResponse> {
     const recordId = handle.acpxRecordId ?? handle.sessionKey;
     return await this.withManagerLock(
@@ -2219,7 +2247,7 @@ export class AcpRuntimeManager {
     key: string,
     value: string,
     sessionMode: "persistent" | "oneshot",
-    authority?: AcpControlAuthority,
+    authority?: AcpControlAuthority & { retainConnection?: boolean },
   ): Promise<SetSessionConfigOptionResponse> {
     const record = await this.requireRecord(handle.acpxRecordId ?? handle.sessionKey);
     assertControlAuthority(authority);
@@ -2259,6 +2287,7 @@ export class AcpRuntimeManager {
         return response;
       },
       {
+        retainConnection: authority?.retainConnection,
         replacingConfigOption: {
           key,
           resolve: (connectedRecord) => resolveSupportedConfigOptionId(connectedRecord, key),
