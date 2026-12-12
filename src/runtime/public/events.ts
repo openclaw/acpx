@@ -1,6 +1,6 @@
 import type { ToolCallContent, ToolCallLocation, ToolKind } from "@agentclientprotocol/sdk";
 import { sessionUpdateHasRequiredFields } from "../../acp/jsonrpc.js";
-import { compactionSummaryText, opaqueCompactionId } from "../../prompt-content.js";
+import { compactionSummaryText } from "../../prompt-content.js";
 import type {
   AcpRuntimeAvailableCommand,
   AcpRuntimeCompaction,
@@ -650,32 +650,32 @@ function normalizeCompactionPayload(
   tag: AcpSessionUpdateTag,
   payload: Record<string, unknown>,
 ): AcpRuntimeCompaction | undefined {
-  const compactionId = opaqueCompactionId(payload.compactionId);
-  // Same shape rules as the CLI path; raw queue events reach here unchecked.
-  if (!compactionId || !sessionUpdateHasRequiredFields({ ...payload, sessionUpdate: tag })) {
+  // The JSON-RPC shape check owns validation (non-blank ID and status, kept
+  // verbatim); raw queue events reach here unchecked, so apply it first.
+  const { compactionId, status } = payload;
+  if (
+    typeof compactionId !== "string" ||
+    !sessionUpdateHasRequiredFields({ ...payload, sessionUpdate: tag })
+  ) {
     return undefined;
   }
   if (tag === "compaction_summary_chunk") {
     const summary = compactionSummaryText([payload.content]);
     return { compactionId, ...(summary ? { summary } : {}) };
   }
-  const status = payload.status;
-  // Status is passed through verbatim; only blank or missing values are rejected.
-  return typeof status === "string" && status.trim().length > 0
-    ? compactionUpdate(compactionId, status, payload)
-    : undefined;
+  return typeof status === "string" ? compactionUpdate(compactionId, status, payload) : undefined;
 }
 
 /**
  * A summary on `compaction_update` replaces the previous one. An explicit empty
- * list or null clears it, reported as an empty string; an omitted summary is
- * left out.
+ * list or null clears it, reported as an empty string. An omitted summary, or
+ * one with no text blocks, is left out.
  */
 function replacementSummary(value: unknown): string | undefined {
-  if (Array.isArray(value)) {
-    return compactionSummaryText(value) ?? "";
+  if (value === null || (Array.isArray(value) && value.length === 0)) {
+    return "";
   }
-  return value === null ? "" : undefined;
+  return Array.isArray(value) ? compactionSummaryText(value) : undefined;
 }
 
 /** An explicit null or empty error clears the previous one, reported as "". */
