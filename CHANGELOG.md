@@ -17,6 +17,8 @@ Repo: https://github.com/openclaw/acpx
 
 - Embedded runtime: file each turn's token usage in `getStatus().usage.perRequest` under the `requestId` passed to `startTurn()`, `steerTurn()` or a queued send, so hosts can look up a turn's counts by the id they sent. Thanks @stealthybear.
 
+- Embedded runtime: preserve a tool's title when a status-only update omits it, so hosts can merge progress without replacing the original name. Thanks @digitalfrost84.
+
 ## 0.24.0 - 2026-12-10
 
 **Highlights:** Steer active turns on supported agents, preserve large media and native session titles, and improve restored-image handling, session cleanup, and CLI diagnostics.

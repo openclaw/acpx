@@ -381,18 +381,30 @@ const TOOL_KINDS = new Set([
   "other",
 ]);
 
+function resolveToolCallTitle(
+  payload: Record<string, unknown>,
+  tag: AcpSessionUpdateTag,
+): { title?: string; displayTitle: string } {
+  const explicitTitle = asTrimmedString(payload.title);
+  const displayTitle = explicitTitle || "tool call";
+  return {
+    title: tag === "tool_call_update" ? explicitTitle : displayTitle,
+    displayTitle,
+  };
+}
+
 function createToolCallEvent(params: {
   payload: Record<string, unknown>;
   tag: AcpSessionUpdateTag;
 }): AcpRuntimeEvent {
-  const title = asTrimmedString(params.payload.title) || "tool call";
+  const { title, displayTitle } = resolveToolCallTitle(params.payload, params.tag);
   const status = asTrimmedString(params.payload.status);
   const inputSummary = summarizeToolInput(params.payload.rawInput);
   const outputSummary =
     summarizeToolContent(params.payload.content) ?? summarizeToolOutput(params.payload.rawOutput);
   const toolCallId = asOptionalString(params.payload.toolCallId);
   const kind = readToolKind(params.payload.kind);
-  const summaryText = status ? `${title} (${status})` : title;
+  const summaryText = status ? `${displayTitle} (${status})` : displayTitle;
   const detailSummary =
     params.tag === "tool_call_update"
       ? (outputSummary ?? inputSummary)
@@ -401,16 +413,15 @@ function createToolCallEvent(params: {
     type: "tool_call",
     text: detailSummary ? `${summaryText}: ${detailSummary}` : summaryText,
     tag: params.tag,
-    title,
   };
-  assignToolCallEventMetadata(event, params.payload, { toolCallId, status, kind });
+  assignToolCallEventMetadata(event, params.payload, { title, toolCallId, status, kind });
   return event;
 }
 
 function assignToolCallEventMetadata(
   event: AcpRuntimeEvent,
   payload: Record<string, unknown>,
-  values: { toolCallId?: string; status?: string; kind?: ToolKind },
+  values: { title?: string; toolCallId?: string; status?: string; kind?: ToolKind },
 ): void {
   if (event.type !== "tool_call") {
     return;
@@ -420,6 +431,9 @@ function assignToolCallEventMetadata(
   }
   if (values.status) {
     event.status = values.status;
+  }
+  if (values.title) {
+    event.title = values.title;
   }
   if (values.kind) {
     event.kind = values.kind;
