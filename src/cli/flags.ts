@@ -644,13 +644,13 @@ export function resolveSessionAgentInvocation(
   config: ResolvedAcpxConfig,
 ): ReturnType<typeof resolveAgentInvocation> {
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
-  if (resolveAgentOverride(globalFlags.agent) === undefined) {
-    assertSessionEnvironmentIsolated(
-      config.agents,
-      configuredAgentName(agent.agentName, config) ?? resolveCanonicalAgentName(agent.agentName),
-      agent.agentCommand,
-    );
-  }
+  // An --agent override is a raw command: it matches no configured name, but it
+  // can still share a session with a configured agent that uses that command.
+  const name =
+    resolveAgentOverride(globalFlags.agent) === undefined
+      ? (configuredAgentName(agent.agentName, config) ?? resolveCanonicalAgentName(agent.agentName))
+      : `--agent ${agent.agentCommand}`;
+  assertSessionEnvironmentIsolated(config.agents, name, agent.agentCommand);
   return agent;
 }
 

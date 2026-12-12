@@ -824,10 +824,7 @@ export class FlowRunner {
     node: AcpNodeDefinition,
     context: FlowAttemptContext,
   ): Promise<PreparedAcpPrompt> {
-    const { agentProcessEnvironment, ...resolvedAgent } = this.resolveAgent(
-      node.profile,
-      node.session?.isolated ? "isolated" : "session",
-    );
+    const { agentProcessEnvironment, ...resolvedAgent } = this.resolveAgent(node.profile);
     const agentInfo = {
       ...resolvedAgent,
       agentArgv: resolvedAgent.agentArgv?.slice(),
@@ -1043,6 +1040,29 @@ export class FlowRunner {
     };
   }
 
+  /**
+   * Bindings are keyed by command, cwd and handle, not agent name. Another agent
+   * may reuse a binding only when neither one sets its own environment;
+   * otherwise it would run in the other's agent process.
+   */
+  private assertSameBindingEnvironment(
+    existing: FlowSessionBinding,
+    agentName: string,
+    prepared: PreparedAcpPrompt,
+  ): void {
+    if (existing.agentName === agentName) {
+      return;
+    }
+    const ownEnvironment =
+      prepared.agentProcessEnvironment !== undefined ||
+      this.resolveAgent(existing.profile).agentProcessEnvironment !== undefined;
+    if (ownEnvironment) {
+      throw new Error(
+        `Flow agents "${existing.agentName}" and "${agentName}" would share session handle "${existing.handle}": they use the same command, and one sets envAllow, envBlock or env. Give the nodes different session handles or the agents different commands.`,
+      );
+    }
+  }
+
   private async ensureSessionBinding(
     runDir: string,
     state: FlowRunState,
@@ -1057,6 +1077,7 @@ export class FlowRunner {
     const existing = state.sessionBindings[key];
     if (existing) {
       assertCompatibleSessionSettings(node, existing);
+      this.assertSameBindingEnvironment(existing, agent.agentName, prepared);
       await attempt.own(() => this.store.ensureSessionBundle(runDir, state, existing));
       return existing;
     }

@@ -10,7 +10,6 @@ import {
   resolveGlobalFlags,
   resolveOutputPolicy,
   resolvePermissionMode,
-  resolveSessionAgentInvocation,
   type GlobalFlags,
   type SessionConfigOptionAssignment,
 } from "../cli/flags.js";
@@ -50,10 +49,14 @@ export async function handleFlowRun(
   const flow = await loadFlowModule(flowPath);
   assertFlowPermissionRequirements(flow, permissionMode, globalFlags);
   const runner = new FlowRunner({
-    resolveAgent: (profile, use) => {
-      // Only a persistent node starts or joins a session.
-      const resolve = use === "session" ? resolveSessionAgentInvocation : resolveAgentInvocation;
-      const { agentEnv, ...agent } = resolve(profile ?? flags.defaultAgent, globalFlags, config);
+    // Flow sessions are bound per run and never join CLI queue owners; the
+    // runner checks environment isolation between its own bindings.
+    resolveAgent: (profile?: string) => {
+      const { agentEnv, ...agent } = resolveAgentInvocation(
+        profile ?? flags.defaultAgent,
+        globalFlags,
+        config,
+      );
       return { ...agent, agentProcessEnvironment: agentProcessEnvironment(agentEnv) };
     },
     permissionMode,

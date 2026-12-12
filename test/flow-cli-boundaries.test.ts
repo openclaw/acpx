@@ -207,24 +207,23 @@ test("flow run names a missing or non-file --input-file path", async () => {
   });
 });
 
-test("flow run checks agent environment isolation only for agents its ACP nodes use", async () => {
+test("flow nodes of agents sharing a command and an environment need separate session handles", async () => {
   await withTempHome("acpx-flow-env-", async (home) => {
+    const receipt = path.join(home, "new-session.json");
+    const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(AGENT)} ${JSON.stringify(receipt)}`;
     await fs.mkdir(path.join(home, ".acpx"));
     await fs.writeFile(
       path.join(home, ".acpx", "config.json"),
       JSON.stringify({
         defaultAgent: "work",
-        agents: {
-          work: { command: `node ${AGENT}`, envAllow: [] },
-          plain: { command: `node ${AGENT}` },
-        },
+        agents: { work: { command, envAllow: [] }, plain: { command } },
       }),
     );
-    const run = async (name: string, node: string) => {
+    const run = async (name: string, nodes: string) => {
       const entry = path.join(home, `${name}.mjs`);
       await fs.writeFile(
         entry,
-        `import {acp, compute, defineFlow} from "acpx/flows"; export default defineFlow({name:${JSON.stringify(name)},startAt:"step",nodes:{step:${node}},edges:[]});`,
+        `import {acp, compute, defineFlow} from "acpx/flows"; export default defineFlow({name:${JSON.stringify(name)},startAt:"a",nodes:{${nodes}},edges:[{from:"a",to:"b"}]});`,
       );
       return spawnSync(process.execPath, [CLI, "--format", "json", "flow", "run", entry], {
         cwd: home,
@@ -233,24 +232,23 @@ test("flow run checks agent environment isolation only for agents its ACP nodes 
         env: { ...process.env, HOME: home, USERPROFILE: home },
       });
     };
+    const node = (profile: string, handle: string) =>
+      `acp({profile: "${profile}", session: {handle: "${handle}"}, prompt: () => "echo hi"})`;
 
-    // The default agent is resolved only for its working directory here.
-    const computeOnly = await run("compute-only", 'compute({run: () => "done"})');
-    assert.equal(computeOnly.status, 0, computeOnly.stderr || computeOnly.stdout);
-
-    // An isolated node runs one-shot and joins no session.
-    const isolated = await run(
-      "isolated",
-      'acp({profile: "work", session: {isolated: true}, prompt: () => "hi"})',
+    // Separate handles get separate agent processes.
+    const separate = await run(
+      "separate",
+      `a:${node("work", "review")},b:${node("plain", "build")}`,
     );
-    assert.doesNotMatch(isolated.stderr + isolated.stdout, /use the same command/u);
+    assert.equal(separate.status, 0, separate.stderr || separate.stdout);
 
-    const shared = await run("shared", 'acp({profile: "plain", prompt: () => "hi"})');
+    // The same handle would put plain in work's agent process.
+    const shared = await run("shared", `a:${node("work", "main")},b:${node("plain", "main")}`);
     assert.notEqual(shared.status, 0);
     // JSON output escapes the quotes.
     assert.match(
       shared.stderr + shared.stdout,
-      /Agents \\?"work\\?" and \\?"plain\\?" use the same command/u,
+      /Flow agents \\?"work\\?" and \\?"plain\\?" would share session handle/u,
     );
   });
 });

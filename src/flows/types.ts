@@ -364,12 +364,7 @@ export type ResolvedFlowAgent = {
 };
 
 export type FlowRunnerOptions = {
-  /**
-   * Resolves an agent profile. `use` is set when an ACP node runs: `session`
-   * for a persistent node, `isolated` for a one-shot node. It is absent when
-   * the runner only needs the default working directory.
-   */
-  resolveAgent: (profile?: string, use?: "session" | "isolated") => ResolvedFlowAgent;
+  resolveAgent: (profile?: string) => ResolvedFlowAgent;
   permissionMode: PermissionMode;
   mcpServers?: McpServer[];
   nonInteractivePermissions?: NonInteractivePermissionPolicy;

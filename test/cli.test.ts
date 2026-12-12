@@ -3683,6 +3683,14 @@ test("agents sharing a command with an agent environment are rejected only for s
       assert.notEqual(result.code, 0, args.join(" "));
       assert.match(result.stderr, /Agents "work" and "plain" use the same command/u);
     }
+
+    // A raw --agent command is checked against configured agents as well.
+    const override = await runCli(
+      ["--cwd", cwd, "--agent", MOCK_AGENT_COMMAND, "prompt", "echo hi"],
+      homeDir,
+    );
+    assert.notEqual(override.code, 0);
+    assert.match(override.stderr, /Agents "work" and "--agent .+" use the same command/u);
   });
 });
 

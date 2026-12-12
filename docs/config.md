@@ -167,7 +167,10 @@ keys. Sessions are identified by agent command and working directory, not agent
 name, so an agent with any of these keys must use a command that no other
 configured or built-in agent uses. Otherwise acpx refuses to start or join a
 session with either agent (prompts, `sessions new`/`ensure`, mode, model and
-config changes, flows). `exec`, inspection and cleanup commands still work.
+config changes), including through `--agent` with that command. `exec`,
+inspection and cleanup commands still work. In `acpx flow run`, two agents that
+share a command may not use the same session handle when either sets these
+keys.
 Give the agent a distinct command, or replace the built-in agent under its own
 name. The check covers the agents of one resolved config. A prompt without an open
 session in its directory can use a session from a parent directory. While that
