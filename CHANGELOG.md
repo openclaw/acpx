@@ -25,6 +25,7 @@ Repo: https://github.com/openclaw/acpx
 - CLI: keep commands usable when a configured agent shares a top-level command name; the agent remains available through the default agent setting. Thanks @JYunth.
 
 - Terminals: run valid long shell commands and commands with a regular-file prefix through the existing shell fallback when direct launch reports an invalid executable path. Thanks @o98k-ok.
+- OpenClaw: require strict `session/resume` for existing sessions, preserve explicit gateway routing, and reject failed recovery instead of silently creating a replacement. Thanks @MaktubCN.
 
 ## 0.24.0 - 2026-12-10
 
@@ -67,8 +68,6 @@ Repo: https://github.com/openclaw/acpx
 - CLI: add `prompt --expect-record <id>` so callers can reject a replaced named session before sending or queueing a prompt. Thanks @vincentkoc.
 
 ### Fixes
-
-- OpenClaw: require strict `session/resume` for existing sessions, preserve explicit gateway routing, and reject failed recovery instead of silently creating a replacement. Thanks @MaktubCN.
 
 - Sessions: keep tool result text that agents report through ACP `content` blocks when they send no `rawOutput`, so saved sessions and the embedded runtime no longer record those results as empty. Thanks @saariuslystoned.
 
