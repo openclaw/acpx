@@ -1370,6 +1370,31 @@ test("text formatter separates compaction summaries from assistant text", () => 
   );
 });
 
+test("text formatter appends summary chunks to a summary supplied on an update", () => {
+  const writer = new CaptureWriter();
+  const formatter = createOutputFormatter("text", { stdout: writer });
+
+  formatter.onAcpMessage(
+    sessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c4",
+      status: "in_progress",
+      summary: [{ type: "text", text: "Retain" }],
+    }) as never,
+  );
+  formatter.onAcpMessage(
+    sessionUpdate({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c4",
+      content: { type: "text", text: "ed context" },
+    }) as never,
+  );
+  formatter.onAcpMessage(messageChunk("Done") as never);
+  formatter.onAcpMessage(doneResult("end_turn") as never);
+
+  assert.match(writer.toString(), /\[compaction\] in_progress\nRetained context\n\nDone/);
+});
+
 test("text formatter renders a summary supplied on a compaction update", () => {
   const writer = new CaptureWriter();
   const formatter = createOutputFormatter("text", { stdout: writer });

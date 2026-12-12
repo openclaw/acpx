@@ -986,7 +986,9 @@ class TextOutputFormatter implements OutputFormatter {
     this.writeLine(`${this.bold("[compaction]")} ${update.status}${error ? `: ${error}` : ""}`);
     const summary = compactionSummaryText(update.summary ?? []);
     if (summary) {
-      this.writeLine(summary);
+      // Later chunks of this compaction append to the summary; the next
+      // section boundary ends the line.
+      this.write(summary);
     }
     this.openCompactionId = update.compactionId;
   }
