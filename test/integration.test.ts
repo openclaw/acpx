@@ -1286,8 +1286,9 @@ for (const installed of [true, false]) {
       const result = await runCli(
         ["--approve-all", "--cwd", homeDir, "--format", "quiet", "opencode", "exec", "echo hello"],
         homeDir,
-        // Only the fixture launchers and node: a host-installed opencode must not be found.
-        { env: { PATH: [binDir, path.dirname(process.execPath)].join(path.delimiter) } },
+        // Only the fixture launchers (they start node by absolute path), so a host-installed
+        // opencode cannot be found.
+        { env: { PATH: binDir } },
       );
       assert.equal(result.code, 0, result.stderr);
       assert.equal(result.stdout.trim(), "hello");
