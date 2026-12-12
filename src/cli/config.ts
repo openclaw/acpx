@@ -14,6 +14,7 @@ import type {
   OutputFormat,
   PermissionMode,
 } from "../types.js";
+import { agentProcessEnvironment } from "./invocation-options.js";
 import { toTimerMilliseconds } from "./timer-duration.js";
 
 export type AgentEnvConfig = {
@@ -270,12 +271,9 @@ type SessionCommandEntry = {
 /** Identity of an agent with no environment settings: it inherits everything. */
 const INHERITED_ENVIRONMENT = agentEnvironmentIdentity(undefined);
 
+/** Compare the same environment options that launching this agent would use. */
 function configuredEnvironment(agent: ResolvedAgentConfig): string {
-  return agentEnvironmentIdentity({
-    agentProcessEnvAllow: agent.envAllow,
-    agentProcessEnvBlock: agent.envBlock,
-    agentProcessEnv: agent.env,
-  });
+  return agentEnvironmentIdentity(agentProcessEnvironment(agent));
 }
 
 /**
