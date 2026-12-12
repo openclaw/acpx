@@ -168,9 +168,12 @@ name, so an agent with any of these keys must use a command that no other
 configured or built-in agent uses; acpx rejects the config otherwise. Give the
 agent a distinct command, or replace the built-in agent under its own name.
 The check covers the agents of one resolved config. A prompt without an open
-session in its directory can use a session from a parent directory, and that
-session keeps the environment it started with; use a distinct command per
-environment when project configs in nested directories differ.
+session in its directory can use a session from a parent directory. While that
+session's queue owner is running, the prompt uses the owner's environment; once
+the owner has exited, the next prompt starts a new owner with the environment of
+the invoking directory's config. The session record does not keep an
+environment. Use a distinct command per environment when project configs in
+nested directories differ.
 
 ## Authentication
 
