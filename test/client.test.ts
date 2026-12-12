@@ -424,38 +424,65 @@ test("AcpClient keeps XAI_API_KEY scoped to Grok Build auth", async () => {
   );
 });
 
-test("AcpClient selects Grok Build cached_token as agent-managed auth", async () => {
-  await withEnv(
-    {
-      XAI_API_KEY: undefined,
-      ACPX_AUTH_CACHED_TOKEN: undefined,
-    },
+for (const launch of [
+  { agentCommand: "grok agent stdio" },
+  { agentCommand: "grok agent --no-leader stdio" },
+  { agentCommand: "grok", agentArgv: ["/opt/bin/grok", "agent", "--no-leader", "stdio"] },
+  { agentCommand: "grok", agentArgv: ["C:\\tools\\grok.exe", "agent", "--no-leader", "stdio"] },
+]) {
+  // Raw command strings are rejected on Windows; the argv rows cover that platform.
+  const rawCommandOnWindows = !("agentArgv" in launch) && process.platform === "win32";
+  test(
+    `AcpClient selects Grok Build cached_token for ${JSON.stringify(launch)}`,
+    { skip: rawCommandOnWindows },
     async () => {
-      const client = makeClient({ agentCommand: "grok agent stdio" });
-      const internals = asInternals(client);
-
-      const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
-      assert.deepEqual(selection, {
-        methodId: "cached_token",
-        source: "agent",
-      });
-
-      let authenticatedMethod: string | undefined;
-      await internals.authenticateIfRequired?.(
+      await withEnv(
         {
-          agent: {
-            request: async (method: string, { methodId }: { methodId: string }) => {
-              assert.equal(method, "authenticate");
-              authenticatedMethod = methodId;
-            },
-          },
+          XAI_API_KEY: undefined,
+          ACPX_AUTH_CACHED_TOKEN: undefined,
         },
-        [{ id: "cached_token" }],
-      );
+        async () => {
+          const client = makeClient(launch);
+          const internals = asInternals(client);
 
-      assert.equal(authenticatedMethod, "cached_token");
+          const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
+          assert.deepEqual(selection, {
+            methodId: "cached_token",
+            source: "agent",
+          });
+
+          let authenticatedMethod: string | undefined;
+          await internals.authenticateIfRequired?.(
+            {
+              agent: {
+                request: async (method: string, { methodId }: { methodId: string }) => {
+                  assert.equal(method, "authenticate");
+                  authenticatedMethod = methodId;
+                },
+              },
+            },
+            [{ id: "cached_token" }],
+          );
+
+          assert.equal(authenticatedMethod, "cached_token");
+        },
+      );
     },
   );
+}
+
+test("Grok cached-token authentication remains scoped to supported ACP commands", async () => {
+  await withEnv({ ACPX_AUTH_CACHED_TOKEN: undefined }, async () => {
+    for (const agentArgv of [
+      ["custom-agent", "agent", "--no-leader", "stdio"],
+      ["grok", "agent", "--no-leader", "chat"],
+      ["grok", "agent", "--unknown", "stdio"],
+      ["grok", "agent", "--model", "stdio"],
+    ]) {
+      const client = makeClient({ agentCommand: agentArgv.join(" "), agentArgv });
+      assert.equal(asInternals(client).selectAuthMethod?.([{ id: "cached_token" }]), undefined);
+    }
+  });
 });
 
 test("AcpClient authenticateIfRequired throws when auth policy is fail and credentials are missing", async () => {
@@ -1049,9 +1076,39 @@ for (const scenario of [
     },
   },
   {
+    name: "AcpClient createSession forwards a Claude tool deny list in _meta",
+    options: {
+      agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
+      sessionOptions: { disallowedTools: ["Bash", "WebFetch"] },
+    },
+    meta: {
+      claudeCode: {
+        options: { settingSources: ["project", "local"], disallowedTools: ["Bash", "WebFetch"] },
+      },
+    },
+  },
+  {
+    name: "AcpClient createSession forwards an explicit empty Claude tool deny list in _meta",
+    options: { sessionOptions: { disallowedTools: [] } },
+    meta: { claudeCode: { options: { disallowedTools: [] } } },
+  },
+  {
     name: "AcpClient creates built-in Claude sessions without user settings by default",
     options: { agentCommand: "npx -y @agentclientprotocol/claude-agent-acp" },
     meta: { claudeCode: { options: { settingSources: ["project", "local"] } } },
+  },
+  {
+    name: "AcpClient omits Claude's default model sentinel from session metadata",
+    options: {
+      agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
+      sessionOptions: { model: "default" },
+    },
+    meta: { claudeCode: { options: { settingSources: ["project", "local"] } } },
+  },
+  {
+    name: "AcpClient preserves a non-Claude model named default",
+    options: { sessionOptions: { model: "default" } },
+    meta: { claudeCode: { options: { model: "default" } } },
   },
   {
     name: "AcpClient createSession forwards systemPrompt string in _meta",
@@ -1078,6 +1135,7 @@ for (const scenario of [
   },
 ]) {
   test(scenario.name, async (t) => {
+    pinClaudeUserSettingsOptOut(t);
     const fixture = createClientFixture(t, { client: scenario.options });
     const cwd = path.resolve("/tmp/acpx-client-meta");
     const pending = fixture.track(fixture.client.createSession(cwd));
@@ -1093,10 +1151,17 @@ for (const scenario of [
 
 for (const method of ["load", "resume"] as const) {
   test(`AcpClient ${method} preserves Claude setting isolation and session metadata`, async (t) => {
+    pinClaudeUserSettingsOptOut(t);
     const fixture = createClientFixture(t, {
       client: {
         agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
-        sessionOptions: { allowedTools: ["Read"], maxTurns: 5, systemPrompt: "synthetic" },
+        sessionOptions: {
+          model: "default",
+          allowedTools: ["Read"],
+          disallowedTools: ["Bash"],
+          maxTurns: 5,
+          systemPrompt: "synthetic",
+        },
       },
     });
     const cwd = path.resolve("/tmp/acpx-client-meta");
@@ -1114,7 +1179,12 @@ for (const method of ["load", "resume"] as const) {
       mcpServers: [],
       _meta: {
         claudeCode: {
-          options: { settingSources: ["project", "local"], allowedTools: ["Read"], maxTurns: 5 },
+          options: {
+            settingSources: ["project", "local"],
+            allowedTools: ["Read"],
+            disallowedTools: ["Bash"],
+            maxTurns: 5,
+          },
         },
         systemPrompt: "synthetic",
       },
@@ -3796,6 +3866,19 @@ function makePermissionRequest(
       },
     ],
   };
+}
+
+// Claude session metadata reads ACPX_CLAUDE_INCLUDE_USER_SETTINGS when each request is built.
+function pinClaudeUserSettingsOptOut(t: TestContext): void {
+  const previous = process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+  delete process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+  t.after(() => {
+    if (previous === undefined) {
+      delete process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+    } else {
+      process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS = previous;
+    }
+  });
 }
 
 async function withEnv(
