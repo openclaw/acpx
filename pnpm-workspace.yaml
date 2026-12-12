@@ -14,12 +14,13 @@ allowBuilds:
 
 overrides:
   brace-expansion: 5.0.13
+  cross-spawn: 7.1.2
   fast-uri: 4.2.3
   glob: 14.0.6
   js-yaml: 5.5.0
   katex: 0.18.10
   markdown-it: 15.0.3
-  minimatch: 11.0.8
+  minimatch: 11.0.10
   qs: 6.17.1
   re2js: 2.10.0
   smol-toml: 1.9.1

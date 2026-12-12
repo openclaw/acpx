@@ -179,10 +179,9 @@ async function run(): Promise<void> {
     if (typeof process.send !== "function") {
       throw new Error("exited-wrapper fixture requires IPC");
     }
-    process.send("peer-ready");
+  } else {
+    await waitMarker("admit");
   }
-  // For the exited-wrapper case, the controller admits only after native root exit.
-  await waitMarker("admit");
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   lines.once("close", () => {
     record("stdin-eof");
@@ -197,6 +196,13 @@ async function run(): Promise<void> {
       continue;
     }
     if (request.method === "initialize") {
+      if (mode === "wrapper-exited") {
+        // Node closes the parent's writable pipe when the wrapper exits. Receive
+        // initialize first, then let the controller admit the reply after exit.
+        record("initialize-received");
+        process.send?.("peer-ready");
+        await waitMarker("admit");
+      }
       if (mode === "init-wait") {
         record("initialize-deliberately-unanswered", { id: request.id });
         continue;

@@ -309,7 +309,9 @@ to recover a persistent session handle after restart. It returns `undefined` whe
 the record is absent, and does not start an agent or change the record. Existing
 closed records remain available. The handle uses the record's working directory
 and session identities. `getStatus({ handle }).lastRequestId` reports the last
-host request admitted to that session.
+host request admitted to that session. `details.title`, when present, is the title supplied by the agent.
+If the first prompt finishes without a pushed title, the in-process runtime checks the first page of
+the agent’s session list in that working directory. Reading status does not contact the agent.
 
 Compatible persistent `ensureSession()` calls can reuse a session during a turn;
 they keep its original creation options and do not rewrite live conversation
