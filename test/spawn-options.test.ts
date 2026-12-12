@@ -15,7 +15,7 @@ import {
   runTimedExecFile,
 } from "../src/acp/client-process.js";
 import { buildAgentSpawnOptions, buildSpawnCommandOptions } from "../src/acp/client.js";
-import type { InheritedEnvPolicy } from "../src/acp/inherited-env.js";
+import { agentEnvironmentIdentity, type InheritedEnvPolicy } from "../src/acp/inherited-env.js";
 import { buildTerminalSpawnOptions } from "../src/acp/terminal-manager.js";
 import { withTimeout } from "../src/async-control.js";
 import { observeProcessIncarnation, parseProcessBirthIdentity } from "../src/process-identity.js";
@@ -152,6 +152,35 @@ function spawnEnv(inheritedEnv?: InheritedEnvPolicy): NodeJS.ProcessEnv {
     inheritedEnv,
   ).env;
 }
+
+test("agentEnvironmentIdentity orders overlay names by code unit, not locale", () => {
+  // Distinct names that locale collation treats as equal: precomposed and
+  // decomposed e-acute.
+  const precomposed = "\u00e9";
+  const decomposed = "e\u0301";
+  const identity = (entries: [string, string][]) =>
+    agentEnvironmentIdentity({ agentProcessEnv: Object.fromEntries(entries) });
+  assert.equal(
+    identity([
+      [precomposed, "1"],
+      [decomposed, "2"],
+    ]),
+    identity([
+      [decomposed, "2"],
+      [precomposed, "1"],
+    ]),
+  );
+  assert.notEqual(
+    identity([
+      [precomposed, "1"],
+      [decomposed, "2"],
+    ]),
+    identity([
+      [decomposed, "1"],
+      [precomposed, "2"],
+    ]),
+  );
+});
 
 test("agent env is unchanged when neither allow nor block is set", () => {
   withParentEnv({ ACPX_TEST_INHERIT_HOST_TOKEN: "synthetic-host-token" }, () => {

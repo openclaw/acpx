@@ -146,6 +146,7 @@ export function agentEnvironmentIdentity(environment: AgentProcessEnvironment | 
   return JSON.stringify([
     names(environment?.agentProcessEnvAllow),
     names(blocked?.length ? blocked : undefined),
-    [...overlay].toSorted(([a], [b]) => a.localeCompare(b)),
+    // Code-unit order: distinct names never compare equal, unlike localeCompare.
+    [...overlay].toSorted(([a], [b]) => (a < b ? -1 : 1)),
   ]);
 }
