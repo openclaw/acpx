@@ -132,6 +132,7 @@ type ControlInvocation<T> = (
 
 export type IdleControlOptions = {
   deadline: QueueControlDeadline;
+  replacingMode?: true;
   replacingConfigOption?: { key: string };
 };
 
@@ -207,11 +208,11 @@ export class QueueOwnerControlAdmission {
   async run<T>(
     invoke: ControlInvocation<T>,
     timeoutMs?: number,
-    replacingConfigOption?: { key: string },
+    replacing?: Omit<IdleControlOptions, "deadline">,
   ): Promise<T> {
     const deadline = new QueueControlDeadline(timeoutMs, this.stopped.signal);
     this.pending += 1;
-    const operation = this.enqueue(invoke, { deadline, replacingConfigOption });
+    const operation = this.enqueue(invoke, { ...replacing, deadline });
     void operation
       .finally(() => {
         this.pending -= 1;

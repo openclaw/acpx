@@ -10,10 +10,16 @@ import {
   closeSession,
   setSessionConfigOption,
   setSessionMode,
+  setSessionModeOnOwner,
+  setSessionConfigOptionOnOwner,
   setSessionModel,
 } from "../src/session/execution/session-control.js";
 import { resolveSessionRecord } from "../src/session/persistence.js";
-import { isProcessAlive } from "../src/session/queue/lease-store.js";
+import {
+  isProcessAlive,
+  readQueueOwnerRecord,
+  terminateProcess,
+} from "../src/session/queue/lease-store.js";
 import type { AcpJsonRpcMessage, AcpMessageDirection, OutputFormatter } from "../src/types.js";
 import { makeSessionRecord, withTempHome, writeSessionRecordFile } from "./runtime-test-helpers.js";
 
@@ -34,7 +40,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
   if(method==='initialize') reply({protocolVersion:1,agentCapabilities:{loadSession:true}});
   else if(method==='session/load') reply({configOptions:options(),modes:{currentModeId:mode,availableModes:[{id:'auto',name:'Auto'},{id:'plan',name:'Plan'}]}});
   else if(method==='session/new') send({id,error:{code:-32603,message:'Unexpected fresh session'}});
-  else if(method==='session/set_mode'){mode=params.modeId;reply({});}
+  else if(method==='session/set_mode'){if((params.modeId==='plan'&&fs.existsSync(releasePath+'.retired'))||(params.modeId==='auto'&&fs.existsSync(releasePath+'.reject'))){send({id,error:{code:-32602,message:'Retired or rejected mode'}});return;}mode=params.modeId;reply({});}
   else if(method==='session/set_config_option'){
     if(params.value==='slow-model') return;
     if(params.configId==='model')model=params.value;
@@ -100,6 +106,136 @@ test(
         assert.equal(after.model, "default-model");
       } finally {
         await closeSession(record.acpxRecordId);
+      }
+    });
+  },
+);
+
+test(
+  "idle owner replaces a retired legacy mode without relaxing prompt replay",
+  { timeout: 30000 },
+  async () => {
+    await withTempHome("acpx-retired-owner-", async (home) => {
+      const agent = path.join(home, "agent.mjs");
+      const log = path.join(home, "wire.jsonl");
+      const release = path.join(home, "release");
+      await fs.writeFile(agent, AGENT);
+      const record = makeSessionRecord({
+        acpxRecordId: "retired-owner-control",
+        acpSessionId: "saved-provider",
+        cwd: home,
+        ...normalizeAgentCommandInput([process.execPath, agent, log, release]),
+      });
+      await writeSessionRecordFile(home, record);
+      const messages: AcpJsonRpcMessage[] = [];
+      const prompt = () =>
+        sendSession({
+          sessionId: record.acpxRecordId,
+          prompt: [{ type: "text", text: "state" }],
+          permissionMode: "deny-all",
+          resumePolicy: "same-session-only",
+          ttlMs: 60_000,
+          timeoutMs: 5_000,
+          queueOwnerArgs: [
+            fileURLToPath(new URL("../src/cli.js", import.meta.url)),
+            "__queue-owner",
+          ],
+          outputFormatter: capture(messages),
+        });
+      const rows = async () =>
+        (await fs.readFile(log, "utf8"))
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map(
+            (line) =>
+              JSON.parse(line) as {
+                pid: number;
+                method: string;
+                params?: { sessionId?: string; modeId?: string; configId?: string; value?: string };
+              },
+          );
+      try {
+        await prompt();
+        await setSessionModeOnOwner({
+          sessionId: record.acpxRecordId,
+          modeId: "plan",
+          timeoutMs: 5_000,
+        });
+        await setSessionModel({
+          sessionId: record.acpxRecordId,
+          modelId: "smart-model",
+          timeoutMs: 5_000,
+        });
+        await setSessionConfigOption({
+          sessionId: record.acpxRecordId,
+          configId: "effort",
+          value: "high",
+          timeoutMs: 5_000,
+        });
+        const owner = await readQueueOwnerRecord(record.acpxRecordId);
+        assert.ok(owner);
+        await fs.writeFile(release + ".retired", "yes");
+        assert.equal(await terminateProcess(backendState(messages).pid), true);
+        messages.length = 0;
+        const controlStart = (await rows()).length;
+        await assert.rejects(
+          prompt(),
+          /Failed to replay saved session mode plan.*Run "acpx <agent> set-mode <mode>"/s,
+        );
+        await assert.rejects(
+          setSessionConfigOptionOnOwner({
+            sessionId: record.acpxRecordId,
+            configId: "mode",
+            value: "auto",
+            timeoutMs: 5_000,
+          }),
+          /Failed to replay saved session mode plan/,
+        );
+        await fs.writeFile(release + ".reject", "yes");
+        await assert.rejects(
+          setSessionModeOnOwner({
+            sessionId: record.acpxRecordId,
+            modeId: "auto",
+            timeoutMs: 5_000,
+          }),
+          /Retired or rejected mode/,
+        );
+        assert.equal(
+          (await resolveSessionRecord(record.acpxRecordId)).acpx?.desired_mode_id,
+          "plan",
+        );
+        await fs.rm(release + ".reject");
+        const accepted = await setSessionModeOnOwner({
+          sessionId: record.acpxRecordId,
+          modeId: "auto",
+          timeoutMs: 5_000,
+        });
+        assert.ok(accepted, "the running queue owner must handle the replacement");
+        assert.equal((await readQueueOwnerRecord(record.acpxRecordId))?.pid, owner.pid);
+        assert.equal(accepted.record.acpSessionId, record.acpSessionId);
+        assert.equal(accepted.record.acpx?.desired_mode_id, "auto");
+        assert.equal(accepted.record.acpx?.session_options?.model, "smart-model");
+        assert.equal(accepted.record.acpx?.desired_config_options?.effort, "high");
+        const controls = (await rows()).slice(controlStart);
+        assert.equal(
+          controls.some((row) => row.method === "session/new" || row.method === "session/prompt"),
+          false,
+        );
+        assert.deepEqual(
+          controls
+            .filter((row) => row.method === "session/set_mode")
+            .map((row) => row.params?.modeId),
+          ["plan", "plan", "auto", "auto"],
+        );
+        messages.length = 0;
+        await prompt();
+        assert.equal(backendState(messages).mode, "auto");
+      } finally {
+        await closeSession(record.acpxRecordId);
+        for (const pid of new Set((await rows()).map((row) => row.pid))) {
+          assert.equal(isProcessAlive(pid), false);
+        }
       }
     });
   },

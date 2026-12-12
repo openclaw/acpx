@@ -179,6 +179,7 @@ async function runIdleControlWithRecord<T>(
       client,
       record,
       resumePolicy: "same-session-only",
+      replacingMode: options.replacingMode,
       replacingConfigOption: options.replacingConfigOption,
       timeoutMs: deadline.remainingMs,
       authority: deadline.authority,

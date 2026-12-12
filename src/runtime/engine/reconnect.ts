@@ -213,7 +213,7 @@ async function replayDesiredMode(params: {
   } catch (error) {
     rethrowAuthorityFailure(params.replay, error);
     throw new SessionModeReplayError(
-      `Failed to replay saved session mode ${params.desiredModeId} on ACP session ${params.sessionId}: ${formatErrorMessage(error)}`,
+      `Failed to replay saved session mode ${params.desiredModeId} on ACP session ${params.sessionId}: ${formatErrorMessage(error)} Run "acpx <agent> set-mode <mode>" with a supported mode, adding "-s <name>" for a named session, then retry.`,
       {
         cause: error instanceof Error ? error : undefined,
         retryable: true,
