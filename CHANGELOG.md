@@ -30,6 +30,7 @@ Repo: https://github.com/openclaw/acpx
 - Grok Build: retain cached-token authentication for the `grok agent --no-leader stdio` command without removing its launch flag. Thanks @MaktubCN.
 - CodeBuddy: normalize known legacy permission kinds before ACP validation while preserving exact option IDs and rejecting unknown combinations. Thanks @MaktubCN.
 - OpenClaw: require strict `session/resume` for existing sessions, preserve explicit gateway routing, and reject failed recovery instead of silently creating a replacement. Thanks @MaktubCN.
+- OpenCode: launch the installed `opencode acp` when `opencode` is on `PATH`, and fall back to `npx` only when it is not installed.
 
 ## 0.24.0 - 2026-12-10
 

@@ -1,8 +1,10 @@
 # OpenCode
 
 - Built-in name: `opencode`
-- Default command: `npx -y --package=opencode-ai -- opencode acp`
+- Default command: `opencode acp` when `opencode` is on `PATH`, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - Upstream: https://opencode.ai
+
+The installed CLI is looked up on the agent's `PATH` once per agent launch; when that `PATH` is missing or empty, the npm command is used. To always use the npm package, configure an explicit command that differs from the built-in default, such as `npx --yes --package=opencode-ai -- opencode acp`. A command spelled exactly like the built-in default is the built-in and also prefers the installed CLI.
 
 ## Embedded inspection
 

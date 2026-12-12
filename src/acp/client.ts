@@ -36,7 +36,10 @@ import {
   type SessionConfigOption,
 } from "@agentclientprotocol/sdk";
 import { FsSafeError } from "@openclaw/fs-safe/errors";
-import { resolveBuiltInAgentLaunch } from "../agent-registry.js";
+import {
+  resolveBuiltInAgentLaunch,
+  resolvePreferredInstalledAgentCommand,
+} from "../agent-registry.js";
 import {
   assertControlAuthority,
   TimeoutError,
@@ -63,7 +66,12 @@ import {
   withPermissionMetadata,
 } from "../permissions.js";
 import { getUnsupportedPromptContentMessage, textPrompt } from "../prompt-content.js";
-import { buildAgentSpawnCommand, buildSpawnCommandOptions } from "../spawn-command-options.js";
+import {
+  buildAgentSpawnCommand,
+  buildSpawnCommandOptions,
+  readWindowsEnvValue,
+  resolveInstalledExecutable,
+} from "../spawn-command-options.js";
 import type {
   AcpClientOptions,
   AcpElicitationHandler,
@@ -349,6 +357,13 @@ type AuthSelection = {
   credential?: string;
   source: "env" | "config" | "agent";
 };
+
+// Without a search path the installed lookup would resolve against the working
+// directory, so a workspace file could replace the configured launch.
+function hasCommandSearchPath(env: NodeJS.ProcessEnv): boolean {
+  const searchPath = process.platform === "win32" ? readWindowsEnvValue(env, "PATH") : env.PATH;
+  return Boolean(searchPath);
+}
 
 type AgentLaunchPlan = {
   spawnCommand: string;
@@ -748,7 +763,6 @@ export class AcpClient {
       this.options.agentArgv,
     );
     const resolvedBuiltInLaunch = resolveBuiltInAgentLaunch(this.options.agentCommand);
-    const spawnCommand = resolvedBuiltInLaunch?.command ?? configuredCommand.command;
     const spawnOptions = buildAgentSpawnOptions(
       this.options.cwd,
       this.options.authCredentials,
@@ -756,6 +770,15 @@ export class AcpClient {
       this.options.agentProcessEnv,
       this.inheritedEnvPolicy(),
     );
+    const launchCommand =
+      resolvedBuiltInLaunch ??
+      resolvePreferredInstalledAgentCommand(configuredCommand, (command) =>
+        hasCommandSearchPath(spawnOptions.env)
+          ? resolveInstalledExecutable(command, spawnOptions)
+          : undefined,
+      ) ??
+      configuredCommand;
+    const spawnCommand = launchCommand.command;
     const commandContext: AgentLaunchPlan["commandContext"] = {
       env: spawnOptions.env,
       readOutput: async (command, args, timeoutMs, diagnostic = false) => {
@@ -782,7 +805,7 @@ export class AcpClient {
         }
       },
     };
-    let args = resolvedBuiltInLaunch?.args ?? configuredCommand.args;
+    let args = [...launchCommand.args];
     args = await resolveGeminiCommandArgs(spawnCommand, args, commandContext);
     if (isQoderAcpCommand(spawnCommand, args)) {
       args = buildQoderAcpCommandArgs(args, this.options);
