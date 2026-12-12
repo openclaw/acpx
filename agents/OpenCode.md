@@ -4,6 +4,8 @@
 - Default command: `opencode acp` when `opencode` is on `PATH`, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - Upstream: https://opencode.ai
 
+The installed CLI is looked up on `PATH` once per agent launch. To always use the npm package, configure a different command, for example `npx -y opencode-ai acp`.
+
 ## Embedded inspection
 
 Embedded inspection resolves the installed `opencode acp` entrypoint. An embedding host can pass the returned argv directly to its agent registry override. Install and configure OpenCode before acquiring a model catalog or starting a session.
