@@ -206,3 +206,44 @@ test("flow run names a missing or non-file --input-file path", async () => {
     }
   });
 });
+
+test("flow run checks agent environment isolation only for agents its ACP nodes use", async () => {
+  await withTempHome("acpx-flow-env-", async (home) => {
+    await fs.mkdir(path.join(home, ".acpx"));
+    await fs.writeFile(
+      path.join(home, ".acpx", "config.json"),
+      JSON.stringify({
+        defaultAgent: "work",
+        agents: {
+          work: { command: `node ${AGENT}`, envAllow: [] },
+          plain: { command: `node ${AGENT}` },
+        },
+      }),
+    );
+    const run = async (name: string, node: string) => {
+      const entry = path.join(home, `${name}.mjs`);
+      await fs.writeFile(
+        entry,
+        `import {acp, compute, defineFlow} from "acpx/flows"; export default defineFlow({name:${JSON.stringify(name)},startAt:"step",nodes:{step:${node}},edges:[]});`,
+      );
+      return spawnSync(process.execPath, [CLI, "--format", "json", "flow", "run", entry], {
+        cwd: home,
+        encoding: "utf8",
+        timeout: 15_000,
+        env: { ...process.env, HOME: home, USERPROFILE: home },
+      });
+    };
+
+    // The default agent is resolved only for its working directory here.
+    const computeOnly = await run("compute-only", 'compute({run: () => "done"})');
+    assert.equal(computeOnly.status, 0, computeOnly.stderr || computeOnly.stdout);
+
+    const shared = await run("shared", 'acp({profile: "plain", prompt: () => "hi"})');
+    assert.notEqual(shared.status, 0);
+    // JSON output escapes the quotes.
+    assert.match(
+      shared.stderr + shared.stdout,
+      /Agents \\?"work\\?" and \\?"plain\\?" use the same command/u,
+    );
+  });
+});

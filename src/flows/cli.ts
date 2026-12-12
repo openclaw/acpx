@@ -6,6 +6,7 @@ import { InvalidArgumentError, type Command } from "commander";
 import type { ResolvedAcpxConfig } from "../cli/config.js";
 import {
   hasExplicitPermissionModeFlag,
+  resolveAgentInvocation,
   resolveGlobalFlags,
   resolveOutputPolicy,
   resolvePermissionMode,
@@ -48,10 +49,15 @@ export async function handleFlowRun(
   const flowPath = path.resolve(flowFile);
   const flow = await loadFlowModule(flowPath);
   assertFlowPermissionRequirements(flow, permissionMode, globalFlags);
+  // Check only the agents the flow's ACP nodes use; the runner also resolves
+  // the default agent just for its working directory.
+  for (const profile of flowAgentProfiles(flow)) {
+    resolveSessionAgentInvocation(profile ?? flags.defaultAgent, globalFlags, config);
+  }
 
   const runner = new FlowRunner({
     resolveAgent: (profile?: string) => {
-      const { agentEnv, ...agent } = resolveSessionAgentInvocation(
+      const { agentEnv, ...agent } = resolveAgentInvocation(
         profile ?? flags.defaultAgent,
         globalFlags,
         config,
@@ -78,6 +84,13 @@ export async function handleFlowRun(
   });
 
   printFlowRunResult(result, globalFlags);
+}
+
+/** Distinct agent profiles of ACP nodes; `undefined` stands for the default agent. */
+function flowAgentProfiles(flow: FlowDefinition): Set<string | undefined> {
+  return new Set(
+    Object.values(flow.nodes).flatMap((node) => (node.nodeType === "acp" ? [node.profile] : [])),
+  );
 }
 
 function assertFlowPermissionRequirements(
