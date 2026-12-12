@@ -159,6 +159,11 @@ control what a configured agent receives:
   project `.acpxrc.json` files that are committed. See
   [runtime environment](runtime-environment.md) for the full precedence.
 
+Names in `envAllow` and `envBlock` must be non-empty and contain no NUL or `=`;
+`env` names cannot contain `=`, and no `env` name or value can contain NUL.
+Invalid entries fail when the config loads, before any command runs, and the
+error names the key and position without printing the entry.
+
 The same policy applies to probes and to agents used by `acpx flow run`.
 Terminals the agent starts follow `envAllow` and `envBlock`; `env` values are
 set on the agent process only, and a terminal receives them only when the agent

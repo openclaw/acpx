@@ -78,14 +78,19 @@ function promotePrefixedAuthEnvironment(env: NodeJS.ProcessEnv): Set<string> {
   return protectedKeys;
 }
 
+/** Whether an overlay entry is accepted: a string value, no NUL anywhere, no '=' in the name. */
+export function isAgentProcessEnvEntry(key: string, value: unknown): boolean {
+  return (
+    typeof value === "string" &&
+    !key.includes("=") &&
+    !key.includes("\u0000") &&
+    !value.includes("\u0000")
+  );
+}
+
 function validateAgentProcessEnv(agentProcessEnv: Record<string, string> | undefined): void {
   for (const [key, value] of Object.entries(agentProcessEnv ?? {})) {
-    if (
-      typeof value !== "string" ||
-      key.includes("=") ||
-      key.includes("\u0000") ||
-      value.includes("\u0000")
-    ) {
+    if (!isAgentProcessEnvEntry(key, value)) {
       throw new Error(
         "Invalid agentProcessEnv: environment entries cannot contain NUL or names with '='",
       );

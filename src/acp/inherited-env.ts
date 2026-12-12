@@ -66,7 +66,8 @@ function essentialNames(): string[] {
     : POSIX_ESSENTIAL_NAMES;
 }
 
-function isEnvName(name: unknown): name is string {
+/** Whether a name is accepted in an allow or block list: non-empty, without NUL or '='. */
+export function isEnvName(name: unknown): name is string {
   return (
     typeof name === "string" && name.length > 0 && !name.includes("=") && !name.includes("\u0000")
   );

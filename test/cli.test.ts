@@ -942,6 +942,77 @@ test("sessions new --resume-session loads ACP session and stores resumed ids", a
   });
 });
 
+test("invalid agent environment config fails a resume before the session is closed", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    const configPath = path.join(homeDir, ".acpx", "config.json");
+    const command = `${MOCK_AGENT_COMMAND} --supports-load-session`;
+    const writeAgent = (agent: Record<string, unknown>) =>
+      fs.writeFile(configPath, `${JSON.stringify({ agents: { work: { command, ...agent } } })}\n`);
+    const valid = { envAllow: ["KEPT"], env: { MODE: "ok" } };
+    await writeAgent(valid);
+
+    const created = await runCli(
+      ["--cwd", cwd, "--format", "json", "work", "sessions", "new"],
+      homeDir,
+    );
+    assert.equal(created.code, 0, created.stderr);
+    const recordId = (JSON.parse(created.stdout) as { acpxRecordId: string }).acpxRecordId;
+    const recordPath = path.join(
+      homeDir,
+      ".acpx",
+      "sessions",
+      `${encodeURIComponent(recordId)}.json`,
+    );
+    const isOpen = async () =>
+      !(JSON.parse(await fs.readFile(recordPath, "utf8")) as { closed: boolean }).closed;
+    // Start the session's queue owner.
+    const first = await runCli(
+      ["--cwd", cwd, "--format", "quiet", "--ttl", "30", "work", "prompt", "echo first"],
+      homeDir,
+    );
+    assert.equal(first.code, 0, first.stderr);
+    assert.equal(first.stdout.trim(), "first");
+
+    for (const [agent, field] of [
+      [{ envAllow: ["KEPT", ""] }, /agents\.work\.envAllow\[1\]/u],
+      [{ envBlock: ["SECRET_NAME=secret-value"] }, /agents\.work\.envBlock\[0\]/u],
+      [{ env: { MODE: "ok", "SECRET_NAME=x": "secret-value" } }, /agents\.work\.env .*entry 1/u],
+      [{ env: { MODE: "secret-value\u0000" } }, /agents\.work\.env .*entry 0/u],
+    ] as const) {
+      await writeAgent(agent);
+      const resumed = await runCli(
+        ["--cwd", cwd, "work", "sessions", "new", "--resume-session", recordId],
+        homeDir,
+      );
+      assert.notEqual(resumed.code, 0, JSON.stringify(agent));
+      assert.match(resumed.stderr, field);
+      assert.doesNotMatch(resumed.stderr, /secret/iu);
+      assert.equal(await isOpen(), true, JSON.stringify(agent));
+    }
+
+    // After the config is corrected, the original session and its owner still work.
+    await writeAgent(valid);
+    const after = await runCli(
+      ["--cwd", cwd, "--format", "quiet", "--ttl", "0.01", "work", "prompt", "echo after"],
+      homeDir,
+    );
+    assert.equal(after.code, 0, after.stderr);
+    assert.equal(after.stdout.trim(), "after");
+    assert.equal(await isOpen(), true);
+    const resumed = await runCli(
+      ["--cwd", cwd, "--format", "json", "work", "sessions", "new", "--resume-session", recordId],
+      homeDir,
+    );
+    assert.equal(resumed.code, 0, resumed.stderr);
+    assert.equal((JSON.parse(resumed.stdout) as { acpxRecordId: string }).acpxRecordId, recordId);
+    const closed = await runCli(["--cwd", cwd, "work", "sessions", "close"], homeDir);
+    assert.equal(closed.code, 0, closed.stderr);
+  });
+});
+
 test("sessions new --resume-session fails when agent does not support session reuse", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");

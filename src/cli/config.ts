@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { isAgentProcessEnvEntry } from "../acp/auth-env.js";
 import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
 import { renderArgvIdentity } from "../acp/client-process.js";
-import { agentEnvironmentIdentity } from "../acp/inherited-env.js";
+import { agentEnvironmentIdentity, isEnvName } from "../acp/inherited-env.js";
 import { AGENT_ARGV_REGISTRY, DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
@@ -248,6 +249,16 @@ function parseAgentEnvConfig(
         `Invalid config agents.${name}.env in ${sourcePath}: expected object of string values`,
       );
     }
+    // Reject what the agent launch would reject, before any command can close a
+    // session it means to replace. Report the position, never the entry.
+    const invalid = Object.entries(raw.env).findIndex(
+      ([key, value]) => !isAgentProcessEnvEntry(key, value),
+    );
+    if (invalid !== -1) {
+      throw new Error(
+        `Invalid config agents.${name}.env in ${sourcePath}: entry ${invalid} contains NUL or a name with '='`,
+      );
+    }
     config.env = { ...(raw.env as Record<string, string>) };
   }
   return config;
@@ -343,6 +354,13 @@ export function assertSessionEnvironmentIsolated(
 function parseEnvNames(value: unknown, key: string, sourcePath: string): string[] {
   if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
     throw new Error(`Invalid config ${key} in ${sourcePath}: expected array of strings`);
+  }
+  // The same names the agent launch accepts; report the index, never the entry.
+  const invalid = value.findIndex((entry) => !isEnvName(entry));
+  if (invalid !== -1) {
+    throw new Error(
+      `Invalid config ${key}[${invalid}] in ${sourcePath}: expected a non-empty name without NUL or '='`,
+    );
   }
   return [...value];
 }
