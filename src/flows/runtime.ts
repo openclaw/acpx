@@ -1393,13 +1393,15 @@ function environmentIdentity(environment: AgentProcessEnvironment | undefined): 
   const name = (key: string) => (process.platform === "win32" ? key.toUpperCase() : key);
   const names = (list: readonly string[] | undefined) =>
     list === undefined ? null : [...new Set(list.map(name))].toSorted();
+  // An empty block list removes nothing, like an omitted one.
+  const blocked = environment?.agentProcessEnvBlock;
   const overlay = new Map<string, string>();
   for (const [key, value] of Object.entries(environment?.agentProcessEnv ?? {})) {
     overlay.set(name(key), value);
   }
   return JSON.stringify([
     names(environment?.agentProcessEnvAllow),
-    names(environment?.agentProcessEnvBlock),
+    names(blocked?.length ? blocked : undefined),
     [...overlay].toSorted(([a], [b]) => a.localeCompare(b)),
   ]);
 }
