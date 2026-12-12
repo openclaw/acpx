@@ -1272,7 +1272,8 @@ test("integration: built-in goose agent launches its native ACP server", async (
 });
 
 for (const installed of [true, false]) {
-  test(`integration: built-in opencode launches ${installed ? "the installed CLI" : "npx without an installed CLI"}`, async () => {
+  const launch = installed ? "the installed CLI" : "npx without an installed CLI";
+  test(`integration: built-in opencode launches ${launch}`, async () => {
     await withTempHome(async (homeDir) => {
       const binDir = path.join(homeDir, "opencode bin");
       await fs.mkdir(binDir);
@@ -1293,7 +1294,10 @@ for (const installed of [true, false]) {
         ? [opencodeLog, npxLog, ["acp"]]
         : [npxLog, opencodeLog, ["-y", "--package=opencode-ai", "--", "opencode", "acp"]];
       assert.deepEqual(
-        (await fs.readFile(usedLog, "utf8")).trim().split("\n").map((line) => JSON.parse(line)),
+        (await fs.readFile(usedLog, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line)),
         [args],
       );
       await assert.rejects(fs.access(unusedLog));
