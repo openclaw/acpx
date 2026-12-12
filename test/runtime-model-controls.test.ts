@@ -119,7 +119,7 @@ for (const active of [false, true]) {
     const events = turn
       ? (async () => {
           for await (const event of turn.events) {
-            void event;
+            assert.ok(event.type);
           }
         })()
       : undefined;

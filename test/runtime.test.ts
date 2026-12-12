@@ -293,8 +293,7 @@ test("AcpxRuntime keeps session ownership from initialization through idle updat
     requestId: "req-owner-cleanup",
   });
   for await (const event of turn.events) {
-    // Drain the public event stream before observing terminal cleanup.
-    void event;
+    assert.ok(event.type);
   }
   assert.deepEqual(await turn.result, { status: "completed", stopReason: "end_turn" });
 
@@ -939,7 +938,7 @@ for (const control of [
     });
     const events = (async () => {
       for await (const event of turn.events) {
-        void event;
+        assert.ok(event.type);
       }
     })();
     await turn.promptStarted;
@@ -964,7 +963,7 @@ for (const control of [
       requestId: "model-resumed",
     });
     for await (const event of resumed.events) {
-      void event;
+      assert.ok(event.type);
     }
     assert.equal((await resumed.result).status, "completed");
     assert.equal((await runtime.getStatus({ handle })).models?.currentModelId, control.model);
@@ -1011,7 +1010,7 @@ for (const control of [
     });
     const events = (async () => {
       for await (const event of turn.events) {
-        void event;
+        assert.ok(event.type);
       }
     })();
     await turn.promptStarted;
@@ -1049,7 +1048,7 @@ test("settled turn handle cancel does not cancel a later turn on the reused clie
   });
   const drain = async (turn: { events: AsyncIterable<AcpRuntimeEvent> }) => {
     for await (const event of turn.events) {
-      void event;
+      assert.ok(event.type);
     }
   };
   const first = runtime.startTurn({ handle, text: "echo first", mode: "prompt", requestId: "a" });

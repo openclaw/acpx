@@ -278,7 +278,7 @@ test(
     });
     const events = (async () => {
       for await (const event of turn.events) {
-        void event;
+        assert.ok(event.type);
       }
     })();
     await turn.promptStarted;

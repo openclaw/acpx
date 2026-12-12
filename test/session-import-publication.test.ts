@@ -726,6 +726,7 @@ test("ensure of an existing session does not wait behind unrelated import admiss
     const fixture = await importFixture(home, { command: agent.agentCommand });
     const imported = await importSession(fixture.archive);
     await using admission = await acquireSessionImport();
+    // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Mark the disposal-only binding as used without releasing it early.
     void admission;
     const ensured = await ensureSession({
       agentCommand: agent.agentCommand,

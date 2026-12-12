@@ -121,7 +121,7 @@ for (const mode of ["idle-eof", "idle-limit-error", "idle-exit", "release-retry"
       requestId: "resumed-turn",
     });
     for await (const event of turn.events) {
-      void event;
+      assert.ok(event.type);
     }
     assert.equal((await turn.result).status, "completed");
     assert.equal(launches.length, 2);

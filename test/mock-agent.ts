@@ -1928,4 +1928,5 @@ const connection = new AgentSideConnection(
   (agentConnection) => new MockAgent(agentConnection, mockAgentOptions),
   stream,
 );
+// oxlint-disable-next-line typescript/no-meaningless-void-operator -- The fixture intentionally retains the protocol connection.
 void connection;
