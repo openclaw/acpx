@@ -201,21 +201,26 @@ continues to expose the original ACP payload.
 
 ## Embedded runtime compactions
 
-The `acpx/runtime` turn stream exposes ACP `compaction_update` and
-`compaction_summary_chunk` notifications as `status` events retaining the
-original tag. The optional `compaction` field contains a normalized
-`AcpRuntimeCompaction` object with `compactionId`, `status`, and the reported
-`summary`/`error` text when present. Unknown statuses are preserved for
-generic display. Summary chunks carry no status and report `in_progress`;
-each event mirrors its wire update only — absent fields mean "not in this
-update", not "cleared". Consumers tracking the entity across updates key on
-`compactionId`. The persisted session record merges updates per the ACP
-patch semantics, and `getStatus()` surfaces the merged entities as
-`compactions`. Summaries are normalized to text (non-text blocks are
-skipped, matching agent-message reduction); first-seen IDs initialize even
-when a chunk carries no text. Merged entities carry `afterMessages`, the
-count of conversation messages received before the first notification,
-adjusted when message retention trims the conversation head.
+acpx advertises `clientCapabilities.session.compaction`, so agents that
+implement the ACP session-compaction RFC report compaction progress as
+structured updates instead of agent text or tool calls.
+
+The `acpx/runtime` turn stream exposes `compaction_update` and
+`compaction_summary_chunk` notifications as `status` events that keep the
+original tag. Their `compaction` field holds `compactionId` plus what that one
+update carried:
+
+- `compaction_update`: `status` verbatim (unknown values included), and
+  `summary` and `error` text when present. A `summary` here replaces the
+  earlier summary.
+- `compaction_summary_chunk`: `summary` text to append. It has no `status`.
+
+Summary content is reduced to its text blocks. Fields that an update omits are
+absent from its event. Track a compaction across events by `compactionId`.
+Compaction updates are not stored in the session record.
+
+Text output prints `[compaction] <status>` lines and the summary text. JSON
+output passes the ACP payloads through unchanged.
 
 ## Embedded runtime tool calls
 

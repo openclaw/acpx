@@ -13,10 +13,10 @@ import {
   reducePromptSubmission,
   reduceSessionUpdate,
 } from "./conversation-reducer.js";
-import { trimCompactionsForRuntime, trimConversationForRuntime } from "./conversation-retention.js";
+import { trimConversationForRuntime } from "./conversation-retention.js";
 
 export { cloneSessionAcpxState } from "./conversation-reducer.js";
-export { trimCompactionsForRuntime, trimConversationForRuntime } from "./conversation-retention.js";
+export { trimConversationForRuntime } from "./conversation-retention.js";
 
 function isoNow(): string {
   return new Date().toISOString();
@@ -66,9 +66,7 @@ export function recordSessionUpdate(
     timestamp,
     userMessageId ?? randomUUID,
   );
-  const messagesBefore = conversation.messages.length;
   trimConversationForRuntime(conversation);
-  trimCompactionsForRuntime(acpx, messagesBefore - conversation.messages.length);
   return acpx;
 }
 

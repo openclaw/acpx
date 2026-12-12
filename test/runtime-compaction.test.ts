@@ -43,7 +43,7 @@ async function withRuntime(
   }
 }
 
-test("runtime streams compaction lifecycle and persists the merged entity", async () => {
+test("runtime streams compaction progress and summary as status events", async () => {
   await withRuntime(async ({ runtime, handle }) => {
     const turn = runtime.startTurn({
       handle,
@@ -55,32 +55,15 @@ test("runtime streams compaction lifecycle and persists the merged entity", asyn
     for await (const event of turn.events) {
       events.push(event);
     }
-    const result = await turn.result;
-    assert.equal(result.status, "completed");
+    assert.equal((await turn.result).status, "completed");
 
-    const compactions = events.filter(
-      (event): event is Extract<AcpRuntimeEvent, { type: "status" }> =>
-        event.type === "status" && event.compaction !== undefined,
+    const compactions = events.flatMap((event) =>
+      event.type === "status" && event.compaction ? [[event.tag, event.compaction]] : [],
     );
-    assert.deepEqual(
-      compactions.map((event) => [event.tag, event.compaction?.status]),
-      [
-        ["compaction_update", "in_progress"],
-        ["compaction_summary_chunk", "in_progress"],
-        ["compaction_update", "completed"],
-      ],
-    );
-    assert.equal(compactions[1]?.compaction?.summary, "Retained context");
-
-    const status = await runtime.getStatus({ handle });
-    assert.deepEqual(status.compactions, [
-      {
-        compactionId: "demo",
-        status: "completed",
-        summary: "Retained context",
-        // User prompt + "before" agent message preceded the compaction.
-        afterMessages: 2,
-      },
+    assert.deepEqual(compactions, [
+      ["compaction_update", { compactionId: "demo", status: "in_progress" }],
+      ["compaction_summary_chunk", { compactionId: "demo", summary: "Retained context" }],
+      ["compaction_update", { compactionId: "demo", status: "completed" }],
     ]);
   });
 });

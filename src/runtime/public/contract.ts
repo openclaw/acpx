@@ -65,6 +65,8 @@ export type AcpSessionUpdateTag =
   | "config_option_update"
   | "session_info_update"
   | "plan"
+  | "compaction_update"
+  | "compaction_summary_chunk"
   | (string & {});
 
 export type AcpRuntimeControl =
@@ -215,27 +217,23 @@ export type AcpRuntimeAvailableCommand = {
 };
 
 /**
- * ID-addressed context compaction reported by the agent. Mirrors the
- * ACP session-compaction contract: `compaction_update` upserts the entity
- * (omitted fields keep their stored value, null/[] clears) while
- * `compaction_summary_chunk` appends to its summary. Unknown status values
- * are preserved for generic display.
+ * One ACP session-compaction notification. It mirrors a single wire update;
+ * consumers that track a compaction across updates key on `compactionId`.
  */
 export type AcpRuntimeCompaction = {
   compactionId: string;
-  /** Lifecycle status; open-ended per ACP (in_progress/completed/failed/cancelled + future). */
-  status: string;
-  /** Retained summary text when the agent provided or accumulated any. */
-  summary?: string;
-  /** Human-readable error details on failed compactions. */
-  error?: string;
   /**
-   * Timeline placement: conversation messages received before this
-   * compaction's first notification. Populated on merged `getStatus()`
-   * entities only — wire-mirroring turn events omit it. Adjusted when
-   * message retention trims the head of the conversation.
+   * Status from `compaction_update`, verbatim (in_progress, completed, failed,
+   * cancelled, or a future value). Absent on `compaction_summary_chunk`.
    */
-  afterMessages?: number;
+  status?: string;
+  /**
+   * Summary text in this update. On `compaction_update` it replaces the
+   * summary; on `compaction_summary_chunk` it is appended to it.
+   */
+  summary?: string;
+  /** Error details from `compaction_update`, typically on failure. */
+  error?: string;
 };
 
 /**
@@ -278,12 +276,6 @@ export type AcpRuntimeStatus = {
    * even when a more recent live event would have carried both.
    */
   availableCommands?: AcpRuntimeAvailableCommand[];
-  /**
-   * Context compactions the agent reported via `compaction_update` /
-   * `compaction_summary_chunk`, merged per the ACP patch semantics and
-   * sourced from the persisted record. Unknown statuses are preserved.
-   */
-  compactions?: AcpRuntimeCompaction[];
   details?: Record<string, unknown>;
 };
 
@@ -357,16 +349,7 @@ export type AcpRuntimeEvent =
        * Replace the displayed plan when present, including clearing it for [].
        */
       entries?: AcpRuntimePlanEntry[];
-      /**
-       * Populated on `compaction_update` and `compaction_summary_chunk`
-       * events. The payload mirrors one wire update: `compaction_update`
-       * carries the agent's status verbatim, while summary chunks (which
-       * carry no status) report `in_progress` per the ACP rule that a
-       * first-seen ID creates an in-progress compaction. Absent fields
-       * mean "not in this update", not "cleared" — events cannot express
-       * clears. Consumers tracking the merged entity across updates key
-       * on `compactionId` and read authoritative state from `getStatus()`.
-       */
+      /** Present on `compaction_update` and `compaction_summary_chunk` events. */
       compaction?: AcpRuntimeCompaction;
     }
   | {

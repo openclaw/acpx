@@ -33,8 +33,6 @@ const STATUS_TEXT_RESOLVERS: Partial<Record<AcpSessionUpdateTag, StatusTextResol
   current_mode_update: currentModeStatusText,
   config_option_update: configOptionStatusText,
   session_info_update: sessionInfoStatusText,
-  compaction_update: compactionStatusText,
-  compaction_summary_chunk: compactionStatusText,
 };
 
 function availableCommandsStatusText(payload: Record<string, unknown>): string {
@@ -68,13 +66,10 @@ function sessionInfoStatusText(payload: Record<string, unknown>): string {
   return asTrimmedString(payload.summary) || asTrimmedString(payload.message) || "session updated";
 }
 
-function compactionStatusText(payload: Record<string, unknown>): string | null {
+function compactionStatusText(payload: Record<string, unknown>): string {
   const status = asTrimmedString(payload.status);
-  if (!status) {
-    // Summary chunks carry no status; the persisted entity keeps its last known one.
-    return asTrimmedString(payload.compactionId) ? "compaction updated" : null;
-  }
-  return `compaction ${status}`;
+  // Summary chunks carry no status.
+  return status ? `compaction ${status}` : "compaction summary";
 }
 
 function planStatusText(payload: Record<string, unknown>): string | null {
@@ -647,11 +642,7 @@ function compactionUpdateEvent(
   if (!compaction) {
     return null;
   }
-  const text = resolveStatusTextForTag({ tag, payload });
-  if (!text) {
-    return null;
-  }
-  return { type: "status", text, tag, compaction };
+  return { type: "status", text: compactionStatusText(payload), tag, compaction };
 }
 
 function normalizeCompactionPayload(
@@ -664,16 +655,17 @@ function normalizeCompactionPayload(
   }
   if (tag === "compaction_summary_chunk") {
     const summary = compactionSummaryText([payload.content]);
-    return {
-      compactionId,
-      status: "in_progress",
-      ...(summary ? { summary } : {}),
-    };
+    return { compactionId, ...(summary ? { summary } : {}) };
   }
   const status = asTrimmedString(payload.status);
-  if (!status) {
-    return undefined;
-  }
+  return status ? compactionUpdate(compactionId, status, payload) : undefined;
+}
+
+function compactionUpdate(
+  compactionId: string,
+  status: string,
+  payload: Record<string, unknown>,
+): AcpRuntimeCompaction {
   const summary = Array.isArray(payload.summary)
     ? compactionSummaryText(payload.summary)
     : undefined;

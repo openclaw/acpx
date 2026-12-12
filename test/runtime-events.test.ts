@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtimeStatusFromRecord } from "../src/runtime/engine/status.js";
 import { runtimeEventFromMessage } from "../src/runtime/public/events.js";
-import { makeSessionRecord } from "./runtime-test-helpers.js";
 
 function eventFromSessionUpdate(update: Record<string, unknown>) {
   return runtimeEventFromMessage({
@@ -907,9 +905,9 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     }),
     {
       type: "status",
-      text: "compaction updated",
+      text: "compaction summary",
       tag: "compaction_summary_chunk",
-      compaction: { compactionId: "c1", status: "in_progress", summary: "more" },
+      compaction: { compactionId: "c1", summary: "more" },
     },
   );
 
@@ -951,31 +949,6 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     }),
     null,
   );
-});
-
-test("runtimeStatusFromRecord surfaces persisted compactions", () => {
-  const record = makeSessionRecord({
-    acpxRecordId: "status-compactions",
-    acpSessionId: "provider-status-compactions",
-    agentCommand: "agent",
-    cwd: "/tmp/status-compactions",
-  });
-  assert.equal(runtimeStatusFromRecord(record).compactions, undefined);
-
-  record.acpx = {
-    compactions: [
-      { compaction_id: "c1", status: "completed", summary: "done", after_messages: 4 },
-      { compaction_id: "c2", status: "paused_for_review", error: "waiting" },
-      { compaction_id: " c3", status: "in_progress", after_messages: -1 },
-      { compaction_id: "  ", status: "completed" },
-    ],
-  };
-  assert.deepEqual(runtimeStatusFromRecord(record).compactions, [
-    { compactionId: "c1", status: "completed", summary: "done", afterMessages: 4 },
-    { compactionId: "c2", status: "paused_for_review", error: "waiting" },
-    // Padded IDs stay verbatim; invalid anchors are dropped, blank IDs rejected.
-    { compactionId: " c3", status: "in_progress" },
-  ]);
 });
 
 test("runtimeEventFromMessage omits title on tool_call_update when the agent omits it", () => {

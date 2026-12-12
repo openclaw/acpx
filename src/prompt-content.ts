@@ -309,8 +309,7 @@ function resourceBlockDisplayText(block: Extract<ContentBlock, { type: "resource
 /**
  * Concatenate the text of compaction summary content blocks. Only `text`
  * blocks contribute; all other block types are skipped. Returns undefined
- * when no text remains. Shared by the persisted reducer and runtime events
- * so both views extract the same summary from one update.
+ * when no text remains.
  */
 export function compactionSummaryText(blocks: readonly unknown[]): string | undefined {
   let text = "";
@@ -327,8 +326,7 @@ export function compactionSummaryText(blocks: readonly unknown[]): string | unde
 /**
  * Validate an opaque agent-owned compaction ID: non-blank strings pass
  * through verbatim, preserving identity (padded IDs stay distinct from
- * their trimmed form). Shared by reduction, events, status, and reload
- * so every layer keys the same entity.
+ * their trimmed form).
  */
 export function opaqueCompactionId(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length === 0 || value.trim().length === 0) {

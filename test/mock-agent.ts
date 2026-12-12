@@ -1691,6 +1691,15 @@ class MockAgent implements Agent {
 
     if (text === "compaction-demo") {
       await this.sendAssistantMessage(sessionId, "before");
+      if (!this.clientCapabilities?.session?.compaction) {
+        // Like real adapters, fall back to a tool call for clients without the capability.
+        await this.connection.sessionUpdate({
+          sessionId,
+          update: { sessionUpdate: "tool_call", toolCallId: "demo", title: "Compacting" },
+        });
+        await this.sendAssistantMessage(sessionId, "after");
+        return "compaction-demo done";
+      }
       await this.connection.sessionUpdate({
         sessionId,
         update: { sessionUpdate: "compaction_update", compactionId: "demo", status: "in_progress" },
