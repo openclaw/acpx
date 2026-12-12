@@ -824,7 +824,10 @@ export class FlowRunner {
     node: AcpNodeDefinition,
     context: FlowAttemptContext,
   ): Promise<PreparedAcpPrompt> {
-    const { agentProcessEnvironment, ...resolvedAgent } = this.resolveAgent(node.profile);
+    const { agentProcessEnvironment, ...resolvedAgent } = this.resolveAgent(
+      node.profile,
+      node.session?.isolated ? "isolated" : "session",
+    );
     const agentInfo = {
       ...resolvedAgent,
       agentArgv: resolvedAgent.agentArgv?.slice(),

@@ -49,18 +49,10 @@ export async function handleFlowRun(
   const flowPath = path.resolve(flowFile);
   const flow = await loadFlowModule(flowPath);
   assertFlowPermissionRequirements(flow, permissionMode, globalFlags);
-  // The runner resolves the default agent once while constructing, only for its
-  // working directory. Later resolutions run ACP nodes; check environment
-  // isolation there, for profiles that persistent nodes use.
-  const persistentProfiles = flowAgentProfiles(flow);
-  let constructing = true;
-
   const runner = new FlowRunner({
-    resolveAgent: (profile?: string) => {
-      const resolve =
-        !constructing && persistentProfiles.has(profile)
-          ? resolveSessionAgentInvocation
-          : resolveAgentInvocation;
+    resolveAgent: (profile, use) => {
+      // Only a persistent node starts or joins a session.
+      const resolve = use === "session" ? resolveSessionAgentInvocation : resolveAgentInvocation;
       const { agentEnv, ...agent } = resolve(profile ?? flags.defaultAgent, globalFlags, config);
       return { ...agent, agentProcessEnvironment: agentProcessEnvironment(agentEnv) };
     },
@@ -78,25 +70,12 @@ export async function handleFlowRun(
     sessionOptions: sessionOptionsFromGlobalFlags(globalFlags),
     configOptions: flags.configOption,
   });
-  constructing = false;
 
   const result = await runner.run(flow, input, {
     flowPath,
   });
 
   printFlowRunResult(result, globalFlags);
-}
-
-/**
- * Distinct agent profiles of persistent ACP nodes; `undefined` stands for the
- * default agent. Isolated nodes run one-shot and share no session.
- */
-function flowAgentProfiles(flow: FlowDefinition): Set<string | undefined> {
-  return new Set(
-    Object.values(flow.nodes).flatMap((node) =>
-      node.nodeType === "acp" && node.session?.isolated !== true ? [node.profile] : [],
-    ),
-  );
 }
 
 function assertFlowPermissionRequirements(
