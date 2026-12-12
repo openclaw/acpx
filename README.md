@@ -47,7 +47,7 @@ The session is scoped to the current repository and persists across invocations.
 
 ## Choose an agent
 
-These 30 built-in launch profiles share one command shape. Each guide covers the required CLI or adapter, authentication, and capability limits. Ante is experimental.
+These built-in launch profiles share one command shape. Each guide covers the required CLI or adapter, authentication, and capability limits. Ante is experimental.
 
 |                                                                                                                   | Agent                                                                                    | Command                   |
 | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------- |

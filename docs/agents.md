@@ -9,7 +9,7 @@ The default agent for top-level commands like `acpx exec â€¦` and `acpx prompt â
 
 ## Built-in registry
 
-These 30 launch profiles identify supported ACP entry points. Follow each agent guide for installation, authentication, and capability limits. Ante is experimental and cannot reopen sessions after disconnect.
+These launch profiles identify supported ACP entry points. Follow each agent guide for installation, authentication, and capability limits. Ante is experimental and cannot reopen sessions after disconnect.
 
 |                                                         | Agent                                                                                    | Profile            | Adapter command                                                              |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------- |
