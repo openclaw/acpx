@@ -209,3 +209,48 @@ for (const linkType of ["symlink", "hardlink"] as const) {
     },
   );
 }
+
+test("--file names a missing or non-file prompt path for exec, prompt and compare", async () => {
+  await fixture(async (home, execute) => {
+    await fs.mkdir(path.join(home, "dir.md"));
+    await fs.writeFile(path.join(home, "file.md"), "hi");
+    for (const command of [["exec"], ["prompt"], ["compare", "codex", "claude"]]) {
+      for (const [target, message] of [
+        ["missing.md", "Prompt file not found"],
+        [path.join("file.md", "nested.md"), "Prompt file not found"],
+        ["dir.md", "Prompt file is not a file"],
+      ]) {
+        const result = await execute(["--format", "json", ...command, "--file", target]);
+        assert.equal(result.code, 1, `${command[0]} ${target}: ${result.stderr}`);
+        const envelope = JSON.parse(result.stdout.trim()) as { error: { message: string } };
+        assert.equal(envelope.error.message, `${message}: ${path.join(home, target)}`);
+      }
+    }
+  });
+});
+
+test("an empty --file value is rejected instead of falling back to stdin", async () => {
+  await fixture(async (_home, execute) => {
+    for (const command of [["exec"], ["prompt"], ["codex"], ["compare", "codex", "claude"]]) {
+      for (const flag of [["--file", ""], ["--file="], ["-f", " "]]) {
+        const result = await execute([...command, ...flag], "PIPED_STDIN 🦞 prompt");
+        assert.equal(result.code, 2, `${command[0]} ${flag.join(" ")}: ${result.stderr}`);
+        assert.match(result.stderr, /Prompt file must not be empty/);
+        assert.doesNotMatch(result.stdout, /PIPED_STDIN/);
+      }
+    }
+  });
+});
+
+test("an empty --expect-record value is rejected instead of reported as a replaced session", async () => {
+  await fixture(async (_home, execute) => {
+    const created = await execute(["codex", "sessions", "new", "--name", "guarded"]);
+    assert.equal(created.code, 0, created.stderr);
+    for (const flag of [["--expect-record", ""], ["--expect-record="], ["--expect-record", " "]]) {
+      const result = await execute(["codex", "prompt", "-s", "guarded", ...flag, "hi"]);
+      assert.equal(result.code, 2, `${flag.join(" ")}: ${result.stderr}`);
+      assert.match(result.stderr, /Expected record id must not be empty/);
+      assert.doesNotMatch(result.stderr, /different acpxRecordId/);
+    }
+  });
+});

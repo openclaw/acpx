@@ -8,6 +8,8 @@ import {
   AgentSideConnection,
   type AnyMessage,
   type CloseSessionRequest,
+  type ForkSessionRequest,
+  type ForkSessionResponse,
   type CloseSessionResponse,
   PROTOCOL_VERSION,
   RequestError,
@@ -92,6 +94,7 @@ type MockAgentOptions = {
   supportsResumeSession: boolean;
   supportsCloseSession: boolean;
   supportsListSessions: boolean;
+  supportsForkSession: boolean;
   listPageSize: number;
   sessionIdMarker?: string;
   closeSessionMarker?: string;
@@ -373,6 +376,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
   let supportsResumeSession = false;
   let supportsCloseSession = false;
   let supportsListSessions = false;
+  let supportsForkSession = false;
   let listPageSize = 100;
   let sessionIdMarker: string | undefined;
   let closeSessionMarker: string | undefined;
@@ -556,6 +560,11 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
       continue;
     }
 
+    if (token === "--supports-fork-session") {
+      supportsForkSession = true;
+      continue;
+    }
+
     if (token === "--list-page-size") {
       supportsListSessions = true;
       listPageSize = parsePositiveIntegerOption(argv, index + 1, token);
@@ -654,6 +663,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
     supportsResumeSession,
     supportsCloseSession,
     supportsListSessions,
+    supportsForkSession,
     listPageSize,
     sessionIdMarker,
     closeSessionMarker,
@@ -860,6 +870,7 @@ class MockAgent implements Agent {
     const sessionCapabilities = {
       ...(this.options.supportsCloseSession ? { close: {} } : {}),
       ...(this.options.supportsListSessions ? { list: {} } : {}),
+      ...(this.options.supportsForkSession ? { fork: {} } : {}),
       ...(this.options.supportsResumeSession ? { resume: {} } : {}),
     };
     await this.runOptionalAction("initialize", this.options.initializeAction);
@@ -1047,6 +1058,18 @@ class MockAgent implements Agent {
     return {};
   }
 
+  async unstable_forkSession(params: ForkSessionRequest): Promise<ForkSessionResponse> {
+    if (!this.options.supportsForkSession) {
+      throw RequestError.methodNotFound("session/fork");
+    }
+    const sessionId = `${params.sessionId}-fork`;
+    this.sessions.set(sessionId, {
+      ...createSessionState(false),
+      mcpServers: params.mcpServers ?? [],
+    });
+    return { sessionId };
+  }
+
   async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
     if (!this.options.supportsListSessions) {
       throw RequestError.methodNotFound("session/list");
@@ -1057,6 +1080,11 @@ class MockAgent implements Agent {
     const sessions = buildMockSessionInventory(cwd ?? process.cwd()).filter((session) =>
       cwd ? session.cwd === cwd : true,
     );
+    for (const [sessionId, state] of this.sessions) {
+      if (state.hasCompletedPrompt && (!cwd || cwd === process.cwd())) {
+        sessions.push({ sessionId, cwd: process.cwd(), title: "Read fixture notes" });
+      }
+    }
     const pageEnd = start + this.options.listPageSize;
     return {
       _meta: {
@@ -1940,4 +1968,5 @@ const connection = new AgentSideConnection(
   (agentConnection) => new MockAgent(agentConnection, mockAgentOptions),
   stream,
 );
+// oxlint-disable-next-line typescript/no-meaningless-void-operator -- The fixture intentionally retains the protocol connection.
 void connection;

@@ -278,7 +278,9 @@ export class FlowRunner {
         cancellation ??= this.cancelShellOwners(runDir, signal);
         void cancellation.catch(() => {});
         this.attempts.get(runDir)?.cancel(reason, signal);
-        await execution?.catch(() => {});
+        // The interrupt callback owns the final outcome while execution retires.
+        // Preserve admitted-work and cleanup failures instead of discarding them.
+        await execution;
       },
     ).then(
       (value) => ({ ok: true as const, value }),
@@ -1214,21 +1216,18 @@ export class FlowRunner {
             onAcpMessage: events.onAcpMessage,
             suppressSdkConsoleErrors: this.suppressSdkConsoleErrors,
             client: initialClient,
-            ...(initialClient
-              ? {}
-              : {
-                  sessionOptions: {
-                    ...this.sessionOptions,
-                    model: binding.requestedSettings?.model,
-                  },
-                  configOptions: binding.requestedSettings?.configOptions,
-                  onSessionConfigured: (configuration: SessionConfiguration) => {
-                    assertReplayedSessionSettings(binding, configuration);
-                    if (binding.requestedSettings) {
-                      binding.acceptedSettings = configuration;
-                    }
-                  },
-                }),
+            skipConfigurationForLoadedSession: initialClient !== undefined,
+            sessionOptions: {
+              ...this.sessionOptions,
+              model: binding.requestedSettings?.model,
+            },
+            configOptions: binding.requestedSettings?.configOptions,
+            onSessionConfigured: (configuration: SessionConfiguration) => {
+              assertReplayedSessionSettings(binding, configuration);
+              if (binding.requestedSettings) {
+                binding.acceptedSettings = configuration;
+              }
+            },
           },
           { signal: attempt.signal, handleProcessInterrupts: false },
         ),

@@ -36,6 +36,7 @@ import {
 } from "./engine/turn.js";
 import type {
   AcpRuntimeCapabilities,
+  AcpRuntimeSteerInput,
   AcpRuntimeEnsureInput,
   AcpRuntimeHandle,
   AcpRuntimeTurn,
@@ -123,6 +124,13 @@ export class SharedAcpRuntime {
   private readonly controlChains = new Map<string, Promise<void>>();
 
   constructor(options: SharedAcpRuntimeOptions) {
+    if (
+      options.ttlMs !== undefined &&
+      Number.isFinite(options.ttlMs) &&
+      Math.round(options.ttlMs) > 2_147_483_647
+    ) {
+      invalidOption("ttlMs exceeds the maximum supported timer delay");
+    }
     for (const name of [
       "sessionStore",
       "agentProcessEnv",
@@ -201,6 +209,7 @@ export class SharedAcpRuntime {
         ...session,
         walkBoundary: session.cwd,
         sessionOptions: input.sessionOptions,
+        applyModelOnReuse: false,
         resumeSessionId: input.resumeSessionId,
         handleProcessInterrupts: false,
         signal: this.disconnect.signal,
@@ -223,7 +232,8 @@ export class SharedAcpRuntime {
         "Shared turns support prompt mode and the client's static permission policy; in-process callbacks and steering are unsupported.",
       );
     }
-    if (!input.requestId.trim()) {
+    const requestId = input.requestId;
+    if (!requestId.trim()) {
       invalidOption("A shared turn requires a requestId.");
     }
     const sessionId = sharedRecordId(input.handle);
@@ -242,7 +252,7 @@ export class SharedAcpRuntime {
       }
       cancellation ??= tryCancelOnRunningOwner({
         sessionId,
-        targetRequestId: input.requestId,
+        targetRequestId: requestId,
       }).then(() => {});
       await cancellation;
     };
@@ -268,7 +278,7 @@ export class SharedAcpRuntime {
       const result = await sendSession({
         ...this.options,
         sessionId,
-        requestId: input.requestId,
+        requestId,
         prompt: typeof prompt === "string" ? textPrompt(prompt) : prompt,
         resumePolicy: "same-session-only",
         requireSharedRuntime: true,
@@ -319,7 +329,7 @@ export class SharedAcpRuntime {
         }),
     );
     return {
-      requestId: input.requestId,
+      requestId,
       promptStarted: promptStarted.promise,
       events: events.iterate(),
       result,
@@ -342,12 +352,22 @@ export class SharedAcpRuntime {
     return runtimeStatusFromRecord(await resolveSessionRecord(sharedRecordId(input.handle)));
   }
 
+  async steerTurn(_input: AcpRuntimeSteerInput): Promise<void> {
+    this.assertOpen();
+    throw new AcpRuntimeError(
+      "ACP_STEERING_UNSUPPORTED",
+      "Shared runtimes do not support steering an active turn.",
+    );
+  }
+
   async getCapabilities(input?: { handle?: AcpRuntimeHandle }): Promise<AcpRuntimeCapabilities> {
     this.assertOpen();
     if (!input?.handle) {
-      return capabilitiesFromRecord(undefined);
+      return capabilitiesFromRecord(undefined, { steering: false });
     }
-    return capabilitiesFromRecord(await readSessionRecord(sharedRecordId(input.handle)));
+    return capabilitiesFromRecord(await readSessionRecord(sharedRecordId(input.handle)), {
+      steering: false,
+    });
   }
 
   /**

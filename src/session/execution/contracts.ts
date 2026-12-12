@@ -109,12 +109,16 @@ export type SessionSendOptions = {
   ttlMs?: number;
   maxQueueDepth?: number;
   client?: AcpClient;
+  /** A configured initial client needs these selections only if it reconnects. */
+  skipConfigurationForLoadedSession?: boolean;
   promptRetries?: number;
   sessionOptions?: SessionAgentOptions;
 } & SessionConnectionOptions;
 
 export type SessionEnsureOptions = Omit<SessionCreateOptions, keyof SessionConfigurationOptions> & {
   walkBoundary?: string;
+  /** Shared runtime creation options must not reconfigure an existing session. */
+  applyModelOnReuse?: boolean;
 };
 
 export type SessionListOptions = {

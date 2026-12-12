@@ -135,7 +135,7 @@ is unchanged. Event-log files must be regular files, not symlink or hardlink ali
 
 The archive is plain JSON. Paths are stored relative to home, so an imported session lands at `~/<original-cwd-relative>` on the destination machine without embedding the source machine's absolute cwd. Override with `--cwd`.
 
-Imports keep the archive's provider session id, reopen the copied session as an idle local record, and clear source-machine process metadata. Imported sessions must resume that provider session; if the destination agent cannot load it, prompts fail clearly instead of starting an empty conversation. If the destination already has an active session for the same `(agent, cwd, name)` scope, import fails; pass `--name` or `--cwd` to choose a different scope. If a local record already uses the same provider session id, prune or remove that record before importing.
+Imports keep the archive's provider session id, reopen the copied session as an idle local record, and clear source-machine process metadata. The imported session launches with the destination's resolved agent command and arguments, not the launch arguments saved on the source machine. Imported sessions must resume that provider session; if the destination agent cannot load it, prompts fail clearly instead of starting an empty conversation. If the destination already has an active session for the same `(agent, cwd, name)` scope, import fails; pass `--name` or `--cwd` to choose a different scope. If a local record already uses the same provider session id, prune or remove that record before importing.
 
 An imported session becomes discoverable after its complete history has been written. If writing the history fails, the import leaves no local session that blocks retrying the archive.
 
@@ -168,6 +168,8 @@ Output:
 - `text` — summary plus the pruned ids and close/last-used time
 - `json` — `{ action, dryRun, count, bytesFreed, pruned }`
 - `quiet` — one pruned session id per line
+
+If a selected file cannot be deleted, pruning fails with the filesystem error instead of printing a success summary. Files already deleted are not restored.
 
 ## Queue ownership
 
@@ -224,7 +226,7 @@ acpx codex --no-wait 'after the current turn ends, write the release notes'
 
 ## Cancelling
 
-`Ctrl+C` during an active turn sends ACP `session/cancel` first, waits briefly for `stopReason=cancelled`, and only force-kills if cancellation does not finish in time.
+Foreground `Ctrl+C` cancels only that invocation's queued or active session prompt. It removes pending work or sends ACP `session/cancel` for its active turn, without force-killing the shared owner or cancelling another client's turn. See [Session control](session-control.md) for cancellation outcomes and detach-only observers.
 
 The `cancel` subcommand sends the same cooperative cancel without a terminal signal:
 
@@ -307,7 +309,9 @@ to recover a persistent session handle after restart. It returns `undefined` whe
 the record is absent, and does not start an agent or change the record. Existing
 closed records remain available. The handle uses the record's working directory
 and session identities. `getStatus({ handle }).lastRequestId` reports the last
-host request admitted to that session.
+host request admitted to that session. `details.title`, when present, is the title supplied by the agent.
+If the first prompt finishes without a pushed title, the in-process runtime checks the first page of
+the agent’s session list in that working directory. Reading status does not contact the agent.
 
 Compatible persistent `ensureSession()` calls can reuse a session during a turn;
 they keep its original creation options and do not rewrite live conversation

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import net from "node:net";
@@ -144,6 +144,42 @@ test("config commands accept command-local --format json", async () => {
   });
 });
 
+test("config command-local --format json applies to early errors", async () => {
+  await withTempHome(async (homeDir) => {
+    for (const args of [
+      ["config", "show", "--format", "json", "--bogus"],
+      ["config", "init", "--format=json", "--bogus"],
+      // A consumed option-looking value must not replace the prior selection.
+      ["config", "show", "--format", "json", "--format", "--format=quiet"],
+      // A rejected padded inline repeat keeps the earlier valid selection.
+      ["config", "show", "--format", "json", "--format= quiet "],
+    ]) {
+      const result = await runCli(args, homeDir);
+      assert.equal(result.code, 2, args.join(" "));
+      assert.equal(parseSingleAcpErrorLine(result.stdout).data?.acpxCode, "USAGE");
+    }
+    for (const args of [
+      ["config", "show", "--format", "quiet", "--format", "--format=json"],
+      ["--format", "quiet", "config", "show", "--format", "json", "--bogus"],
+      ["config", "show", "--", "--format", "json"],
+      ["sessions", "show", "--format", "json"],
+      // A padded inline value must not invent a JSON selection.
+      ["config", "show", "--format", "quiet", "--format= json "],
+    ]) {
+      const result = await runCli(args, homeDir);
+      assert.equal(result.code, 2, args.join(" "));
+      assert.equal(result.stdout, "", args.join(" "));
+    }
+
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    await fs.writeFile(path.join(homeDir, ".acpx", "config.json"), "{broken");
+    const broken = await runCli(["config", "show", "--format", "json"], homeDir);
+    assert.equal(broken.code, 1);
+    assert.equal(parseSingleAcpErrorLine(broken.stdout).data?.acpxCode, "RUNTIME");
+    assert.equal(broken.stderr, "");
+  });
+});
+
 test("bootstrap uses the final cwd and MCP config across repeated flag spellings", async (t) => {
   for (const firstInline of [false, true]) {
     for (const lastInline of [false, true]) {
@@ -186,6 +222,27 @@ test("bootstrap uses the final cwd and MCP config across repeated flag spellings
       });
     }
   }
+});
+
+test("configured agents named like top-level commands do not break the CLI", async () => {
+  await withTempHome(async (homeDir) => {
+    const project = path.join(homeDir, "project");
+    await fs.mkdir(project);
+    await fs.writeFile(
+      path.join(project, ".acpxrc.json"),
+      '{"agents":{"status":{"argv":["./bin/agent"]},"sessions":{"argv":["./bin/agent"]}}}',
+    );
+
+    const shown = await runCli(["--cwd", project, "--format", "json", "config", "show"], homeDir);
+    assert.equal(shown.code, 0, shown.stderr || shown.stdout);
+    const config = JSON.parse(shown.stdout) as { agents: Record<string, unknown> };
+    assert.ok(Object.hasOwn(config.agents, "status"));
+    assert.ok(Object.hasOwn(config.agents, "sessions"));
+
+    const listed = await runCli(["--cwd", project, "sessions", "list", "--local"], homeDir);
+    assert.equal(listed.code, 0, listed.stderr);
+    assert.doesNotMatch(listed.stderr, /already have command/);
+  });
 });
 
 test("bootstrap applies the final cwd permission policy to actual agent writes", async () => {
@@ -478,6 +535,19 @@ test("formatPromptSessionBannerLine includes routed-from path when cwd differs",
   );
 });
 
+test("formatPromptSessionBannerLine prefixes a hidden child with the current-directory component", () => {
+  const cwd = path.resolve("project");
+  const record = makeSessionRecord({
+    acpxRecordId: "hidden-child",
+    acpSessionId: "hidden-child",
+    agentCommand: "agent-a",
+    cwd,
+  });
+  const currentCwd = path.join(cwd, ".cache");
+  const line = formatPromptSessionBannerLine(record, currentCwd);
+  assert.ok(line.includes(`(routed from .${path.sep}.cache)`), line);
+});
+
 test("CLI resolves unknown subcommand names as raw agent commands", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
@@ -660,6 +730,19 @@ test(
           `Working directory is unavailable: ${path.join(homeDir, "missing-workspace")}.`,
         ),
       );
+
+      const fileCwd = path.join(homeDir, "workspace-file");
+      await fs.writeFile(fileCwd, "not a directory\n");
+      const fileCwdText = await runCli(
+        ["--cwd", fileCwd, "--agent", process.execPath, "exec", "ping"],
+        homeDir,
+      );
+      assert.equal(fileCwdText.code, 1);
+      assert(
+        fileCwdText.stderr.includes(`Working directory is unavailable: ${fileCwd}.`),
+        fileCwdText.stderr,
+      );
+      assert.doesNotMatch(fileCwdText.stderr, /\.acpxrc\.json/);
     });
   },
 );
@@ -783,7 +866,7 @@ for (const capability of ["--supports-load-session", "--supports-resume-session"
         assert.equal(stored.closed, false, `resume attempt ${attempt + 1}`);
         assert.equal(stored.acp_session_id, "same-resume");
       }
-      const prompted = await runCli([...base, "--ttl", "0", "prompt", "hello"], homeDir, {
+      const prompted = await runCli([...base, "--ttl", "0.01", "prompt", "hello"], homeDir, {
         timeoutMs: 10_000,
       });
       assert.equal(prompted.code, 0, prompted.stderr);
@@ -2250,13 +2333,111 @@ test("prompt exits with NO_SESSION when no session exists (no auto-create)", asy
     const result = await runCli(["--cwd", cwd, "codex", "hello"], homeDir);
 
     assert.equal(result.code, 4);
+    if (process.platform === "win32") {
+      assert.match(result.stderr, /Create one \(PowerShell 7\.3\+\): acpx --cwd '/);
+      return;
+    }
     const escapedCwd = escapeRegex(cwd);
     assert.match(
       result.stderr,
       new RegExp(
-        `⚠ No acpx session found \\(searched up to ${escapedCwd}\\)\\.\\nCreate one: acpx codex sessions new\\n?`,
+        `⚠ No acpx session found \\(searched up to ${escapedCwd}\\)\\.\\nCreate one: acpx --cwd ${escapedCwd} codex sessions new\\n?`,
       ),
     );
+  });
+});
+
+function hintedSessionArgs(stderr: string): string[] {
+  const match = /\nCreate one: acpx (.+)\n?$/.exec(stderr);
+  assert.ok(match, stderr);
+  // Parse the actual suggestion before executing it through the CLI fixture.
+  return execFileSync("sh", ["-c", `printf '%s\\0' ${match[1]}`], { encoding: "utf8" })
+    .split("\0")
+    .slice(0, -1);
+}
+
+test("NO_SESSION hint for an --agent override creates the session the prompt routes to", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell quoting assertion");
+    return;
+  }
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace with spaces");
+    await fs.mkdir(cwd, { recursive: true });
+    const sessionName = "work's report";
+    const promptArgs = ["--agent", MOCK_AGENT_COMMAND, "--cwd", cwd, "prompt", "-s", sessionName];
+    const missing = await runCli([...promptArgs, "echo hint-ok"], homeDir);
+    assert.equal(missing.code, 4);
+    const hintedArgs = hintedSessionArgs(missing.stderr);
+    assert.deepEqual(hintedArgs, [
+      "--cwd",
+      cwd,
+      "--agent",
+      MOCK_AGENT_COMMAND,
+      "sessions",
+      "new",
+      "--name",
+      sessionName,
+    ]);
+    const created = await runCli(hintedArgs, homeDir);
+    assert.equal(created.code, 0, created.stderr);
+    const routed = await runCli([...promptArgs, "echo hint-ok"], homeDir);
+    assert.equal(routed.code, 0, routed.stderr);
+    assert.match(routed.stdout, /hint-ok/);
+  });
+});
+
+test("NO_SESSION hint keeps shell characters of an --agent override literal", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell quoting assertion");
+    return;
+  }
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    const override = `node /opt/$team/agent.js --label "a b's"`;
+    const result = await runCli(
+      ["--agent", override, "--cwd", cwd, "prompt", "-s", "work", "hello"],
+      homeDir,
+    );
+    assert.equal(result.code, 4);
+    assert.deepEqual(hintedSessionArgs(result.stderr), [
+      "--cwd",
+      cwd,
+      "--agent",
+      override,
+      "sessions",
+      "new",
+      "--name",
+      "work",
+    ]);
+  });
+});
+
+test("NO_SESSION hint preserves a default agent named like a command", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell quoting assertion");
+    return;
+  }
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd);
+    await fs.writeFile(
+      path.join(cwd, ".acpxrc.json"),
+      JSON.stringify({
+        defaultAgent: "status",
+        agents: { status: { argv: [process.execPath, MOCK_AGENT_PATH] } },
+      }),
+    );
+    const missing = await runCli(["--cwd", cwd, "prompt", "echo hint-ok"], homeDir);
+    assert.equal(missing.code, 4);
+    const args = hintedSessionArgs(missing.stderr);
+    assert.deepEqual(args, ["--cwd", cwd, "sessions", "new"]);
+    const created = await runCli(args, homeDir);
+    assert.equal(created.code, 0, created.stderr);
+    const routed = await runCli(["--cwd", cwd, "prompt", "echo hint-ok"], homeDir);
+    assert.equal(routed.code, 0, routed.stderr);
+    assert.match(routed.stdout, /hint-ok/);
   });
 });
 
@@ -3065,6 +3246,30 @@ test("sessions prune supports json output and include-history", async () => {
   });
 });
 
+test("local session reads leave an empty home untouched", async () => {
+  await withTempHome(async (homeDir) => {
+    const sessionDir = path.join(homeDir, ".acpx", "sessions");
+    const exportPath = path.join(homeDir, "export.json");
+    const commands: Array<[string[], number]> = [
+      [["sessions", "list", "--local"], 0],
+      [["sessions", "show"], 1],
+      [["sessions", "read"], 1],
+      [["sessions", "history"], 1],
+      [["sessions", "export", "--output", exportPath], 2],
+      [["sessions", "prune", "--dry-run"], 0],
+      [["sessions", "prune"], 0],
+      [["status"], 0],
+      [["cancel"], 0],
+      [["set-mode", "plan"], 4],
+    ];
+    for (const [command, code] of commands) {
+      const result = await runCli(["--format", "json", "pi", ...command], homeDir);
+      assert.equal(result.code, code, result.stderr);
+      assert.equal(await fileExists(sessionDir), false, command.join(" "));
+    }
+  });
+});
+
 test("sessions read prints full history by default and supports --tail", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
@@ -3320,6 +3525,37 @@ test("CLI rejects blank raw-agent overrides before reading input or launching it
     assert.equal(control.code, 0, control.stderr);
     assert.equal(control.stdout.trim(), "default-control");
     await fs.access(pidFile);
+  });
+});
+
+test("invalid option values are reported once in text and quiet output", async () => {
+  await withTempHome(async (homeDir) => {
+    for (const entry of [
+      { args: ["--timeout", "abc", "codex", "hello"], message: /argument 'abc' is invalid/ },
+      {
+        args: ["codex", "sessions", "history", "--limit", "0"],
+        message: /argument '0' is invalid/,
+      },
+    ]) {
+      const text = await runCli(["--cwd", homeDir, "--format", "text", ...entry.args], homeDir);
+      assert.equal(text.code, 2, text.stderr);
+      assert.equal(text.stderr.split("\n").filter((line) => entry.message.test(line)).length, 1);
+      assert.match(text.stderr, /Usage: acpx/);
+
+      const quiet = await runCli(["--cwd", homeDir, "--format", "quiet", ...entry.args], homeDir);
+      assert.equal(quiet.code, 2, quiet.stderr);
+      assert.equal(quiet.stdout, "");
+      assert.match(quiet.stderr, /^\[acpx\] error: USAGE [^\n]+\n$/u);
+      assert.match(quiet.stderr, entry.message);
+    }
+
+    // Usage errors thrown by command actions bypass Commander output and stay visible.
+    const action = await runCli(
+      ["--cwd", homeDir, "--format", "text", "compare", "codex"],
+      homeDir,
+    );
+    assert.equal(action.code, 2, action.stderr);
+    assert.equal(action.stderr, "Usage: acpx compare <agent>... '<prompt>'\n");
   });
 });
 

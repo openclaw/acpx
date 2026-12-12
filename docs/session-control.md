@@ -33,7 +33,7 @@ Sends ACP `session/cancel` cooperatively:
 - If a native prompt is active, acpx asks the adapter to cancel it; the adapter's reply determines the final stop reason.
 - If nothing is running, `acpx` prints `nothing to cancel` and exits success.
 
-This is the same semantics as `Ctrl+C` during a foreground turn, but available without a TTY signal — useful from scripts and other agents.
+Foreground `Ctrl+C` cancels only the interrupted invocation's own prompt: a queued prompt is removed, an active one gets the cooperative cancellation above. Another client's turn is never cancelled and the shared owner is not killed. The command exits `130` once the cancel request settles; if the owner does not respond within a few seconds it reports that the outcome is unknown. `--no-wait` submissions and `sessions watch` only detach.
 
 Accepted cancellation stops remaining queued-turn attempts during retry backoff
 or before the next transport write. Cancellation during backoff records a
@@ -177,6 +177,8 @@ The existing `list()` and `resolve()` methods retain their behavior, including c
 Registry lookups use explicit entries only. Names such as `constructor` and `__proto__` remain raw commands unless configured; configured values also appear in `list()` and can be inspected normally.
 
 After session acquisition, `getStatus({ handle }).models.availableModels` optionally supplies `{ modelId, name }` entries with native display names. `availableModelIds` remains available. IDs are opaque; pass the selected ID unchanged to `setModel`. Older session records without name metadata may omit `availableModels` until refreshed. A missing authenticated catalog remains a setup error even when its executable is installed. Ordinary `close` releases local inspection resources; optional remote discard and deletion of native history are separate operations.
+
+If an idle client's cleanup fails during ordinary `close`, the promise rejects with the cleanup error. Call `close` again on the same handle to retry. The backend session remains resumable.
 
 Within one runtime, turns for the same session record run in submission order; different session records remain concurrent. Queued turns can be cancelled without interrupting their predecessor, and controls continue to reach the active turn.
 

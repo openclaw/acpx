@@ -697,6 +697,75 @@ test("terminal manager runs a no-arg shell command line from command", async (t)
   }
 });
 
+test("terminal manager falls back to shell when a no-arg command exceeds NAME_MAX (ENAMETOOLONG)", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell assertion");
+    return;
+  }
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
+  try {
+    const manager = new TerminalManager({
+      cwd: tmp,
+      permissionMode: "approve-all",
+    });
+
+    // >255 bytes with no '/' causes direct spawn to fail with ENAMETOOLONG on macOS/Linux.
+    const padding = "x".repeat(320);
+    const created = await manager.createTerminal({
+      sessionId: "session-1",
+      command: `printf '%s' 'long_ok_${padding}' | head -c 7`,
+    });
+
+    const waitResult = await manager.waitForTerminalExit({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(waitResult.exitCode, 0);
+
+    const outputResult = await manager.terminalOutput({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(outputResult.output, "long_ok");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("terminal manager falls back to shell when a no-arg command hits a regular file prefix (ENOTDIR)", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell assertion");
+    return;
+  }
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
+  try {
+    await fs.writeFile(path.join(tmp, "dummyfile"), "x", "utf8");
+    const manager = new TerminalManager({
+      cwd: tmp,
+      permissionMode: "approve-all",
+    });
+
+    const created = await manager.createTerminal({
+      sessionId: "session-1",
+      command: "dummyfile/sub 2>/dev/null || printf 'enotdir_ok'",
+    });
+
+    const waitResult = await manager.waitForTerminalExit({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(waitResult.exitCode, 0);
+
+    const outputResult = await manager.terminalOutput({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(outputResult.output, "enotdir_ok");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test("terminal manager runs no-arg command lines with path arguments", async (t) => {
   if (process.platform === "win32") {
     t.skip("POSIX shell assertion");
@@ -1025,6 +1094,50 @@ test("terminal manager does not shell fallback executable path spawn errors", as
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test(
+  "terminal manager names the missing launch path in spawn ENOENT errors",
+  { skip: process.platform === "win32" },
+  async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
+    try {
+      const manager = new TerminalManager({ cwd: tmp, permissionMode: "approve-all" });
+      const fileCwd = path.join(tmp, "cwd-file");
+      await fs.writeFile(fileCwd, "not a directory\n");
+      const cases = [
+        {
+          request: { command: "acpx-missing-terminal-tool", args: ["--version"] },
+          message:
+            /^No runnable executable named "acpx-missing-terminal-tool" was found on the child PATH\. spawn acpx-missing-terminal-tool ENOENT$/,
+        },
+        {
+          request: { command: path.join(tmp, "bin", "missing-tool"), args: [] },
+          message: /^Executable path could not be resolved: .*missing-tool\. spawn /,
+        },
+        {
+          request: { command: process.execPath, args: ["-e", ""], cwd: path.join(tmp, "gone") },
+          message: /^Working directory is unavailable: .*gone\. spawn /,
+        },
+        {
+          request: { command: process.execPath, args: ["-e", ""], cwd: fileCwd },
+          message: /^Working directory is unavailable: .*cwd-file\. spawn ENOTDIR$/,
+          code: "ENOTDIR",
+        },
+      ];
+      for (const { request, message, code = "ENOENT" } of cases) {
+        await assert.rejects(
+          manager.createTerminal({ sessionId: "session-1", ...request }),
+          (error) =>
+            error instanceof Error &&
+            (error as NodeJS.ErrnoException).code === code &&
+            message.test(error.message),
+        );
+      }
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  },
+);
 
 test("terminal manager does not split existing executable paths after spawn errors", async (t) => {
   if (process.platform === "win32") {

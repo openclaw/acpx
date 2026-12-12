@@ -16,7 +16,11 @@ import type {
   WaitForTerminalExitResponse,
 } from "@agentclientprotocol/sdk";
 import { assertControlAuthority, type AcpControlAuthority } from "../async-control.js";
-import { PermissionDeniedError, PermissionPromptUnavailableError } from "../errors.js";
+import {
+  describeSpawnEnoent,
+  PermissionDeniedError,
+  PermissionPromptUnavailableError,
+} from "../errors.js";
 import { promptForPermission } from "../permission-prompt.js";
 import {
   buildSpawnCommandOptions,
@@ -669,7 +673,7 @@ async function spawnTerminalProcess(
     };
   } catch (error) {
     const fallbackCommand =
-      params.args === undefined && isNotFoundSpawnError(error)
+      params.args === undefined && isShellFallbackSpawnError(error)
         ? buildTerminalFallbackSpawnCommand(params.command, params.cwd ?? context.cwd)
         : undefined;
     if (!fallbackCommand) {
@@ -702,15 +706,27 @@ async function spawnAndWait(
   // ACP terminal/create is a permission-gated command-execution surface.
   // CodeQL otherwise treats the intentional shell fallback as accidental injection.
   assertControlAuthority(authority);
-  // codeql[js/shell-command-injection-from-environment]
-  // lgtm[js/shell-command-injection-from-environment]
-  const proc = spawn(spawnCommand.command, spawnCommand.args, spawnOptions);
-  await waitForSpawn(proc);
+  let proc;
+  try {
+    // codeql[js/shell-command-injection-from-environment]
+    // lgtm[js/shell-command-injection-from-environment]
+    proc = spawn(spawnCommand.command, spawnCommand.args, spawnOptions);
+    await waitForSpawn(proc);
+  } catch (error) {
+    throw describeSpawnEnoent(error, "", {
+      command: spawnCommand.command,
+      cwd: spawnOptions.cwd,
+      env: spawnOptions.env ?? process.env,
+    });
+  }
   return proc;
 }
 
-function isNotFoundSpawnError(error: unknown): boolean {
-  return error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT";
+const SHELL_FALLBACK_SPAWN_ERROR_CODES = new Set(["ENOENT", "ENAMETOOLONG", "ENOTDIR"]);
+
+function isShellFallbackSpawnError(error: unknown): boolean {
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+  return typeof code === "string" && SHELL_FALLBACK_SPAWN_ERROR_CODES.has(code);
 }
 
 function buildTerminalFallbackSpawnCommand(
