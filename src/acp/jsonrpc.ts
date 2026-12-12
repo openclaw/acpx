@@ -106,7 +106,7 @@ export function sessionUpdateHasRequiredFields(update: Record<string, unknown>):
     return isCompactionUpdate(update);
   }
   if (kind === "compaction_summary_chunk") {
-    return hasCompactionId(update) && isChunkContent(update.content);
+    return hasCompactionId(update) && isSummaryBlock(update.content);
   }
   return true;
 }
@@ -153,8 +153,8 @@ const REQUIRED_BLOCK_FIELDS: Record<string, readonly string[]> = {
 };
 
 /**
- * A replacement summary block: known types need their required fields, so a
- * malformed block cannot turn a replacement into an accidental clear.
+ * A compaction summary block (replacement or chunk): known types need their
+ * required fields, so a malformed block is dropped rather than misread.
  */
 function isSummaryBlock(value: unknown): boolean {
   const block = asRecord(value);

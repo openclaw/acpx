@@ -1014,7 +1014,7 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
   }
 
   // Malformed chunks are dropped on the runtime path, as on the CLI path.
-  for (const content of [undefined, { type: "text" }, "text"]) {
+  for (const content of [undefined, { type: "text" }, "text", { type: "image" }]) {
     assert.equal(
       eventFromSessionUpdate({
         sessionUpdate: "compaction_summary_chunk",
