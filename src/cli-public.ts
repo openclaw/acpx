@@ -21,7 +21,11 @@ type ConfigurePublicCliOptions = {
 };
 
 export function configurePublicCli(options: ConfigurePublicCliOptions): void {
-  const builtInAgents = options.listBuiltInAgents(options.config.agents);
+  // A configured agent that shares a top-level command's name would register that
+  // command twice, and Commander throws before any command can run.
+  const builtInAgents = options
+    .listBuiltInAgents(options.config.agents)
+    .filter((agentName) => !options.topLevelVerbs.has(agentName));
 
   for (const agentName of builtInAgents) {
     options.registerAgentCommand(options.program, agentName, options.config);

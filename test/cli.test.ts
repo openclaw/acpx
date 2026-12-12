@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import net from "node:net";
@@ -222,6 +222,27 @@ test("bootstrap uses the final cwd and MCP config across repeated flag spellings
       });
     }
   }
+});
+
+test("configured agents named like top-level commands do not break the CLI", async () => {
+  await withTempHome(async (homeDir) => {
+    const project = path.join(homeDir, "project");
+    await fs.mkdir(project);
+    await fs.writeFile(
+      path.join(project, ".acpxrc.json"),
+      '{"agents":{"status":{"argv":["./bin/agent"]},"sessions":{"argv":["./bin/agent"]}}}',
+    );
+
+    const shown = await runCli(["--cwd", project, "--format", "json", "config", "show"], homeDir);
+    assert.equal(shown.code, 0, shown.stderr || shown.stdout);
+    const config = JSON.parse(shown.stdout) as { agents: Record<string, unknown> };
+    assert.ok(Object.hasOwn(config.agents, "status"));
+    assert.ok(Object.hasOwn(config.agents, "sessions"));
+
+    const listed = await runCli(["--cwd", project, "sessions", "list", "--local"], homeDir);
+    assert.equal(listed.code, 0, listed.stderr);
+    assert.doesNotMatch(listed.stderr, /already have command/);
+  });
 });
 
 test("bootstrap applies the final cwd permission policy to actual agent writes", async () => {
@@ -2312,13 +2333,111 @@ test("prompt exits with NO_SESSION when no session exists (no auto-create)", asy
     const result = await runCli(["--cwd", cwd, "codex", "hello"], homeDir);
 
     assert.equal(result.code, 4);
+    if (process.platform === "win32") {
+      assert.match(result.stderr, /Create one \(PowerShell 7\.3\+\): acpx --cwd '/);
+      return;
+    }
     const escapedCwd = escapeRegex(cwd);
     assert.match(
       result.stderr,
       new RegExp(
-        `⚠ No acpx session found \\(searched up to ${escapedCwd}\\)\\.\\nCreate one: acpx codex sessions new\\n?`,
+        `⚠ No acpx session found \\(searched up to ${escapedCwd}\\)\\.\\nCreate one: acpx --cwd ${escapedCwd} codex sessions new\\n?`,
       ),
     );
+  });
+});
+
+function hintedSessionArgs(stderr: string): string[] {
+  const match = /\nCreate one: acpx (.+)\n?$/.exec(stderr);
+  assert.ok(match, stderr);
+  // Parse the actual suggestion before executing it through the CLI fixture.
+  return execFileSync("sh", ["-c", `printf '%s\\0' ${match[1]}`], { encoding: "utf8" })
+    .split("\0")
+    .slice(0, -1);
+}
+
+test("NO_SESSION hint for an --agent override creates the session the prompt routes to", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell quoting assertion");
+    return;
+  }
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace with spaces");
+    await fs.mkdir(cwd, { recursive: true });
+    const sessionName = "work's report";
+    const promptArgs = ["--agent", MOCK_AGENT_COMMAND, "--cwd", cwd, "prompt", "-s", sessionName];
+    const missing = await runCli([...promptArgs, "echo hint-ok"], homeDir);
+    assert.equal(missing.code, 4);
+    const hintedArgs = hintedSessionArgs(missing.stderr);
+    assert.deepEqual(hintedArgs, [
+      "--cwd",
+      cwd,
+      "--agent",
+      MOCK_AGENT_COMMAND,
+      "sessions",
+      "new",
+      "--name",
+      sessionName,
+    ]);
+    const created = await runCli(hintedArgs, homeDir);
+    assert.equal(created.code, 0, created.stderr);
+    const routed = await runCli([...promptArgs, "echo hint-ok"], homeDir);
+    assert.equal(routed.code, 0, routed.stderr);
+    assert.match(routed.stdout, /hint-ok/);
+  });
+});
+
+test("NO_SESSION hint keeps shell characters of an --agent override literal", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell quoting assertion");
+    return;
+  }
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    const override = `node /opt/$team/agent.js --label "a b's"`;
+    const result = await runCli(
+      ["--agent", override, "--cwd", cwd, "prompt", "-s", "work", "hello"],
+      homeDir,
+    );
+    assert.equal(result.code, 4);
+    assert.deepEqual(hintedSessionArgs(result.stderr), [
+      "--cwd",
+      cwd,
+      "--agent",
+      override,
+      "sessions",
+      "new",
+      "--name",
+      "work",
+    ]);
+  });
+});
+
+test("NO_SESSION hint preserves a default agent named like a command", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell quoting assertion");
+    return;
+  }
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd);
+    await fs.writeFile(
+      path.join(cwd, ".acpxrc.json"),
+      JSON.stringify({
+        defaultAgent: "status",
+        agents: { status: { argv: [process.execPath, MOCK_AGENT_PATH] } },
+      }),
+    );
+    const missing = await runCli(["--cwd", cwd, "prompt", "echo hint-ok"], homeDir);
+    assert.equal(missing.code, 4);
+    const args = hintedSessionArgs(missing.stderr);
+    assert.deepEqual(args, ["--cwd", cwd, "sessions", "new"]);
+    const created = await runCli(args, homeDir);
+    assert.equal(created.code, 0, created.stderr);
+    const routed = await runCli(["--cwd", cwd, "prompt", "echo hint-ok"], homeDir);
+    assert.equal(routed.code, 0, routed.stderr);
+    assert.match(routed.stdout, /hint-ok/);
   });
 });
 
