@@ -2,13 +2,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { renderArgvIdentity } from "../acp/client-process.js";
 import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
-import {
-  AGENT_ARGV_REGISTRY,
-  DEFAULT_AGENT_NAME,
-  normalizeAgentName,
-} from "../agent-registry.js";
+import { renderArgvIdentity } from "../acp/client-process.js";
+import { AGENT_ARGV_REGISTRY, DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
   AuthPolicy,
