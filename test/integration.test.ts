@@ -1271,6 +1271,36 @@ test("integration: built-in goose agent launches its native ACP server", async (
   });
 });
 
+for (const installed of [true, false]) {
+  test(`integration: built-in opencode launches ${installed ? "the installed CLI" : "npx without an installed CLI"}`, async () => {
+    await withTempHome(async (homeDir) => {
+      const binDir = path.join(homeDir, "opencode bin");
+      await fs.mkdir(binDir);
+      const opencodeLog = path.join(homeDir, "opencode args.jsonl");
+      const npxLog = path.join(homeDir, "npx args.jsonl");
+      if (installed) {
+        await writeFakeHarnessAgent(binDir, "opencode", opencodeLog);
+      }
+      await writeFakeHarnessAgent(binDir, "npx", npxLog);
+      const result = await runCli(
+        ["--approve-all", "--cwd", homeDir, "--format", "quiet", "opencode", "exec", "echo hello"],
+        homeDir,
+        { env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}` } },
+      );
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "hello");
+      const [usedLog, unusedLog, args] = installed
+        ? [opencodeLog, npxLog, ["acp"]]
+        : [npxLog, opencodeLog, ["-y", "--package=opencode-ai", "--", "opencode", "acp"]];
+      assert.deepEqual(
+        (await fs.readFile(usedLog, "utf8")).trim().split("\n").map((line) => JSON.parse(line)),
+        [args],
+      );
+      await assert.rejects(fs.access(unusedLog));
+    });
+  });
+}
+
 test("integration: built-in droid agent resolves to droid exec --output-format acp", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
@@ -6158,6 +6188,8 @@ async function writeFakeHarnessAgent(
     | "iflow"
     | "qodercli"
     | "goose"
+    | "npx"
+    | "opencode"
     | "qoder",
   argLogPath = "",
 ): Promise<void> {

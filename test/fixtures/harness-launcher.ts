@@ -59,7 +59,10 @@ function mockArguments(): string[] {
     case "ante":
     case "cursor-agent":
     case "goose":
+    case "opencode":
       return consumePrefix(["acp"]);
+    case "npx":
+      return consumePrefix(["-y", "--package=opencode-ai", "--", "opencode", "acp"]);
     case "dsh":
       return consumePrefix(["--profile", "acp"]);
     case "droid":

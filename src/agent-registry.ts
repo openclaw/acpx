@@ -44,6 +44,8 @@ type AgentDefinition = {
   name: string;
   argv: string[];
   installedArgv?: string[];
+  // Launch installedArgv when its executable is on PATH; argv is the fallback.
+  preferInstalled?: boolean;
   requiredCommands?: string[];
   package?: Omit<BuiltInAgentPackageSpec, "fallbackCommand">;
   packageExecFallback?: boolean;
@@ -140,6 +142,7 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
     name: "OpenCode",
     argv: ["npx", "-y", "--package=opencode-ai", "--", "opencode", "acp"],
     installedArgv: ["opencode", "acp"],
+    preferInstalled: true,
   },
   pool: { name: "Poolside", argv: ["pool", "acp"] },
   qoder: { name: "Qoder", argv: ["qodercli", "--acp"] },
@@ -515,6 +518,27 @@ export function resolveBuiltInAgentLaunch(
     resolveInstalledBuiltInAgentLaunch(agentCommand, options) ??
     resolvePackageExecBuiltInAgentLaunch(agentCommand, options)
   );
+}
+
+/**
+ * Returns the installed entrypoint for a built-in agent that prefers it over its
+ * package-exec default, when the configured command is that default and the
+ * installed executable resolves. Otherwise the configured command is launched.
+ */
+export function resolvePreferredInstalledAgentCommand(
+  configured: { command: string; args: readonly string[] },
+  resolveExecutable: (command: string) => string | undefined,
+): { command: string; args: string[] } | undefined {
+  const configuredArgv = [configured.command, ...configured.args].join("\0");
+  const definition = Object.values(AGENT_DEFINITIONS).find(
+    (candidate) => candidate.preferInstalled && candidate.argv.join("\0") === configuredArgv,
+  );
+  if (!definition?.installedArgv) {
+    return undefined;
+  }
+  const [command, ...args] = definition.installedArgv;
+  const executable = resolveExecutable(command);
+  return executable ? { command: executable, args } : undefined;
 }
 
 export function listBuiltInAgents(overrides?: Record<string, unknown>): string[] {
