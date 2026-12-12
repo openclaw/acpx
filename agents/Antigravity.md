@@ -40,6 +40,32 @@ and reject browser sign-in with a clear setup error. Merely setting
 otherwise start interactive sign-in. Never commit or copy account tokens into
 project configuration.
 
+## Using the CLI's ACP server
+
+If your installed Antigravity CLI lists `acp` in `agy --help`, you can use that
+server through an explicit [custom agent override](../docs/custom-agents.md):
+
+```json
+{ "agents": { "antigravity": { "argv": ["agy", "acp"] } } }
+```
+
+The override uses the CLI's own sign-in and installation. It does not require
+the separate registry runtime/helper pair described above. Verify `agy acp`
+works in your environment before starting an acpx session, and create a new
+session when switching between the two servers; their native session identities
+are not interchangeable.
+
+Read the new session's advertised configuration before choosing a model or
+reasoning level. The CLI server may advertise a base model ID and a separate
+`thought_level` option instead of an effort-suffixed model ID. Use only the IDs
+and values it advertises.
+
+The CLI server identifies itself differently from the registry server (for
+example `Antigravity ACP Server`). The question handling below does not depend
+on that name. The CLI server asks `ask_question` questions through ACP form
+elicitation when the host advertises it; embedding hosts can answer them with a
+per-turn `onElicitation` callback.
+
 ## Sessions and models
 
 ```bash
@@ -53,13 +79,35 @@ advertised in the session configuration; do not infer them from another Google
 client or silently substitute an unavailable model. acpx uses its existing ACP
 session reconnect and model configuration support.
 
+## Appended system prompt
+
+When the server advertises `agentCapabilities._meta.antigravity.systemPrompt.append`
+at initialize, `--append-system-prompt` (or an embedded
+`systemPrompt: { append }` session option) is also sent as
+`_meta.antigravity.systemPrompt.append` on `session/new`, `session/load`, and
+`session/resume`. The text is saved with the session, so reconnects send the
+same text again. Passing a different append text to an existing session adds it
+beside the earlier one; create a new session to change it. Antigravity has no
+replacement slot, so it does not apply `--system-prompt`.
+
 ## User questions
 
-Antigravity sends fixed-choice user questions through `session/request_permission`
+Antigravity can send fixed-choice user questions through `session/request_permission`
 with an `interaction_` tool-call ID. Their options represent answers, not tool
 approvals. acpx cancels these requests and reports that a user answer is required,
 including under `--approve-all` or an embedding host's permission handler.
-This also applies to existing custom launchers when the runtime identifies itself
-as `antigravity-acp`; it is not limited to the named shortcut.
+acpx recognizes them by the tool-call ID prefix, whatever name the server
+reports, so this also applies to custom launchers such as `agy acp`.
 Continue those conversations in a client supporting Antigravity questions.
 Ordinary tool permissions still follow acpx's permission policy.
+
+## Steering a running turn
+
+Antigravity 1.5.0 and later apply a second prompt sent during a running turn
+at the next reply boundary, in the same turn. The embedded runtime's
+`steerTurn()` uses this when the server advertises its `antigravity` capability
+metadata (or an `agy_acp_server_` version) with version 1.5.0 or later. The
+first prompt's open permission and question requests stay open, and the turn
+settles after the last prompt. Antigravity reports the turn's usage on the last
+prompt's response. Older servers are reported as unable to steer; acpx does not
+cancel a running turn to emulate steering.

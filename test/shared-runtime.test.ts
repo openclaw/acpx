@@ -840,6 +840,7 @@ test("shared capabilities report the session's advertised config option keys", a
           "session/set_config_option",
           "session/status",
         ],
+        steer: false,
       });
 
       // Handle-scoped capabilities add only what the session actually advertised.
@@ -865,6 +866,7 @@ test("shared capabilities report the session's advertised config option keys", a
           "session/set_config_option",
           "session/status",
         ],
+        steer: false,
       };
       assert.deepEqual(unknown, expected);
       assert.deepEqual(await runtime.getCapabilities(), expected);

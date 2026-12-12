@@ -1,3 +1,4 @@
+import { resolveSteeringMethod } from "../../acp/steering.js";
 import type { SessionRecord } from "../../types.js";
 import type { AcpRuntimeCapabilities } from "../public/contract.js";
 import { AcpRuntimeError } from "../public/errors.js";
@@ -18,7 +19,10 @@ export function advertisedConfigOptionIds(
 }
 
 /** Caller-owned controls and the config option keys the session last advertised. */
-export function capabilitiesFromRecord(record: SessionRecord | undefined): AcpRuntimeCapabilities {
+export function capabilitiesFromRecord(
+  record: SessionRecord | undefined,
+  options: { steering: boolean },
+): AcpRuntimeCapabilities {
   const advertisedIds = advertisedConfigOptionIds(record);
   return {
     controls: [
@@ -28,6 +32,28 @@ export function capabilitiesFromRecord(record: SessionRecord | undefined): AcpRu
       "session/status",
     ],
     ...(advertisedIds?.size ? { configOptionKeys: [...advertisedIds] } : {}),
+    steer: options.steering && recordSupportsSteering(record),
+    ...agentIdentityFromRecord(record),
+  };
+}
+
+function recordSupportsSteering(record: SessionRecord | undefined): boolean {
+  return (
+    record !== undefined &&
+    resolveSteeringMethod({
+      agentInfo: record.agentInfo,
+      agentCapabilities: record.agentCapabilities,
+      _meta: record.initializeMeta,
+    }) !== undefined
+  );
+}
+
+function agentIdentityFromRecord(
+  record: SessionRecord | undefined,
+): Pick<AcpRuntimeCapabilities, "agentInfo" | "initializeMeta"> {
+  return {
+    ...(record?.agentInfo ? { agentInfo: structuredClone(record.agentInfo) } : {}),
+    ...(record?.initializeMeta ? { initializeMeta: structuredClone(record.initializeMeta) } : {}),
   };
 }
 
