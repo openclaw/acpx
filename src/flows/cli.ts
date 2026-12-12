@@ -49,19 +49,19 @@ export async function handleFlowRun(
   const flowPath = path.resolve(flowFile);
   const flow = await loadFlowModule(flowPath);
   assertFlowPermissionRequirements(flow, permissionMode, globalFlags);
-  // Check only the agents the flow's ACP nodes use; the runner also resolves
-  // the default agent just for its working directory.
-  for (const profile of flowAgentProfiles(flow)) {
-    resolveSessionAgentInvocation(profile ?? flags.defaultAgent, globalFlags, config);
-  }
+  // The runner resolves the default agent once while constructing, only for its
+  // working directory. Later resolutions run ACP nodes; check environment
+  // isolation there, for profiles that persistent nodes use.
+  const persistentProfiles = flowAgentProfiles(flow);
+  let constructing = true;
 
   const runner = new FlowRunner({
     resolveAgent: (profile?: string) => {
-      const { agentEnv, ...agent } = resolveAgentInvocation(
-        profile ?? flags.defaultAgent,
-        globalFlags,
-        config,
-      );
+      const resolve =
+        !constructing && persistentProfiles.has(profile)
+          ? resolveSessionAgentInvocation
+          : resolveAgentInvocation;
+      const { agentEnv, ...agent } = resolve(profile ?? flags.defaultAgent, globalFlags, config);
       return { ...agent, agentProcessEnvironment: agentProcessEnvironment(agentEnv) };
     },
     permissionMode,
@@ -78,6 +78,7 @@ export async function handleFlowRun(
     sessionOptions: sessionOptionsFromGlobalFlags(globalFlags),
     configOptions: flags.configOption,
   });
+  constructing = false;
 
   const result = await runner.run(flow, input, {
     flowPath,
