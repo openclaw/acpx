@@ -233,7 +233,10 @@ export type AcpRuntimeCompaction = {
    * `compaction_summary_chunk` it is appended to it.
    */
   summary?: string;
-  /** Error details from `compaction_update`, typically on failure. */
+  /**
+   * Error details from `compaction_update`, typically on failure. An empty
+   * string means the agent cleared a previous error.
+   */
   error?: string;
 };
 

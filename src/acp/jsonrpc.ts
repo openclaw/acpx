@@ -90,7 +90,8 @@ export function isSessionUpdateNotification(message: AnyMessage): boolean {
   );
 }
 
-function sessionUpdateHasRequiredFields(update: Record<string, unknown>): boolean {
+/** Shape check for a `session/update` payload, shared by the CLI and runtime paths. */
+export function sessionUpdateHasRequiredFields(update: Record<string, unknown>): boolean {
   const kind = update.sessionUpdate;
   if (typeof kind !== "string") {
     return false;

@@ -926,6 +926,34 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     },
   );
 
+  // An explicit null error clears the previous one; an omitted error is left out.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "in_progress",
+      error: null,
+    }),
+    {
+      type: "status",
+      text: "compaction in_progress",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "in_progress", error: "" },
+    },
+  );
+
+  // Malformed chunks are dropped on the runtime path, as on the CLI path.
+  for (const content of [undefined, { type: "text" }, "text"]) {
+    assert.equal(
+      eventFromSessionUpdate({
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "c1",
+        content,
+      }),
+      null,
+    );
+  }
+
   // An explicit empty or null summary clears the previous one.
   for (const summary of [[], null]) {
     assert.deepEqual(

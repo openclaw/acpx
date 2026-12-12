@@ -1,4 +1,5 @@
 import type { ToolCallContent, ToolCallLocation, ToolKind } from "@agentclientprotocol/sdk";
+import { sessionUpdateHasRequiredFields } from "../../acp/jsonrpc.js";
 import { compactionSummaryText, opaqueCompactionId } from "../../prompt-content.js";
 import type {
   AcpRuntimeAvailableCommand,
@@ -650,7 +651,8 @@ function normalizeCompactionPayload(
   payload: Record<string, unknown>,
 ): AcpRuntimeCompaction | undefined {
   const compactionId = opaqueCompactionId(payload.compactionId);
-  if (!compactionId) {
+  // Same shape rules as the CLI path; raw queue events reach here unchecked.
+  if (!compactionId || !sessionUpdateHasRequiredFields({ ...payload, sessionUpdate: tag })) {
     return undefined;
   }
   if (tag === "compaction_summary_chunk") {
@@ -682,12 +684,13 @@ function compactionUpdate(
   payload: Record<string, unknown>,
 ): AcpRuntimeCompaction {
   const summary = replacementSummary(payload.summary);
-  const error = asOptionalString(payload.error);
+  // An explicit null error clears the previous one, reported as an empty string.
+  const error = payload.error === null ? "" : asOptionalString(payload.error);
   return {
     compactionId,
     status,
     ...(summary !== undefined ? { summary } : {}),
-    ...(error ? { error } : {}),
+    ...(error !== undefined ? { error } : {}),
   };
 }
 
