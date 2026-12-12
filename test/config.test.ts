@@ -170,7 +170,7 @@ test("an agent with its own environment cannot share its command with another ag
 
     // Replacing the built-in under its own name, or using a distinct command, is fine.
     await write({ claude: { argv: claude, envAllow: [] }, work: isolated });
-    assert.deepEqual(Object.keys((await loadResolvedConfig(cwd)).agents).sort(), [
+    assert.deepEqual(Object.keys((await loadResolvedConfig(cwd)).agents).toSorted(), [
       "claude",
       "work",
     ]);
