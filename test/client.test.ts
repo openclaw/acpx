@@ -474,7 +474,7 @@ test("AcpClient authenticateIfRequired throws when auth policy is fail and crede
   );
 });
 
-for (const agentName of ["antigravity-acp", "custom-agent"]) {
+for (const agentName of ["antigravity-acp", "Antigravity ACP Server"]) {
   for (const toolCallId of ["interaction_question", "ordinary-tool"]) {
     test(`AcpClient handles ${agentName} ${toolCallId} without inventing user answers`, async (t) => {
       let hostCalls = 0;
@@ -507,7 +507,7 @@ for (const agentName of ["antigravity-acp", "custom-agent"]) {
       const message = await fixture.message(1);
       assert("result" in message);
       const response = message.result as RequestPermissionResponse;
-      const isQuestion = agentName === "antigravity-acp" && toolCallId.startsWith("interaction_");
+      const isQuestion = toolCallId.startsWith("interaction_");
       assert.deepEqual(
         response.outcome,
         isQuestion ? { outcome: "cancelled" } : { outcome: "selected", optionId: "production" },
@@ -1151,6 +1151,82 @@ for (const method of ["load", "resume"] as const) {
   });
 }
 
+const antigravityAppendCapability = { _meta: { antigravity: { systemPrompt: { append: true } } } };
+
+for (const scenario of [
+  {
+    name: "adds the Antigravity append when the agent advertises it",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { model: "sonnet", systemPrompt: { append: "synthetic rules" } },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: { append: "synthetic rules" },
+      antigravity: { systemPrompt: { append: "synthetic rules" } },
+    },
+  },
+  {
+    name: "omits the Antigravity append when the agent does not advertise it",
+    agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: false } } } },
+    sessionOptions: { model: "sonnet", systemPrompt: { append: "synthetic rules" } },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: { append: "synthetic rules" },
+    },
+  },
+  {
+    name: "leaves a replacement system prompt out of the Antigravity slot",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { model: "sonnet", systemPrompt: "synthetic replacement" },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: "synthetic replacement",
+    },
+  },
+  {
+    name: "sends only the Antigravity append when no other option is set",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { systemPrompt: { append: "synthetic rules" } },
+    meta: {
+      systemPrompt: { append: "synthetic rules" },
+      antigravity: { systemPrompt: { append: "synthetic rules" } },
+    },
+  },
+  {
+    name: "adds no Antigravity slot without a system prompt",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { model: "sonnet" },
+    meta: { claudeCode: { options: { model: "sonnet" } } },
+  },
+]) {
+  for (const method of ["new", "load", "resume"] as const) {
+    test(`AcpClient session/${method} ${scenario.name}`, async (t) => {
+      const fixture = createClientFixture(t, {
+        client: { sessionOptions: scenario.sessionOptions },
+      });
+      asInternals(fixture.client).initResult = { agentCapabilities: scenario.agentCapabilities };
+      const cwd = path.resolve("/tmp/acpx-client-meta");
+      const pending = fixture.track(
+        method === "new"
+          ? fixture.client.createSession(cwd)
+          : method === "load"
+            ? fixture.client.loadSession("session-meta", cwd)
+            : fixture.client.resumeSession("session-meta", cwd),
+      );
+      const request = await fixture.message(0);
+      assert("method" in request);
+      assert.equal(request.method, `session/${method}`);
+      assert.deepEqual(request.params, {
+        ...(method === "new" ? {} : { sessionId: "session-meta" }),
+        cwd,
+        mcpServers: [],
+        _meta: scenario.meta,
+      });
+      await fixture.reply(request, { sessionId: "session-meta" });
+      await pending;
+    });
+  }
+}
+
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {
   assert.deepEqual(resolveClaudeCodeSettingSources({}), ["project", "local"]);
   assert.deepEqual(resolveClaudeCodeSettingSources({ ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "1" }), [
@@ -1716,6 +1792,66 @@ test(
 );
 
 test(
+  "AcpClient steers with a concurrent prompt without cancelling the first prompt's permission request",
+  { timeout: 5_000 },
+  async (t) => {
+    const hostDecision = createDeferred<{ outcome: "allow_once" }>();
+    const hostCalled = createDeferred<void>();
+    const fixture = createClientFixture(t, {
+      client: {
+        onPermissionRequest: async () => {
+          hostCalled.resolve();
+          return await hostDecision.promise;
+        },
+      },
+      release: () => hostDecision.resolve({ outcome: "allow_once" }),
+    });
+    const { client } = fixture;
+    const first = fixture.prompt("session-steer", "first");
+    const firstRequest = await fixture.message(0);
+    const permission = fixture.permission("session-steer");
+    await hostCalled.promise;
+
+    const second = fixture.track(
+      client.prompt("session-steer", "second", undefined, undefined, undefined, undefined, {
+        steer: true,
+      }),
+    );
+    const secondRequest = await fixture.message(1);
+    assert("method" in secondRequest);
+    assert.equal(secondRequest.method, "session/prompt");
+    await fixture.reply(firstRequest);
+    assert.equal((await first).stopReason, "end_turn");
+    assert.equal(client.hasActivePrompt("session-steer"), true);
+
+    hostDecision.resolve({ outcome: "allow_once" });
+    assert.deepEqual((await permission).outcome, { outcome: "selected", optionId: "allow" });
+    await fixture.reply(secondRequest);
+    assert.equal((await second).stopReason, "end_turn");
+    assert.equal(client.hasActivePrompt(), false);
+  },
+);
+
+test(
+  "AcpClient sends _session/steering with a prompt-required idle fallback",
+  { timeout: 5_000 },
+  async (t) => {
+    const fixture = createClientFixture(t);
+    const steer = fixture.track(fixture.client.steer("session-ext", "use tabs"));
+    const request = await fixture.message(0);
+    assert("method" in request);
+    assert.equal(request.method, "_session/steering");
+    assert.deepEqual(request.params, {
+      sessionId: "session-ext",
+      prompt: [{ type: "text", text: "use tabs" }],
+      _meta: { steering: { idleBehavior: "promptRequired" } },
+    });
+    await fixture.reply(request, { outcome: "injected" });
+    assert.equal(await steer, "injected");
+  },
+);
+
+test(
   "AcpClient shares a failed cancellation attempt but permits an explicit retry",
   { timeout: 5_000 },
   async (t) => {
@@ -2223,6 +2359,46 @@ test("AcpClient rejects rich prompt content not advertised by promptCapabilities
       error.message.includes("promptCapabilities.audio"),
   );
   assert.equal(promptCalled, false);
+});
+
+test("AcpClient omits only optional images unsupported by the current peer", async () => {
+  const client = makeClient();
+  const internals = asInternals(client);
+  const text = { type: "text" as const, text: "Continue from the restored history" };
+  const image = { type: "image" as const, mimeType: "image/png", data: "aW1hZ2U=" };
+  const optionalImage = { ...image, _meta: { "ai.openclaw/optional": true } };
+  let capturedPrompt: unknown;
+  internals.connection = {
+    agent: {
+      request: async (_method: string, params: { prompt: unknown }) => {
+        capturedPrompt = params.prompt;
+        return { stopReason: "end_turn" };
+      },
+    },
+  };
+
+  for (const imageSupport of [undefined, false, true, false]) {
+    internals.initResult = {
+      agentCapabilities: {
+        promptCapabilities: imageSupport === undefined ? {} : { image: imageSupport },
+      },
+    };
+    await client.prompt("restored-session", [text, optionalImage]);
+    assert.deepEqual(capturedPrompt, imageSupport ? [text, optionalImage] : [text]);
+  }
+
+  for (const requiredImage of [
+    image,
+    { ...image, _meta: { "ai.openclaw/optional": false } },
+    { ...image, _meta: { "ai.openclaw/optional": "true" } },
+  ]) {
+    capturedPrompt = undefined;
+    await assert.rejects(
+      client.prompt("restored-session", [text, optionalImage, requiredImage]),
+      UnsupportedPromptContentError,
+    );
+    assert.equal(capturedPrompt, undefined);
+  }
 });
 
 test("AcpClient sends audio prompts when the agent advertises audio support", async () => {

@@ -340,8 +340,10 @@ export async function importSession(
     cwd: absolutePath(newRecord.cwd),
     name: normalizeName(newRecord.name),
   });
+  // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Mark the disposal-only binding as used without releasing it early.
   void scope;
   await using admission = await acquireSessionImport();
+  // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Mark the disposal-only binding as used without releasing it early.
   void admission;
   await assertDestinationScopeAvailable(newRecord);
   await assertProviderSessionAvailable(newRecord);

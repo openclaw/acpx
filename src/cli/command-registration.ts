@@ -73,9 +73,10 @@ class LocalAttributeOption extends Option {
 function addSessionsListOptions(command: Command): Command {
   return command
     .option("--local", "List local acpx session records instead of agent protocol sessions")
-    .option("--cursor <cursor>", "Opaque ACP session/list cursor", (value: string) =>
-      parseNonEmptyValue("Cursor", value),
-    )
+    .option("--cursor <cursor>", "Opaque ACP session/list cursor", (value: string) => {
+      parseNonEmptyValue("Cursor", value);
+      return value;
+    })
     .option("--filter-cwd <dir>", "Filter agent sessions by working directory", (value: string) =>
       parseNonEmptyValue("Filter cwd", value),
     );
@@ -236,6 +237,15 @@ export function registerSharedAgentSubcommands(
   const promptCommand = parent
     .command("prompt")
     .description(descriptions.prompt)
+    .option(
+      "--expect-record <id>",
+      "Require the routed session to have this exact acpxRecordId",
+      (value: string) => {
+        // Validate only: the check compares the exact id, so keep the value as given.
+        parseNonEmptyValue("Expected record id", value);
+        return value;
+      },
+    )
     .argument("[prompt...]", "Prompt text")
     .showHelpAfterError();
   addSessionOption(promptCommand);

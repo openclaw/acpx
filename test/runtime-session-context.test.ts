@@ -91,6 +91,26 @@ const prompt = {
   text: "permission edit change",
 } as const;
 
+test("runtime status retains the agent’s listed title after a file read", async () => {
+  await withRuntime(
+    async ({ runtime, ensure, root, store }) => {
+      const handle = await ensure("notes");
+      const file = path.join(root, "notes.txt");
+      await fs.writeFile(file, "fixture notes");
+      const turn = runtime.startTurn({ ...prompt, handle, text: `read-tool ${file}` });
+      assert.equal(await turnText(turn), `read complete: ${file}`);
+      assert.equal((await runtime.getStatus({ handle })).details?.title, "Read fixture notes");
+      assert.equal((await store.load(handle.acpxRecordId!))?.title, "Read fixture notes");
+    },
+    {
+      agentRegistry: createAgentRegistry({
+        overrides: { fixture: [process.execPath, MOCK_AGENT_PATH, "--supports-list-sessions"] },
+      }),
+      permissionMode: "approve-reads",
+    },
+  );
+});
+
 test("one runtime isolates concurrent session servers and turn permission callbacks", async () => {
   await withRuntime(
     async ({ runtime, ensure }) => {

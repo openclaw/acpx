@@ -60,6 +60,7 @@ Prompt options:
 ```bash
 -s, --session <name>   Use named session instead of cwd default
 --no-wait              Queue prompt and return immediately if session is busy
+--expect-record <id>   Require the exact local acpxRecordId (explicit prompt only)
 -f, --file <path>      Read prompt text from file (`-` means stdin)
 ```
 
@@ -69,8 +70,31 @@ Notes:
 - Top-level `flow run <file>` executes a user-authored workflow module and persists run state under `~/.acpx/flows/runs/`.
 - If a prompt argument is omitted, `acpx` reads prompt text from stdin when piped.
 - `--file` works for implicit prompt, `prompt`, and `exec` commands.
+- Use `acpx <agent> prompt -s <name> --expect-record <id> "…"` when another client can replace the named session. Copy the full `acpxRecordId` from `sessions new` or `sessions ensure` JSON output. If routing selects a different record, the CLI exits 4 before queueing the prompt, including with `--no-wait`. The check applies to the local record. The agent's reconnect policy still governs its ACP session. An empty `--expect-record` value (for example an unset shell variable) fails with `Expected record id must not be empty` (exit 2) before any session lookup.
+- A `--file` path that does not exist or is a directory fails with `Prompt file not found: <path>` or `Prompt file is not a file: <path>` (exit 1) before any agent starts. An empty `--file` value (for example an unset shell variable) fails with `Prompt file must not be empty` (exit 2) instead of falling back to stdin.
 - After an agent name, `--file` may appear before or after `prompt`/`exec`; an explicit value on the subcommand wins. `--no-wait` works before or after `prompt`, and omission still waits normally.
 - `acpx` with no args in an interactive terminal shows help.
+
+### Optional restored images
+
+Structured JSON content blocks from `--file` or stdin can mark a historical image
+as optional with `"_meta": { "ai.openclaw/optional": true }` on that image block. Use this
+only for images whose omission is acceptable, such as screenshots restored from
+earlier conversation history. Leave newly attached, required images unmarked.
+
+Immediately before sending a prompt, acpx uses the connected peer's live
+`agentCapabilities.promptCapabilities.image` value. If it is not `true`, acpx
+omits only images with that exact boolean marker and sends the remaining blocks
+in order. Image-capable peers still receive those images intact. Required images,
+audio, and embedded resources retain their capability checks; malformed media
+still fails validation. The same rule applies to `exec`, resumed sessions, and
+queued prompts. No CLI flag or configuration change is needed.
+
+Embedding hosts using `acpx/runtime` can pass
+`attachments: [{ mediaType: "image/png", data: "...", optional: true }]` to
+`runTurn()` or `startTurn()`. The runtime maps optional images to the same block
+metadata and leaves filtering to the live client. Omit `optional` for required
+attachments. Audio remains required even if marked.
 
 ## `flow run` subcommand
 
@@ -85,7 +109,7 @@ acpx [global_options] flow run <file> [--input-json <json> | --input-file <path>
 - `acp` and `action` nodes use the global `--timeout` value as their default step timeout. If `--timeout` is omitted, flows default to 15 minutes per active step.
 - Flows may declare permission requirements. If a flow requires an explicit grant such as `approve-all`, `acpx` fails fast before starting the flow and tells you which permission flag to pass.
 - `--input-json` passes flow input inline as JSON.
-- `--input-file` reads flow input JSON from disk.
+- `--input-file` reads flow input JSON from disk; a path that does not exist or is a directory fails with `Flow input file not found: <path>` or `Flow input file is not a file: <path>`.
 - `--default-agent` supplies the default agent profile for `acp` nodes that do not pin one.
 - Repeatable `--config-option <key=value>` provides ordered ACP configuration defaults before prompting. Node options run after these defaults, and node `modelId` overrides global `--model`. Persistent handles pin their first settings; later omissions inherit and conflicting explicit selections fail. See [flow configuration](flows.md#model-and-session-configuration) for evidence and model-catalog limits.
 - The file is always provided by the caller at runtime. `acpx` does not require any built-in flow registry.
@@ -398,6 +422,7 @@ Behavior:
 - `sessions watch [-s <name>] [--cursor <cursor>]` replays retained events and follows new ones without affecting the active turn; see [Watching sessions](session-watch.md)
 - Watch inherits the agent's `-s`/`--session` selection unless its own `-s`/`--name` is set. Its journal cursor comes only from `watch --cursor`, independently of the list pagination cursor on `sessions`.
 - `sessions export [name] --output <path>` writes a portable JSON archive with session state and event history; `--cwd <dir>` selects a different source cwd relative to global `--cwd`
+- Export refuses active sessions or a session checkpoint that changes during history capture, leaving any existing output file untouched; close the source session and retry
 - `sessions import <archive>` writes a fresh local record from a portable archive, reopens it as idle, keeps the provider session id, and clears source-machine process metadata
 - Imported sessions must resume that provider session; if the destination agent cannot load it, prompts fail clearly instead of starting an empty conversation
 - `sessions import --name <name>` and `--cwd <dir>` override the imported destination scope; import fails instead of creating a duplicate when an active session already exists for that `(agent, cwd, name)` scope or when another local record already uses the same provider session id
@@ -752,7 +777,7 @@ Related runtime behavior:
 - child processes inherit the current environment by default
 - Windows shell commands keep stdout and stderr available through `terminal/output`. Terminal kill and release requests fail if process cleanup cannot finish after escalation. The terminal remains available for a cleanup retry; restore a working `taskkill` command before retrying.
 - ACP `terminal/create` honors agent `outputByteLimit`; `0` stores nothing and the default when omitted is 64 KiB. Hosts can opt into an additional per-terminal retention ceiling with `ACPX_TERMINAL_MAX_OUTPUT_BYTES` (for example, `16777216` for 16 MiB). Unset, empty, or zero disables only the host ceiling, preserving the agent limit and default. Positive values must be safe integers. The smaller limit applies to combined stdout and stderr, retaining the newest UTF-8 output and reporting `truncated: true` when exceeded. Truncation drops an incomplete leading code point across writes; the retained output can be empty if no complete code point fits. This bounds retained output per terminal, not total process memory. Each ACP client snapshots the setting at construction; restart warm queue owners to change it.
-- An ACP `terminal/create` whose command or `cwd` does not exist fails with the spawn error's `ENOENT` code; when acpx can tell which piece is missing, the error message names it: the working directory, the executable path, or a command that is not on the child `PATH`.
+- An ACP `terminal/create` whose command or `cwd` does not exist fails with the spawn error's `ENOENT` code; when acpx can tell which piece is missing, the error message names it: the working directory, the executable path, or a command that is not on the child `PATH`. A `cwd` that is a regular file fails with `ENOTDIR` and the same working-directory message.
 
 ## Practical examples
 

@@ -19,6 +19,7 @@ import { formatPerfMetric, measurePerf, startPerfTimer } from "../../perf-metric
 import { textPrompt } from "../../prompt-content.js";
 import {
   applyConversation,
+  applyInitializeResultToRecord,
   applyLifecycleSnapshotToRecord,
 } from "../../runtime/engine/lifecycle.js";
 import { runPromptTurn } from "../../runtime/engine/prompt-turn.js";
@@ -678,7 +679,12 @@ function preparePromptConversation(record: SessionRecord, options: RunSessionPro
   const conversation = cloneSessionConversation(record);
   record.acpx = cloneSessionAcpxState(record.acpx);
   const promptStartedAt = isoNow();
-  const promptMessageId = recordPromptSubmission(conversation, options.prompt, promptStartedAt);
+  const promptMessageId = recordPromptSubmission(
+    conversation,
+    options.prompt,
+    promptStartedAt,
+    options.requestId,
+  );
   record.lastPromptAt = promptStartedAt;
   record.lastUsedAt = promptStartedAt;
   if (options.requestId !== undefined) {
@@ -1095,8 +1101,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     record.closed = false;
     record.closedAt = undefined;
     if (client.initializeResult) {
-      record.protocolVersion = client.initializeResult.protocolVersion;
-      record.agentCapabilities = client.initializeResult.agentCapabilities;
+      applyInitializeResultToRecord(record, client.initializeResult);
     }
     applyConversation(record, conversation);
     applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
@@ -1106,11 +1111,18 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
 
   const runPrompt = async (): Promise<SessionSendResult> => {
     options.ownedSignal?.throwIfAborted();
-    const { sessionId: activeSessionId, resumed, loadError } = await connectForPrompt();
+    const {
+      sessionId: activeSessionId,
+      resumed,
+      loadError,
+      reusingLoadedSession,
+    } = await connectForPrompt();
     options.ownedSignal?.throwIfAborted();
 
     try {
-      await applyPromptConfiguration(client, activeSessionId, record, options);
+      if (!options.skipConfigurationForLoadedSession || !reusingLoadedSession) {
+        await applyPromptConfiguration(client, activeSessionId, record, options);
+      }
     } catch (error) {
       if (error instanceof TimeoutError) {
         // A late model acknowledgement can change the adapter after this turn fails.
@@ -1490,6 +1502,7 @@ export async function sendSessionDirect(
       suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,
       verbose: options.verbose,
       client: options.client,
+      skipConfigurationForLoadedSession: options.skipConfigurationForLoadedSession,
       sessionOptions: options.sessionOptions,
       configOptions: options.configOptions,
       onSessionConfigured: options.onSessionConfigured,

@@ -5,7 +5,9 @@ import { registerHooks } from "node:module";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [surface, scenario] = process.argv.slice(2);
+const [surface, scenario, snapshotMode] = process.argv.slice(2);
+const snapshotWait =
+  snapshotMode === "slow-snapshots" ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
 const leaseScenario =
   scenario === "lease-refresh-unknown" || scenario === "lease-settlement-unknown";
 const orphanPid = 2147483647;
@@ -165,11 +167,13 @@ function observeSnapshot(file: unknown): void {
   if (path.basename(String(file)) !== path.basename(fixturePath)) {
     return;
   }
+  if (snapshotWait) {
+    Atomics.wait(snapshotWait, 0, 0, 100);
+  }
   snapshots += 1;
-  if ((preserve || blocked) && snapshots >= 50) {
+  if (blocked && snapshots >= 50) {
     payloadAtExit ??= fsSync.readFileSync(fixturePath, "utf8");
-    ownerExited = preserve;
-    if (blocked && surface !== "mutation guard") {
+    if (surface !== "mutation guard") {
       controller.abort(cancelled);
     }
   }
@@ -211,14 +215,11 @@ const observeAdmission = async () => {
     published.push(JSON.parse(await fs.readFile(marker, "utf8")));
   }
 };
-const acquire = async () => {
+const acquire = async (signal = AbortSignal.timeout(5_000)) => {
   if (surface === "mutation guard") {
     await withQueueLeaseMutation(id, observeAdmission);
   } else {
-    const turn = await acquireSessionTurn(
-      id,
-      AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]),
-    );
+    const turn = await acquireSessionTurn(id, AbortSignal.any([controller.signal, signal]));
     try {
       await observeAdmission();
     } finally {
@@ -317,6 +318,22 @@ if (leaseScenario) {
   assert.equal(queryTimes.length, 1);
   assert.equal(await fs.readFile(fixturePath, "utf8"), fixturePayload);
 } else {
+  if (preserve) {
+    // Verify preservation before simulating exit, without racing a retry count against the deadline.
+    const deadline = AbortSignal.timeout(1_100);
+    await assert.rejects(
+      () => acquire(deadline),
+      surface === "mutation guard"
+        ? { code: "file_lock_timeout" }
+        : (error) =>
+            error === deadline.reason ||
+            (error instanceof Error && error.cause === deadline.reason),
+    );
+    assert.equal(admitted, false);
+    payloadAtExit = await fs.readFile(fixturePath, "utf8");
+    assert.equal(payloadAtExit, fixturePayload, "preserve custody before definite exit");
+    ownerExited = true;
+  }
   if (freshVeto && surface !== "turn marker") {
     // fs-safe refuses this acquisition after a fresh veto; it does not promise
     // to retry. A separate acquisition needs its own admissible observation.
@@ -331,7 +348,7 @@ if (leaseScenario) {
   assert.equal(admitted, true);
   assert.equal(
     ownQueries,
-    freshVeto && surface !== "turn marker" ? 2 : 1,
+    preserve || (freshVeto && surface !== "turn marker") ? 2 : 1,
     "capture own birth once per acquisition, outside the lock retry loop",
   );
   for (const record of published) {
@@ -343,7 +360,7 @@ if (leaseScenario) {
   }
   if (preserve) {
     assert.equal(payloadAtExit, fixturePayload, "preserve custody until definite exit");
-    assert.ok(snapshots >= 50, "exercise repeated real lock collisions");
+    assert.ok(snapshots > 0, "exercise real lock collisions");
     if (scenario === "malformed") {
       assert.equal(queryTimes.length, 0);
     } else {

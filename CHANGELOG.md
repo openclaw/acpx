@@ -6,6 +6,66 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Antigravity: send `--append-system-prompt` and embedded `systemPrompt: { append }` text to Antigravity's own system-prompt slot when the server advertises it, on new, loaded and resumed sessions. Thanks @stealthybear.
+- Embedded runtime: add `listAgentSessions()` and `forkAgentSession()` to list an agent's own native sessions for a workspace (`session/list`) and fork one (`session/fork`) without a runtime store. Agents that do not advertise the capability reject with `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request. Attach the result with `ensureSession({ resumeSessionId })`.
+
+### Fixes
+
+- Embedded runtime: stop an agent that does not answer `session/cancel` within 10 seconds and fail its turn with a clear error, instead of waiting for the prompt response forever. The next turn starts a fresh agent process and loads the session.
+
+- Embedded runtime: file each turn's token usage in `getStatus().usage.perRequest` under the `requestId` passed to `startTurn()`, `steerTurn()` or a queued send, so hosts can look up a turn's counts by the id they sent. Thanks @stealthybear.
+
+- Embedded runtime: preserve a tool's title when a status-only update omits it, so hosts can merge progress without replacing the original name. Thanks @digitalfrost84.
+
+- Dependencies: update fs-safe to 0.29.0 and development tooling, retaining the ACP SDK 1.x line and existing security overrides.
+
+- CLI: repeat the working directory and custom agent command in missing-session hints and quote shell arguments so the suggested command creates the matching session. Thanks @KrasimirKralev.
+- CLI: keep commands usable when a configured agent shares a top-level command name; the agent remains available through the default agent setting. Thanks @JYunth.
+
+- Terminals: run valid long shell commands and commands with a regular-file prefix through the existing shell fallback when direct launch reports an invalid executable path. Thanks @o98k-ok.
+
+## 0.24.0 - 2026-12-10
+
+**Highlights:** Steer active turns on supported agents, preserve large media and native session titles, and improve restored-image handling, session cleanup, and CLI diagnostics.
+
+### Changes
+
+- Embedded runtime: add `steerTurn()` to add input to an active turn without cancelling it, for agents that steer with a concurrent `session/prompt` (Antigravity 1.5.0+) or advertise `_session/steering`. Other agents reject with `ACP_STEERING_UNSUPPORTED` before anything is sent.
+
+- Embedded runtime: record the agent's `initialize` identity and `_meta` on sessions and report them, with `steer`, from `getCapabilities()`.
+
+### Fixes
+
+- Dependencies: update fs-safe to 0.28.2 for Windows native loading and long temporary-file paths.
+
+- Sessions: keep `status`, `cancel`, `sessions export`, `sessions prune` and session-routed commands that find no session from creating a session directory in an empty home. Thanks @KrasimirKralev.
+
+- CLI: reject an empty `prompt --expect-record` value with a usage error (exit 2) instead of reporting a replaced session. Thanks @KrasimirKralev.
+
+- CLI/prompts: keep image and audio blocks larger than a few megabytes as media blocks in structured `--file` and stdin prompts instead of sending the whole JSON to the agent as one text block, and report invalid base64 in such blocks as an error. Thanks @Batuhan4.
+
+- Docs: explain the Antigravity CLI's explicit ACP override and native session history left by model inspection. Thanks @haozhou-wong and @oakd2003.
+
+- CLI: `config show --format json` and `config init --format json` now print JSON errors for usage errors and malformed config files, matching the global `--format json`. Thanks @saariuslystoned.
+
+- Embedded runtime: report the agent’s conversation title in session status, including when the agent lists its title instead of sending an update. Thanks @daniel-lxs.
+
+- Prompts: allow explicitly optional restored images to be omitted for text-only ACP peers without blocking the follow-up, while keeping required-image validation and image-capable delivery intact. Thanks @daniel-lxs.
+
+- Embedded runtime: report retained client cleanup failures to callers of ordinary session close so they can retry release.
+
+- Antigravity: cancel `interaction_` permission questions from servers that report a name other than `antigravity-acp`, such as `agy acp`, instead of answering them through the permission policy.
+
+## 0.23.0 - 2026-11-26
+
+**Highlights:** Guard prompts against replaced sessions, improve cancellation and session recovery, preserve tool results and process failures, and clarify CLI and flow diagnostics.
+
+### Changes
+
+- CLI: add `prompt --expect-record <id>` so callers can reject a replaced named session before sending or queueing a prompt. Thanks @vincentkoc.
+
 ### Fixes
 
 - Sessions: keep tool result text that agents report through ACP `content` blocks when they send no `rawOutput`, so saved sessions and the embedded runtime no longer record those results as empty. Thanks @saariuslystoned.
@@ -33,6 +93,23 @@ Repo: https://github.com/openclaw/acpx
 - Sessions/import: launch an imported session with the destination's configured agent command and arguments instead of the source machine's saved launch arguments when the two commands differ. Thanks @saariuslystoned.
 
 - Shared runtime: `ensureSession()` no longer applies a creation-time `sessionOptions.model` to an existing persistent session, so reuse keeps its model and provider session instead of reconnecting. Thanks @saariuslystoned.
+
+- Dependencies: update the guarded filesystem runtime, Commander, and development tools while retaining the ACP SDK 1.x line and existing security overrides.
+
+- Sessions/export: reject archives when session ownership or the saved checkpoint changes during capture, preserving existing output files. Thanks @saariuslystoned.
+- Flows: reapply and verify pinned model and configuration choices when the initial connection dies before the first prompt. Thanks @saariuslystoned.
+- Output: skip malformed embedded resource metadata without losing later text or completion events. Thanks @saariuslystoned.
+- Flows/JSON: preserve literal backticks inside fenced JSON strings and keys. Thanks @saariuslystoned.
+- Runtime: reject overflowing in-process timeouts and shared-session idle TTLs before admitting session work. Thanks @saariuslystoned.
+- Shared sessions: retain each turn's request identity when callers reuse the input object, so cancellation targets the original turn. Thanks @saariuslystoned.
+- Sessions/watch: keep read contents suppressed when opposite-direction requests reuse an RPC ID. Thanks @saariuslystoned.
+- Sessions/list: preserve accepted opaque pagination cursors without trimming them. Thanks @saariuslystoned.
+- CLI: identify missing or non-file prompt, flow, and flow-input paths while preserving exit codes and JSON error envelopes. Thanks @KrasimirKralev.
+- CLI: `prompt`, `exec` and bare `acpx <agent>` now reject an empty `--file` argument (for example an unset shell variable) with `Prompt file must not be empty` (exit 2), as `compare` already does, instead of silently reading the prompt from stdin. Thanks @KrasimirKralev.
+- CLI/terminals/flows: a working directory that is a regular file (`--cwd`, `terminal/create`, shell actions) now reports `Working directory is unavailable: <path>` instead of `ENOTDIR` on the project `.acpxrc.json` or a bare `spawn ENOTDIR`. Thanks @KrasimirKralev.
+- CLI: show hidden child directories with an explicit relative path in reused-session banners. Thanks @Dcastroro.
+- Dependencies: update the guarded filesystem runtime and development tools while retaining ACP SDK 1.x and the existing security overrides.
+- Sessions: keep local listing and history reads from creating a session directory in an empty home.
 
 ## 0.22.0 - 2026-11-06
 
