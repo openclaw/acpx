@@ -121,18 +121,19 @@ function isMessageChunkKind(kind: string): boolean {
 function isCompactionUpdate(update: Record<string, unknown>): boolean {
   return (
     hasCompactionId(update) &&
-    isNonEmptyString(update.status) &&
+    isNonBlankString(update.status) &&
     (update.error === undefined || update.error === null || typeof update.error === "string") &&
     (update.summary === undefined || update.summary === null || Array.isArray(update.summary))
   );
 }
 
 function hasCompactionId(update: Record<string, unknown>): boolean {
-  return isNonEmptyString(update.compactionId);
+  return isNonBlankString(update.compactionId);
 }
 
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
+/** Non-blank strings pass; padded values are kept verbatim by callers. */
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function isChunkContent(value: unknown): boolean {

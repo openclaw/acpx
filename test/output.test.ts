@@ -144,6 +144,13 @@ const malformedUpdates = [
     compactionId: "",
     content: { type: "text", text: "x" },
   },
+  {
+    sessionUpdate: "compaction_summary_chunk",
+    compactionId: "   ",
+    content: { type: "text", text: "x" },
+  },
+  { sessionUpdate: "compaction_update", compactionId: "   ", status: "in_progress" },
+  { sessionUpdate: "compaction_update", compactionId: "c1", status: "   " },
 ];
 
 test("extractSessionUpdateNotification rejects malformed chunks and plans", () => {
@@ -1331,6 +1338,36 @@ test("text formatter labels first-seen compaction summary chunks", () => {
   assert.match(output, /agent reply\n\n\[compaction\] summary\ncondensed history continued/);
   assert.doesNotMatch(output, /in_progress/);
   assert.equal((output.match(/\[compaction\]/g) ?? []).length, 1);
+});
+
+test("text formatter separates compaction summaries from assistant text", () => {
+  const writer = new CaptureWriter();
+  const formatter = createOutputFormatter("text", { stdout: writer });
+  const chunk = (text: string) =>
+    sessionUpdate({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c1",
+      content: { type: "text", text },
+    }) as never;
+
+  formatter.onAcpMessage(
+    sessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "in_progress",
+    }) as never,
+  );
+  formatter.onAcpMessage(chunk("Retained "));
+  formatter.onAcpMessage(chunk("context"));
+  formatter.onAcpMessage(messageChunk("Checking") as never);
+  formatter.onAcpMessage(chunk("More"));
+  formatter.onAcpMessage(messageChunk("Done") as never);
+  formatter.onAcpMessage(doneResult("end_turn") as never);
+
+  assert.match(
+    writer.toString(),
+    /\[compaction\] in_progress\nRetained context\n\nChecking\n\n\[compaction\] summary\nMore\n\nDone/,
+  );
 });
 
 test("text formatter renders a summary supplied on a compaction update", () => {

@@ -863,7 +863,8 @@ class TextOutputFormatter implements OutputFormatter {
   private readonly useColor: boolean;
   private readonly suppressReads: boolean;
   private readonly toolStates = new Map<string, ToolRenderState>();
-  private readonly renderedCompactions = new Set<string>();
+  /** Compaction whose header or summary was the last thing written, if any. */
+  private openCompactionId: string | undefined;
   private thoughtBuffer = "";
   private wroteAny = false;
   private atLineStart = true;
@@ -928,7 +929,7 @@ class TextOutputFormatter implements OutputFormatter {
   private renderSessionUpdateBody(update: SessionNotification["update"]): void {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
-        this.renderTextContent(update.content);
+        this.renderAgentMessageChunk(update.content);
         return;
       }
       case "compaction_summary_chunk": {
@@ -957,6 +958,14 @@ class TextOutputFormatter implements OutputFormatter {
     }
   }
 
+  private renderAgentMessageChunk(content: { type: string; text?: string }): void {
+    // Assistant text after compaction output starts its own section.
+    if (this.openCompactionId !== undefined) {
+      this.beginSection();
+    }
+    this.renderTextContent(content);
+  }
+
   private renderTextContent(content: { type: string; text?: string }): void {
     if (content.type === "text" && content.text !== undefined) {
       this.write(content.text);
@@ -972,7 +981,6 @@ class TextOutputFormatter implements OutputFormatter {
   private renderCompactionUpdate(
     update: Extract<SessionNotification["update"], { sessionUpdate: "compaction_update" }>,
   ): void {
-    this.renderedCompactions.add(update.compactionId);
     this.beginSection();
     const error = update.error?.trim();
     this.writeLine(`${this.bold("[compaction]")} ${update.status}${error ? `: ${error}` : ""}`);
@@ -980,16 +988,19 @@ class TextOutputFormatter implements OutputFormatter {
     if (summary) {
       this.writeLine(summary);
     }
+    this.openCompactionId = update.compactionId;
   }
 
   private renderCompactionSummaryChunk(
     update: Extract<SessionNotification["update"], { sessionUpdate: "compaction_summary_chunk" }>,
   ): void {
-    if (!this.renderedCompactions.has(update.compactionId)) {
-      this.renderedCompactions.add(update.compactionId);
+    // Contiguous chunks of one compaction continue its section; anything else
+    // in between (assistant text, tools, another compaction) starts a new one.
+    if (this.openCompactionId !== update.compactionId) {
       this.beginSection();
       // Chunks carry no status; do not invent one.
       this.writeLine(`${this.bold("[compaction]")} summary`);
+      this.openCompactionId = update.compactionId;
     }
     this.renderTextContent(update.content);
   }
@@ -1059,6 +1070,7 @@ class TextOutputFormatter implements OutputFormatter {
   }
 
   private beginSection(): void {
+    this.openCompactionId = undefined;
     if (!this.atLineStart) {
       this.write("\n");
     }
