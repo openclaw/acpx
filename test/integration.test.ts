@@ -6123,6 +6123,8 @@ for (const connection of ["load", "resume"]) {
 for (const connection of ["load", "resume"]) {
   test(`integration: Claude ${connection} omits a saved default model override after reconnect`, async () => {
     await withTempHome(async (homeDir) => {
+      // Pin the opt-in so the expected settingSources do not depend on the caller environment.
+      const cliOptions = { env: { ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "0" } };
       const sessionIdMarker = path.join(homeDir, "claude-session-id");
       const base = [
         "--agent",
@@ -6134,18 +6136,31 @@ for (const connection of ["load", "resume"]) {
         "--format",
         "json",
       ];
-      const created = await runCli([...base, "--model", "fast-model", "sessions", "new"], homeDir);
+      const created = await runCli(
+        [...base, "--model", "fast-model", "sessions", "new"],
+        homeDir,
+        cliOptions,
+      );
       assert.equal(created.code, 0, JSON.stringify(created));
       const { acpxRecordId } = JSON.parse(created.stdout) as { acpxRecordId: string };
       try {
         const first = await runCli(
           [...base, "--model", "fast-model", "prompt", "echo first"],
           homeDir,
+          cliOptions,
         );
         assert.equal(first.code, 0, JSON.stringify(first));
-        const concrete = await runCli([...base, "set", "model", "smart-model"], homeDir);
+        const concrete = await runCli(
+          [...base, "set", "model", "smart-model"],
+          homeDir,
+          cliOptions,
+        );
         assert.equal(concrete.code, 0, JSON.stringify(concrete));
-        const restoredDefault = await runCli([...base, "set", "model", "default"], homeDir);
+        const restoredDefault = await runCli(
+          [...base, "set", "model", "default"],
+          homeDir,
+          cliOptions,
+        );
         assert.equal(restoredDefault.code, 0, JSON.stringify(restoredDefault));
 
         const recordPath = path.join(homeDir, ".acpx", "sessions", `${acpxRecordId}.json`);
@@ -6156,7 +6171,7 @@ for (const connection of ["load", "resume"]) {
         process.kill(record.pid, "SIGKILL");
         assert.equal(await waitForPidExit(record.pid, 5_000), true);
 
-        const next = await runCli([...base, "prompt", "echo reconnected"], homeDir);
+        const next = await runCli([...base, "prompt", "echo reconnected"], homeDir, cliOptions);
         assert.equal(next.code, 0, JSON.stringify(next));
         const reconnect = parseJsonRpcOutputLines(next.stdout).find(
           (message) => message.method === `session/${connection}`,
@@ -6171,7 +6186,7 @@ for (const connection of ["load", "resume"]) {
           claudeCode: { options: { settingSources: ["project", "local"] } },
         });
       } finally {
-        await runCli([...base, "sessions", "close"], homeDir);
+        await runCli([...base, "sessions", "close"], homeDir, cliOptions);
       }
     });
   });
