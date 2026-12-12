@@ -916,6 +916,28 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     eventFromSessionUpdate({
       sessionUpdate: "compaction_update",
       compactionId: "c1",
+      status: " paused_for_review ",
+    })?.compaction,
+    { compactionId: "c1", status: " paused_for_review " },
+  );
+
+  // An explicit empty or null summary clears the previous one.
+  for (const summary of [[], null]) {
+    assert.deepEqual(
+      eventFromSessionUpdate({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+        summary,
+      })?.compaction,
+      { compactionId: "c1", status: "completed", summary: "" },
+    );
+  }
+
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
       status: "paused_for_review",
     }),
     {

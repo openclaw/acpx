@@ -1328,6 +1328,24 @@ test("text formatter labels first-seen compaction summary chunks", () => {
 
   const output = writer.toString();
   // The header lands on its own section, not glued to the agent reply.
-  assert.match(output, /agent reply\n\n\[compaction\] in_progress\ncondensed history continued/);
+  assert.match(output, /agent reply\n\n\[compaction\] summary\ncondensed history continued/);
+  assert.doesNotMatch(output, /in_progress/);
   assert.equal((output.match(/\[compaction\]/g) ?? []).length, 1);
+});
+
+test("text formatter renders a summary supplied on a compaction update", () => {
+  const writer = new CaptureWriter();
+  const formatter = createOutputFormatter("text", { stdout: writer });
+
+  formatter.onAcpMessage(
+    sessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c3",
+      status: "completed",
+      summary: [{ type: "text", text: "Retained context" }],
+    }) as never,
+  );
+  formatter.onAcpMessage(doneResult("end_turn") as never);
+
+  assert.match(writer.toString(), /\[compaction\] completed\nRetained context/);
 });

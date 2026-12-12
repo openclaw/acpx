@@ -657,8 +657,23 @@ function normalizeCompactionPayload(
     const summary = compactionSummaryText([payload.content]);
     return { compactionId, ...(summary ? { summary } : {}) };
   }
-  const status = asTrimmedString(payload.status);
-  return status ? compactionUpdate(compactionId, status, payload) : undefined;
+  const status = payload.status;
+  // Status is passed through verbatim; only blank or missing values are rejected.
+  return typeof status === "string" && status.trim().length > 0
+    ? compactionUpdate(compactionId, status, payload)
+    : undefined;
+}
+
+/**
+ * A summary on `compaction_update` replaces the previous one. An explicit empty
+ * list or null clears it, reported as an empty string; an omitted summary is
+ * left out.
+ */
+function replacementSummary(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return compactionSummaryText(value) ?? "";
+  }
+  return value === null ? "" : undefined;
 }
 
 function compactionUpdate(
@@ -666,14 +681,12 @@ function compactionUpdate(
   status: string,
   payload: Record<string, unknown>,
 ): AcpRuntimeCompaction {
-  const summary = Array.isArray(payload.summary)
-    ? compactionSummaryText(payload.summary)
-    : undefined;
+  const summary = replacementSummary(payload.summary);
   const error = asOptionalString(payload.error);
   return {
     compactionId,
     status,
-    ...(summary ? { summary } : {}),
+    ...(summary !== undefined ? { summary } : {}),
     ...(error ? { error } : {}),
   };
 }

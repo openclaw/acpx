@@ -14,6 +14,7 @@ import {
   parsePromptStopReason,
   parsePermissionNotice,
 } from "../../acp/jsonrpc.js";
+import { compactionSummaryText } from "../../prompt-content.js";
 import type {
   AcpJsonRpcMessage,
   OutputErrorAcpPayload,
@@ -975,6 +976,10 @@ class TextOutputFormatter implements OutputFormatter {
     this.beginSection();
     const error = update.error?.trim();
     this.writeLine(`${this.bold("[compaction]")} ${update.status}${error ? `: ${error}` : ""}`);
+    const summary = compactionSummaryText(update.summary ?? []);
+    if (summary) {
+      this.writeLine(summary);
+    }
   }
 
   private renderCompactionSummaryChunk(
@@ -983,7 +988,8 @@ class TextOutputFormatter implements OutputFormatter {
     if (!this.renderedCompactions.has(update.compactionId)) {
       this.renderedCompactions.add(update.compactionId);
       this.beginSection();
-      this.writeLine(`${this.bold("[compaction]")} in_progress`);
+      // Chunks carry no status; do not invent one.
+      this.writeLine(`${this.bold("[compaction]")} summary`);
     }
     this.renderTextContent(update.content);
   }

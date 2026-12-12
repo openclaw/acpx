@@ -229,7 +229,8 @@ export type AcpRuntimeCompaction = {
   status?: string;
   /**
    * Summary text in this update. On `compaction_update` it replaces the
-   * summary; on `compaction_summary_chunk` it is appended to it.
+   * summary, and an empty string means the agent cleared it; on
+   * `compaction_summary_chunk` it is appended to it.
    */
   summary?: string;
   /** Error details from `compaction_update`, typically on failure. */
