@@ -6128,7 +6128,7 @@ for (const connection of ["load", "resume"]) {
       const sessionIdMarker = path.join(homeDir, "claude-session-id");
       const base = [
         "--agent",
-        `${MOCK_AGENT_COMMAND} --claude-agent-acp --supports-${connection}-session --advertise-default-model-sentinel --session-id-marker ${sessionIdMarker}`,
+        `${MOCK_AGENT_COMMAND} --claude-agent-acp --supports-${connection}-session --advertise-default-model-sentinel --session-id-marker ${JSON.stringify(sessionIdMarker)}`,
         "--cwd",
         homeDir,
         "--ttl",
