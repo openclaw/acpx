@@ -1384,11 +1384,22 @@ export class FlowRunner {
   }
 }
 
-/** Comparable identity of an agent environment policy; key order does not matter. */
+/**
+ * Comparable identity of an agent environment policy: the allow and block lists
+ * as sets and the overlay as the environment it produces. Windows environment
+ * names are case-insensitive, and a later overlay entry wins.
+ */
 function environmentIdentity(environment: AgentProcessEnvironment | undefined): string {
+  const name = (key: string) => (process.platform === "win32" ? key.toUpperCase() : key);
+  const names = (list: readonly string[] | undefined) =>
+    list === undefined ? null : [...new Set(list.map(name))].toSorted();
+  const overlay = new Map<string, string>();
+  for (const [key, value] of Object.entries(environment?.agentProcessEnv ?? {})) {
+    overlay.set(name(key), value);
+  }
   return JSON.stringify([
-    environment?.agentProcessEnvAllow ?? null,
-    environment?.agentProcessEnvBlock ?? null,
-    Object.entries(environment?.agentProcessEnv ?? {}).toSorted(([a], [b]) => a.localeCompare(b)),
+    names(environment?.agentProcessEnvAllow),
+    names(environment?.agentProcessEnvBlock),
+    [...overlay].toSorted(([a], [b]) => a.localeCompare(b)),
   ]);
 }
