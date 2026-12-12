@@ -65,6 +65,8 @@ export type AcpSessionUpdateTag =
   | "config_option_update"
   | "session_info_update"
   | "plan"
+  | "compaction_update"
+  | "compaction_summary_chunk"
   | (string & {});
 
 export type AcpRuntimeControl =
@@ -217,6 +219,31 @@ export type AcpRuntimeAvailableCommand = {
 };
 
 /**
+ * One ACP session-compaction notification. It mirrors a single wire update;
+ * consumers that track a compaction across updates key on `compactionId`.
+ */
+export type AcpRuntimeCompaction = {
+  compactionId: string;
+  /**
+   * Status from `compaction_update`, verbatim (in_progress, completed, failed,
+   * cancelled, or a future value). Absent on `compaction_summary_chunk`.
+   */
+  status?: string;
+  /**
+   * Summary text in this update. On `compaction_update` it replaces the
+   * summary text; an empty string means the new summary has no text (cleared,
+   * or only non-text blocks). On `compaction_summary_chunk` it is appended to
+   * the summary.
+   */
+  summary?: string;
+  /**
+   * Error details from `compaction_update`, typically on failure. An empty
+   * string means the agent cleared a previous error.
+   */
+  error?: string;
+};
+
+/**
  * An entry in an ACP plan snapshot. Each update replaces the previous list.
  * Priority is omitted unless the agent advertises a valid value.
  */
@@ -329,6 +356,8 @@ export type AcpRuntimeEvent =
        * Replace the displayed plan when present, including clearing it for [].
        */
       entries?: AcpRuntimePlanEntry[];
+      /** Present on `compaction_update` and `compaction_summary_chunk` events. */
+      compaction?: AcpRuntimeCompaction;
     }
   | {
       type: "tool_call";

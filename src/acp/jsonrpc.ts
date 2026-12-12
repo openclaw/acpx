@@ -90,22 +90,94 @@ export function isSessionUpdateNotification(message: AnyMessage): boolean {
   );
 }
 
-function sessionUpdateHasRequiredFields(update: Record<string, unknown>): boolean {
+/** Shape check for a `session/update` payload, shared by the CLI and runtime paths. */
+export function sessionUpdateHasRequiredFields(update: Record<string, unknown>): boolean {
   const kind = update.sessionUpdate;
   if (typeof kind !== "string") {
     return false;
   }
-  if (
-    kind === "agent_message_chunk" ||
-    kind === "agent_thought_chunk" ||
-    kind === "user_message_chunk"
-  ) {
+  if (isMessageChunkKind(kind)) {
     return isChunkContent(update.content);
   }
   if (kind === "plan") {
     return Array.isArray(update.entries) && update.entries.every(isPlanEntry);
   }
+  if (kind === "compaction_update") {
+    return isCompactionUpdate(update);
+  }
+  if (kind === "compaction_summary_chunk") {
+    return hasCompactionId(update) && isSummaryBlock(update.content);
+  }
   return true;
+}
+
+function isMessageChunkKind(kind: string): boolean {
+  return (
+    kind === "agent_message_chunk" ||
+    kind === "agent_thought_chunk" ||
+    kind === "user_message_chunk"
+  );
+}
+
+function isCompactionUpdate(update: Record<string, unknown>): boolean {
+  return (
+    hasCompactionId(update) &&
+    isNonBlankString(update.status) &&
+    (update.error === undefined || update.error === null || typeof update.error === "string") &&
+    isReplacementSummary(update.summary)
+  );
+}
+
+/** Omitted, null (cleared), or a list of well-formed content blocks. */
+function isReplacementSummary(value: unknown): boolean {
+  return (
+    value === undefined || value === null || (Array.isArray(value) && value.every(isSummaryBlock))
+  );
+}
+
+function hasCompactionId(update: Record<string, unknown>): boolean {
+  return isNonBlankString(update.compactionId);
+}
+
+/** Non-blank strings pass; padded values are kept verbatim by callers. */
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/** Fields an ACP content block of each known type requires. */
+const REQUIRED_BLOCK_FIELDS: Record<string, readonly string[]> = {
+  text: ["text"],
+  image: ["data", "mimeType"],
+  audio: ["data", "mimeType"],
+  resource_link: ["uri", "name"],
+};
+
+/**
+ * A compaction summary block (replacement or chunk): known types need their
+ * required fields, so a malformed block is dropped rather than misread.
+ */
+function isSummaryBlock(value: unknown): boolean {
+  const block = asRecord(value);
+  if (block === null || typeof block.type !== "string") {
+    return false;
+  }
+  if (block.type === "resource") {
+    return isEmbeddedResource(block.resource);
+  }
+  const required = Object.hasOwn(REQUIRED_BLOCK_FIELDS, block.type)
+    ? REQUIRED_BLOCK_FIELDS[block.type]
+    : [];
+  return required.every((field) => typeof block[field] === "string");
+}
+
+/** An embedded resource needs a `uri` and its `text` or `blob` contents. */
+function isEmbeddedResource(value: unknown): boolean {
+  const resource = asRecord(value);
+  return (
+    resource !== null &&
+    typeof resource.uri === "string" &&
+    (typeof resource.text === "string" || typeof resource.blob === "string")
+  );
 }
 
 function isChunkContent(value: unknown): boolean {

@@ -199,6 +199,29 @@ invalid status are skipped, and invalid priorities are omitted. Legacy updates
 without valid statuses can still produce a text summary. CLI JSON output
 continues to expose the original ACP payload.
 
+## Embedded runtime compactions
+
+acpx advertises `clientCapabilities.session.compaction`, so agents that
+implement the ACP session-compaction RFC report compaction progress as
+structured updates instead of agent text or tool calls.
+
+The `acpx/runtime` turn stream exposes `compaction_update` and
+`compaction_summary_chunk` notifications as `status` events that keep the
+original tag. Their `compaction` field holds `compactionId` plus what that one
+update carried:
+
+- `compaction_update`: `status` verbatim (unknown values included), and
+  `summary` and `error` text when present. A `summary` here replaces the
+  earlier summary.
+- `compaction_summary_chunk`: `summary` text to append. It has no `status`.
+
+Summary content is reduced to its text blocks. Fields that an update omits are
+absent from its event. Track a compaction across events by `compactionId`.
+Compaction updates are not stored in the session record.
+
+Text output prints `[compaction] <status>` lines and the summary text. JSON
+output passes the ACP payloads through unchanged.
+
 ## Embedded runtime tool calls
 
 The `acpx/runtime` turn stream exposes both ACP `tool_call` and `tool_call_update`
