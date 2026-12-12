@@ -7,6 +7,7 @@ import { AcpClient } from "../../acp/client.js";
 import { normalizeOutputError } from "../../acp/error-normalization.js";
 import { extractAcpError, isAcpResourceNotFoundError } from "../../acp/error-shapes.js";
 import { resolveRequestedConfigOption, resolveRequestedModelId } from "../../acp/model-support.js";
+import { resolveSteeringMethod, SESSION_STEERING_METHOD } from "../../acp/steering.js";
 import {
   assertControlAuthority,
   TimeoutError,
@@ -38,6 +39,7 @@ import type {
   AcpRuntimeOptions,
   AcpRuntimeSessionContext,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
   AcpRuntimeTurn,
   AcpRuntimeTurnInput,
   AcpRuntimeTurnResult,
@@ -49,6 +51,7 @@ import { withConnectedSession } from "./connected-session.js";
 import { resolveSupportedConfigOptionId } from "./controls.js";
 import {
   applyConversation,
+  applyInitializeResultToRecord,
   applyLifecycleSnapshotToRecord,
   createInitialSessionRecord,
   reconcileAgentSessionId,
@@ -77,10 +80,17 @@ import {
 
 export type AcpRuntimeManagerDeps = {
   clientFactory?: (options: ConstructorParameters<typeof AcpClient>[0]) => AcpClient;
+  cancelDeadlineMs?: number;
 };
+
+// ACP agents answer session/cancel with stopReason "cancelled". A frozen or hung agent never
+// answers, so after this deadline the runtime stops its process to settle the turn; the next
+// turn starts a fresh process that loads the session.
+const RUNTIME_CANCEL_DEADLINE_MS = 10_000;
 
 type ActiveSessionController = {
   hasActivePrompt: () => boolean;
+  steer: (input: AcpRuntimeSteerInput) => Promise<void>;
   requestCancelActivePrompt: () => Promise<boolean>;
   setSessionMode: (modeId: string, authority?: AcpControlAuthority) => Promise<void>;
   setSessionModel: (
@@ -117,6 +127,14 @@ function firstFailedAttempt(
   attempts: readonly SettledAttempt<unknown>[],
 ): FailedAttempt | undefined {
   return attempts.find((attempt): attempt is FailedAttempt => !attempt.ok);
+}
+
+function turnNotActiveError(recordId: string, cause?: unknown): AcpRuntimeError {
+  return new AcpRuntimeError(
+    "ACP_TURN_NOT_ACTIVE",
+    `ACP session ${recordId} has no active turn to steer. Start a turn instead.`,
+    cause === undefined ? undefined : { cause },
+  );
 }
 
 function isoNow(): string {
@@ -205,6 +223,8 @@ type RuntimeTurnTaskState = {
   pendingCancel: boolean;
   turnActive: boolean;
   activeController: ActiveSessionController | null;
+  cancelDeadline?: NodeJS.Timeout;
+  cancelDeadlineExpired?: boolean;
 };
 
 type RuntimeSessionTask = {
@@ -223,6 +243,8 @@ type RuntimeTurnTask = {
   abortHandler: () => void;
 };
 
+type RuntimePromptResult = Awaited<ReturnType<typeof runPromptTurn>>;
+
 type RunningRuntimeTurn = {
   record: SessionRecord;
   conversation: ReturnType<typeof cloneSessionConversation>;
@@ -232,6 +254,9 @@ type RunningRuntimeTurn = {
   connected: boolean;
   promptMessageId: string | undefined;
   activeSessionId: string;
+  acceptingSteers: boolean;
+  steeredPrompts: Set<Promise<unknown>>;
+  lastPromptResult?: RuntimePromptResult;
 };
 
 type RuntimeSessionProjection = {
@@ -665,13 +690,13 @@ export class AcpRuntimeManager {
     return owner;
   }
 
-  private async closeRetainedSessionOwner(recordId: string): Promise<void> {
+  private async closeRetainedSessionOwner(recordId: string): Promise<FailedAttempt | undefined> {
     const owner = this.retainedSessionOwners.get(recordId);
     if (!owner) {
-      return;
+      return undefined;
     }
     this.removeRetainedSessionOwner(owner);
-    await this.stopSessionOwner(owner);
+    return await this.stopSessionOwner(owner);
   }
 
   private async stopSessionOwner(owner: RuntimeSessionOwner): Promise<FailedAttempt | undefined> {
@@ -805,7 +830,12 @@ export class AcpRuntimeManager {
     record: SessionRecord,
     sessionMode: "persistent" | "oneshot",
     run: (context: { client: AcpClient; sessionId: string; record: SessionRecord }) => Promise<T>,
-    replayOptions?: Pick<ConnectAndLoadSessionOptions, "replacingMode" | "replacingConfigOption">,
+    replayOptions?: Pick<
+      ConnectAndLoadSessionOptions,
+      "replacingMode" | "replacingConfigOption"
+    > & {
+      retainConnection?: boolean;
+    },
     authority?: AcpControlAuthority,
   ): Promise<T> {
     await this.retrySessionCleanup(record.acpxRecordId);
@@ -829,6 +859,8 @@ export class AcpRuntimeManager {
     }
 
     let controlClient: AcpClient | undefined;
+    let controlOwner: RuntimeSessionOwner | undefined;
+    let retained = false;
     let controlledRecord = record;
     // Callback-driven ensure can reopen this record before the control replies.
     // Serialize that save with the accepted response and cleanup.
@@ -874,7 +906,28 @@ export class AcpRuntimeManager {
           replacingMode: replayOptions?.replacingMode,
           replacingConfigOption: replayOptions?.replacingConfigOption,
           authority,
-          run,
+          run: async (context) => {
+            if (replayOptions?.retainConnection) {
+              controlOwner = this.createSessionOwner({
+                client: context.client,
+                sessionKey: context.record.name ?? context.record.acpxRecordId,
+                mode: sessionMode,
+              });
+              this.attachIdleProjection(controlOwner, context.record);
+            }
+            return await run(context);
+          },
+          retainConnection: async () => {
+            if (
+              !controlOwner ||
+              !controlOwner.client.hasReusableSession(controlledRecord.acpSessionId)
+            ) {
+              return false;
+            }
+            await this.retainInitializedSessionOwner(controlOwner, controlledRecord);
+            retained = true;
+            return true;
+          },
         }),
       );
       this.controlSessionRecords.delete(record.acpxRecordId);
@@ -888,7 +941,7 @@ export class AcpRuntimeManager {
       return result.value.value;
     } finally {
       this.controlSessionRecords.delete(record.acpxRecordId);
-      if (controlClient) {
+      if (controlClient && !retained) {
         this.liveClients.delete(controlClient);
       }
     }
@@ -898,8 +951,7 @@ export class AcpRuntimeManager {
     record.lastUsedAt = isoNow();
     record.closed = false;
     record.closedAt = undefined;
-    record.protocolVersion = owner.client.initializeResult?.protocolVersion;
-    record.agentCapabilities = owner.client.initializeResult?.agentCapabilities;
+    applyInitializeResultToRecord(record, owner.client.initializeResult);
     applyLifecycleSnapshotToRecord(record, owner.client.getAgentLifecycleSnapshot());
   }
 
@@ -1221,8 +1273,7 @@ export class AcpRuntimeManager {
       agentSessionId: session.agentSessionId,
     });
     this.closingActiveRecords.delete(record.acpxRecordId);
-    record.protocolVersion = client.initializeResult?.protocolVersion;
-    record.agentCapabilities = client.initializeResult?.agentCapabilities;
+    applyInitializeResultToRecord(record, client.initializeResult);
     // Fold pre-response notifications first; later controls and their updates
     // then share this record and retain wire order through acknowledgement.
     this.attachIdleProjection(owner, record);
@@ -1373,12 +1424,21 @@ export class AcpRuntimeManager {
         turn = await this.prepareRuntimeTurn(task);
         const { sessionId } = await this.connectRuntimeTurn(task, turn);
         this.assertOpen();
+        const firstTurn = turn.record.lastRequestId === undefined;
         await this.resolveRuntimeTurnReady(task, turn);
         if (this.cancelRuntimeTurnBeforePrompt(task)) {
           terminalResult = { status: "cancelled", stopReason: "cancelled" };
         } else {
-          const response = await this.runRuntimePrompt(task, turn, sessionId);
-          this.updateCompletedRuntimeTurn(turn);
+          const response = await this.settleSteeredPrompts(
+            turn,
+            await this.runRuntimePrompt(task, turn, sessionId),
+          );
+          await this.updateCompletedRuntimeTurn(
+            turn,
+            firstTurn,
+            response.stopReason,
+            task.input.signal,
+          );
           terminalResult = {
             status: response.stopReason === "cancelled" ? "cancelled" : "completed",
             ...(response.stopReason ? { stopReason: response.stopReason } : {}),
@@ -1403,6 +1463,114 @@ export class AcpRuntimeManager {
     task.settleResult(terminalResult);
   }
 
+  private async settleSteeredPrompts(
+    turn: RunningRuntimeTurn,
+    response: RuntimePromptResult,
+  ): Promise<RuntimePromptResult> {
+    turn.lastPromptResult = response;
+    while (turn.steeredPrompts.size > 0) {
+      await Promise.all(turn.steeredPrompts);
+    }
+    turn.acceptingSteers = false;
+    return turn.lastPromptResult;
+  }
+
+  private releaseAfterSteeredPrompts(turn: RunningRuntimeTurn): Promise<void> | undefined {
+    if (turn.steeredPrompts.size === 0) {
+      return undefined;
+    }
+    return (async () => {
+      while (turn.steeredPrompts.size > 0) {
+        await Promise.allSettled(turn.steeredPrompts);
+      }
+    })();
+  }
+
+  steerTurn(input: AcpRuntimeSteerInput): Promise<void> {
+    this.assertOpen();
+    const recordId = input.handle.acpxRecordId ?? input.handle.sessionKey;
+    const controller = this.activeControllers.get(recordId);
+    if (!controller) {
+      return Promise.reject(turnNotActiveError(recordId));
+    }
+    return this.trackTask(controller.steer(input));
+  }
+
+  private async steerRuntimeTurn(
+    task: RuntimeTurnTask,
+    turn: RunningRuntimeTurn,
+    input: AcpRuntimeSteerInput,
+  ): Promise<void> {
+    const recordId = turn.record.acpxRecordId;
+    await task.promptStarted.promise.catch((error: unknown) => {
+      throw turnNotActiveError(recordId, error);
+    });
+    assertControlAuthority(input);
+    if (!turn.acceptingSteers || !task.state.turnActive) {
+      throw turnNotActiveError(recordId);
+    }
+    const method = resolveSteeringMethod(turn.client.initializeResult);
+    if (!method) {
+      throw new AcpRuntimeError(
+        "ACP_STEERING_UNSUPPORTED",
+        `ACP agent for session ${recordId} does not support steering an active turn.`,
+      );
+    }
+    const prompt = toPromptInput(input.text, input.attachments);
+    if (method === SESSION_STEERING_METHOD) {
+      const outcome = await turn.client.steer(turn.activeSessionId, prompt, task.input);
+      if (outcome !== "injected") {
+        throw turnNotActiveError(recordId);
+      }
+      this.recordSteerSubmission(turn, prompt, input.requestId);
+      return;
+    }
+    const written = createDeferred<void>();
+    let delivered = false;
+    const promptMessageId = this.recordSteerSubmission(turn, prompt, input.requestId);
+    const steered = runPromptTurn({
+      client: turn.client,
+      sessionId: turn.activeSessionId,
+      prompt,
+      timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
+      conversation: turn.conversation,
+      promptMessageId,
+      onPromptRequestWritten: () => {
+        delivered = true;
+        written.resolve();
+      },
+      onElicitation: task.input.onElicitation,
+      onPermissionRequest: task.input.onPermissionRequest,
+      authority: task.input,
+      steer: true,
+      releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn),
+    }).then((result) => {
+      turn.lastPromptResult = result;
+      return result;
+    });
+    // A steer the agent never received fails only steerTurn, not the active turn.
+    const tracked = steered.catch((error: unknown) => {
+      if (delivered) {
+        throw error;
+      }
+    });
+    turn.steeredPrompts.add(tracked);
+    const remove = () => turn.steeredPrompts.delete(tracked);
+    void tracked.then(remove, remove);
+    await Promise.race([written.promise, steered]);
+  }
+
+  private recordSteerSubmission(
+    turn: RunningRuntimeTurn,
+    prompt: PromptInput | string,
+    requestId: string,
+  ): string | undefined {
+    const promptMessageId = recordPromptSubmission(turn.conversation, prompt, isoNow(), requestId);
+    turn.record.lastRequestId = requestId;
+    turn.owner.checkpoint.request();
+    return promptMessageId;
+  }
+
   private async runRuntimePrompt(
     task: RuntimeTurnTask,
     turn: RunningRuntimeTurn,
@@ -1419,6 +1587,7 @@ export class AcpRuntimeManager {
       onElicitation: task.input.onElicitation,
       onPermissionRequest: task.input.onPermissionRequest,
       authority: task.input,
+      releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn),
     });
   }
 
@@ -1466,6 +1635,7 @@ export class AcpRuntimeManager {
         conversation,
         task.promptInput,
         promptStartedAt,
+        task.input.requestId,
       );
       record.lastPromptAt = promptStartedAt;
       record.lastUsedAt = promptStartedAt;
@@ -1546,6 +1716,8 @@ export class AcpRuntimeManager {
       connected,
       promptMessageId,
       activeSessionId: record.acpSessionId,
+      acceptingSteers: true,
+      steeredPrompts: new Set(),
     };
     return turn;
   }
@@ -1593,6 +1765,7 @@ export class AcpRuntimeManager {
   ): ActiveSessionController {
     return {
       hasActivePrompt: () => turn.client.hasActivePrompt(),
+      steer: async (input) => await this.steerRuntimeTurn(task, turn, input),
       requestCancelActivePrompt: async () => await this.requestRuntimeTurnCancel(task, turn),
       setSessionMode: async (modeId: string, authority) => {
         await this.waitForRuntimeControlSession(task, turn);
@@ -1651,10 +1824,22 @@ export class AcpRuntimeManager {
       return false;
     }
     if (turn.client.hasActivePrompt()) {
+      this.armRuntimeTurnCancelDeadline(task, turn);
       return await turn.client.requestCancelActivePrompt();
     }
     task.state.pendingCancel = true;
     return true;
+  }
+
+  private armRuntimeTurnCancelDeadline(task: RuntimeTurnTask, turn: RunningRuntimeTurn): void {
+    task.state.cancelDeadline ??= setTimeout(() => {
+      if (!task.state.turnActive || !turn.client.hasActivePrompt()) {
+        return;
+      }
+      task.state.cancelDeadlineExpired = true;
+      // Turn finalization closes the client again and reports a cleanup failure.
+      void this.closeClient(turn.client).catch(() => {});
+    }, this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS);
   }
 
   private async setRuntimeResolvedSessionConfigOption(
@@ -1715,7 +1900,12 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn,
   ): Promise<ConnectAndLoadSessionResult> {
     if (turn.connected) {
-      return { sessionId: turn.record.acpSessionId, resumed: false, loadError: undefined };
+      return {
+        sessionId: turn.record.acpSessionId,
+        resumed: false,
+        loadError: undefined,
+        reusingLoadedSession: true,
+      };
     }
     const loaded = await this.connectRuntimeTurnClient(task, turn);
     turn.acpxState = cloneSessionAcpxState(turn.record.acpx);
@@ -1774,14 +1964,50 @@ export class AcpRuntimeManager {
     return true;
   }
 
-  private updateCompletedRuntimeTurn(turn: RunningRuntimeTurn): void {
+  private async updateCompletedRuntimeTurn(
+    turn: RunningRuntimeTurn,
+    firstTurn: boolean,
+    stopReason: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> {
     turn.record.acpSessionId = turn.activeSessionId;
     reconcileAgentSessionId(turn.record, turn.record.agentSessionId);
-    turn.record.protocolVersion = turn.client.initializeResult?.protocolVersion;
-    turn.record.agentCapabilities = turn.client.initializeResult?.agentCapabilities;
+    applyInitializeResultToRecord(turn.record, turn.client.initializeResult);
+    if (firstTurn && stopReason === "end_turn" && !signal?.aborted) {
+      await this.fillMissingFirstTurnTitle(turn);
+    }
+  }
+
+  private async fillMissingFirstTurnTitle({ client, conversation, record }: RunningRuntimeTurn) {
+    if (conversation.title != null || !record.agentCapabilities?.sessionCapabilities?.list) {
+      return;
+    }
+    const title = await withTimeout(client.listSessions({ cwd: record.cwd }), 500)
+      .then(({ sessions }) =>
+        sessions
+          .find(
+            (session) => session.sessionId === record.acpSessionId && session.cwd === record.cwd,
+          )
+          ?.title?.trim(),
+      )
+      .catch(() => undefined);
+    if (title) {
+      conversation.title ??= title;
+    }
   }
 
   private handleRuntimeTurnFailure(task: RuntimeTurnTask, error: unknown): AcpRuntimeTurnResult {
+    if (task.state.cancelDeadlineExpired) {
+      const deadlineMs = this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS;
+      return this.failRuntimeTurn(
+        task,
+        new AcpRuntimeError(
+          "ACP_TURN_FAILED",
+          `ACP agent did not answer session/cancel within ${deadlineMs}ms; stopped the agent process.`,
+          { cause: error },
+        ),
+      );
+    }
     if (!task.input.signal?.aborted || error !== task.input.signal.reason) {
       return this.failRuntimeTurn(task, error);
     }
@@ -1810,6 +2036,7 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn | undefined,
   ): Promise<void> {
     task.state.turnActive = false;
+    clearTimeout(task.state.cancelDeadline);
     const abortHandlerAttempt = await settleAttempt(() =>
       task.input.signal?.removeEventListener("abort", task.abortHandler),
     );
@@ -2004,7 +2231,7 @@ export class AcpRuntimeManager {
     key: string,
     value: string,
     sessionMode: "persistent" | "oneshot" = "persistent",
-    authority?: AcpControlAuthority,
+    authority?: AcpControlAuthority & { retainConnection?: boolean },
   ): Promise<SetSessionConfigOptionResponse> {
     const recordId = handle.acpxRecordId ?? handle.sessionKey;
     return await this.withManagerLock(
@@ -2020,7 +2247,7 @@ export class AcpRuntimeManager {
     key: string,
     value: string,
     sessionMode: "persistent" | "oneshot",
-    authority?: AcpControlAuthority,
+    authority?: AcpControlAuthority & { retainConnection?: boolean },
   ): Promise<SetSessionConfigOptionResponse> {
     const record = await this.requireRecord(handle.acpxRecordId ?? handle.sessionKey);
     assertControlAuthority(authority);
@@ -2060,6 +2287,7 @@ export class AcpRuntimeManager {
         return response;
       },
       {
+        retainConnection: authority?.retainConnection,
         replacingConfigOption: {
           key,
           resolve: (connectedRecord) => resolveSupportedConfigOptionId(connectedRecord, key),
@@ -2168,7 +2396,7 @@ export class AcpRuntimeManager {
       }
       await this.retrySessionCleanup(record.acpxRecordId);
     } else {
-      await this.closeRetainedSessionOwner(record.acpxRecordId);
+      return await this.closeRetainedSessionOwner(record.acpxRecordId);
     }
     return undefined;
   }

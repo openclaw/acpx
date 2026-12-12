@@ -1,3 +1,4 @@
+import type { InitializeResponse } from "@agentclientprotocol/sdk";
 import { normalizeAgentSessionId } from "../../acp/agent-session-id.js";
 import type { AgentLifecycleSnapshot } from "../../acp/client.js";
 import { createSessionConversation } from "../../session/conversation-model.js";
@@ -33,6 +34,23 @@ export function createInitialSessionRecord(params: {
     ...createSessionConversation(now),
     acpx: params.sessionOrigin ? { session_origin: params.sessionOrigin } : {},
   };
+}
+
+export function applyInitializeResultToRecord(
+  record: SessionRecord,
+  result: InitializeResponse | undefined,
+): void {
+  record.protocolVersion = result?.protocolVersion;
+  record.agentCapabilities = result?.agentCapabilities;
+  const info = result?.agentInfo;
+  record.agentInfo = info
+    ? {
+        name: info.name,
+        version: info.version,
+        ...(info.title == null ? {} : { title: info.title }),
+      }
+    : undefined;
+  record.initializeMeta = result?._meta ?? undefined;
 }
 
 export function applyLifecycleSnapshotToRecord(

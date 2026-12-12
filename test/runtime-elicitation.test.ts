@@ -205,7 +205,7 @@ test("runtime combines exact request and session cancellation signals", async ()
     await new Promise<void>((resolve) => setTimeout(resolve, 30));
     await turn.cancel();
     for await (const event of turn.events) {
-      void event;
+      assert.ok(event.type);
     }
     await turn.result;
     assert.equal(await waitFor(() => turnSignalAborted), true);

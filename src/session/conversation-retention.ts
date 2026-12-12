@@ -1,8 +1,6 @@
 import type {
-  SessionAcpxState,
   SessionAgentContent,
   SessionAgentMessage,
-  SessionCompactionState,
   SessionConversation,
   SessionMessage,
   SessionToolResult,
@@ -15,8 +13,6 @@ const MAX_RUNTIME_AGENT_TEXT_CHARS = 8_000;
 const MAX_RUNTIME_THINKING_CHARS = 4_000;
 const MAX_RUNTIME_TOOL_IO_CHARS = 4_000;
 const MAX_RUNTIME_REQUEST_TOKEN_USAGE = 100;
-const MAX_RUNTIME_COMPACTIONS = 20;
-const MAX_RUNTIME_COMPACTION_SUMMARY_CHARS = 8_000;
 
 function trimRuntimeText(value: string, maxChars: number): string {
   if (value.length <= maxChars) {
@@ -42,31 +38,26 @@ export function trimConversationForRuntime(conversation: SessionConversation): v
   const requestUsageEntries = Object.entries(conversation.request_token_usage);
   if (requestUsageEntries.length > MAX_RUNTIME_REQUEST_TOKEN_USAGE) {
     conversation.request_token_usage = Object.fromEntries(
-      requestUsageEntries.slice(-MAX_RUNTIME_REQUEST_TOKEN_USAGE),
+      sortByPromptOrder(conversation, requestUsageEntries).slice(-MAX_RUNTIME_REQUEST_TOKEN_USAGE),
     );
   }
 }
 
-export function trimCompactionsForRuntime(state: SessionAcpxState, droppedMessages = 0): void {
-  const compactions = state.compactions;
-  if (!compactions || compactions.length === 0) {
-    return;
-  }
-  if (compactions.length > MAX_RUNTIME_COMPACTIONS) {
-    state.compactions = compactions.slice(-MAX_RUNTIME_COMPACTIONS);
-  }
-  for (const compaction of state.compactions ?? []) {
-    trimRuntimeCompaction(compaction, droppedMessages);
-  }
-}
-
-function trimRuntimeCompaction(compaction: SessionCompactionState, droppedMessages: number): void {
-  if (compaction.summary !== undefined) {
-    compaction.summary = trimRuntimeText(compaction.summary, MAX_RUNTIME_COMPACTION_SUMMARY_CHARS);
-  }
-  if (compaction.after_messages !== undefined && droppedMessages > 0) {
-    compaction.after_messages = Math.max(0, compaction.after_messages - droppedMessages);
-  }
+// Usage keys are prompt message IDs, so recency comes from message order: object key order puts
+// integer-like IDs such as "1" first. Keys whose prompt was already trimmed rank oldest.
+function sortByPromptOrder<T>(
+  conversation: SessionConversation,
+  entries: [string, T][],
+): [string, T][] {
+  const promptIndex = new Map<string, number>();
+  conversation.messages.forEach((message, index) => {
+    if (isUserMessage(message)) {
+      promptIndex.set(message.User.id, index);
+    }
+  });
+  return entries.toSorted(
+    ([left], [right]) => (promptIndex.get(left) ?? -1) - (promptIndex.get(right) ?? -1),
+  );
 }
 
 function trimRuntimeMessage(message: SessionMessage): void {

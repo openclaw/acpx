@@ -75,7 +75,6 @@ test("runtimeEventFromMessage handles text chunks, usage updates, tool updates, 
       tag: "tool_call_update",
       toolCallId: "call_READ",
       status: "in_progress",
-      title: "tool call",
       rawOutput: {
         content: [{ type: "text", text: "partial output" }],
         details: { path: "src/app.ts" },
@@ -140,7 +139,6 @@ test("runtimeEventFromMessage handles text chunks, usage updates, tool updates, 
       tag: "tool_call_update",
       toolCallId: "call_ABC123",
       status: "in_progress",
-      title: "tool call",
     },
   );
 
@@ -329,7 +327,6 @@ test("runtimeEventFromMessage ignores unsupported update content", () => {
       type: "tool_call",
       text: "tool call",
       tag: "tool_call_update",
-      title: "tool call",
       content: [{ type: "__proto__", text: "x" }],
     },
   );
@@ -403,7 +400,6 @@ test("runtimeEventFromMessage covers status and tool summary fallbacks", () => {
     type: "tool_call",
     text: "tool call: true",
     tag: "tool_call_update",
-    title: "tool call",
     rawOutput: true,
   });
   assert.deepEqual(
@@ -412,7 +408,6 @@ test("runtimeEventFromMessage covers status and tool summary fallbacks", () => {
       type: "tool_call",
       text: "tool call: bad",
       tag: "tool_call_update",
-      title: "tool call",
       rawOutput: { stderr: "bad" },
     },
   );
@@ -430,7 +425,6 @@ test("runtimeEventFromMessage covers status and tool summary fallbacks", () => {
       type: "tool_call",
       text: "tool call: file:///fallback\nfile:///resource\n[audio] audio/wav\n[terminal]",
       tag: "tool_call_update",
-      title: "tool call",
       content: [
         { type: "resource_link", uri: "file:///fallback" },
         { type: "resource", resource: { uri: "file:///resource" } },
@@ -828,7 +822,6 @@ test("runtimeEventFromMessage preserves detached tool payloads and JSON field om
     type: "tool_call",
     text: "tool call: result",
     tag: "tool_call_update",
-    title: "tool call",
     rawInput: { nested: { value: "input" } },
     rawOutput: { nested: { value: "output" } },
     locations: [{ path: "source.ts", line: 1 }],
@@ -983,4 +976,25 @@ test("runtimeStatusFromRecord surfaces persisted compactions", () => {
     // Padded IDs stay verbatim; invalid anchors are dropped, blank IDs rejected.
     { compactionId: " c3", status: "in_progress" },
   ]);
+});
+
+test("runtimeEventFromMessage omits title on tool_call_update when the agent omits it", () => {
+  const withoutTitle = eventFromSessionUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "call_1",
+    status: "completed",
+  });
+  assert.ok(withoutTitle?.type === "tool_call");
+  assert.equal("title" in withoutTitle, false);
+  assert.equal(withoutTitle.text, "tool call (completed)");
+
+  const withTitle = eventFromSessionUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "call_1",
+    title: "Run tests",
+    status: "completed",
+  });
+  assert.ok(withTitle?.type === "tool_call");
+  assert.equal(withTitle.title, "Run tests");
+  assert.equal(withTitle.text, "Run tests (completed)");
 });

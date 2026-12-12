@@ -13,6 +13,7 @@ import type {
   AcpRuntimeHandle,
   AcpRuntimeOptions,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
   AcpRuntimeTurnInput,
   AcpSessionStore,
   AcpSessionRecord,
@@ -25,8 +26,14 @@ import { deriveAgentFromSessionKey, type AcpxHandleState } from "./runtime/publi
 
 export { DEFAULT_AGENT_NAME, createFileSessionStore };
 export { createAgentRegistry } from "./agent-registry.js";
-export { inspectAgentModels } from "./runtime/public/probe.js";
-export type { InspectAgentModelsOptions } from "./runtime/public/probe.js";
+export { forkAgentSession, inspectAgentModels, listAgentSessions } from "./runtime/public/probe.js";
+export type {
+  AcpAgentSessionInfo,
+  AcpAgentSessionPage,
+  ForkAgentSessionOptions,
+  InspectAgentModelsOptions,
+  ListAgentSessionsOptions,
+} from "./runtime/public/probe.js";
 export type {
   AcpAgentInspection,
   AcpAgentInspectionOptions,
@@ -51,6 +58,7 @@ export {
 export type {
   AcpAgentRegistry,
   AcpJsonRpcMessage,
+  AcpRuntimeAgentInfo,
   AcpMessageDirection,
   AcpElicitationContext,
   AcpElicitationHandler,
@@ -85,6 +93,7 @@ export type {
   AcpRuntimeSessionModels,
   AcpRuntimeSessionUsage,
   AcpRuntimeStatus,
+  AcpRuntimeSteerInput,
   AcpRuntimeTurn,
   AcpRuntimeTurnAttachment,
   AcpRuntimeTurnInput,
@@ -112,6 +121,15 @@ type AcpxRuntimeLike = AcpRuntime & {
   doctor(): Promise<AcpRuntimeDoctorReport>;
 };
 
+function validateRuntimeTimeoutMs(timeoutMs: number | undefined): void {
+  if (timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 2_147_483_647) {
+    throw new AcpRuntimeError(
+      "ACP_INVALID_RUNTIME_OPTION",
+      "timeoutMs exceeds the maximum supported timer delay. Set timeoutMs to 2147483647 or less.",
+    );
+  }
+}
+
 export class AcpxRuntime implements AcpxRuntimeLike {
   private healthy = false;
   private shutdownTask?: Promise<void>;
@@ -130,6 +148,7 @@ export class AcpxRuntime implements AcpxRuntimeLike {
       }>;
     },
   ) {
+    validateRuntimeTimeoutMs(options.timeoutMs);
     if (
       options.agentProcessEnv ||
       options.agentProcessEnvAllow !== undefined ||
@@ -238,6 +257,8 @@ export class AcpxRuntime implements AcpxRuntimeLike {
   }
 
   startTurn(input: AcpRuntimeTurnInput) {
+    const timeoutMs = input.timeoutMs;
+    validateRuntimeTimeoutMs(timeoutMs);
     const { handle, state } = this.resolveManagerHandle(input.handle);
     const managerPromise = this.getManager();
     const turnPromise = managerPromise.then((manager) =>
@@ -248,7 +269,7 @@ export class AcpxRuntime implements AcpxRuntimeLike {
         mode: input.mode,
         sessionMode: state.mode,
         requestId: input.requestId,
-        timeoutMs: input.timeoutMs,
+        timeoutMs,
         signal: input.signal,
         assertActive: input.assertActive,
         onElicitation: input.onElicitation,
@@ -280,7 +301,15 @@ export class AcpxRuntime implements AcpxRuntimeLike {
     };
   }
 
+  async steerTurn(input: AcpRuntimeSteerInput): Promise<void> {
+    const { handle } = this.resolveManagerHandle(input.handle);
+    const manager = await this.getManager();
+    await manager.steerTurn({ ...input, handle });
+  }
+
   async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
+    const timeoutMs = input.timeoutMs;
+    validateRuntimeTimeoutMs(timeoutMs);
     const { handle, state } = this.resolveManagerHandle(input.handle);
     const manager = await this.getManager();
     yield* manager.runTurn({
@@ -290,7 +319,7 @@ export class AcpxRuntime implements AcpxRuntimeLike {
       mode: input.mode,
       sessionMode: state.mode,
       requestId: input.requestId,
-      timeoutMs: input.timeoutMs,
+      timeoutMs,
       signal: input.signal,
       assertActive: input.assertActive,
       onElicitation: input.onElicitation,
@@ -300,12 +329,13 @@ export class AcpxRuntime implements AcpxRuntimeLike {
 
   async getCapabilities(input?: { handle?: AcpRuntimeHandle }): Promise<AcpRuntimeCapabilities> {
     if (!input?.handle) {
-      return capabilitiesFromRecord(undefined);
+      return capabilitiesFromRecord(undefined, { steering: false });
     }
 
     const { handle } = this.resolveManagerHandle(input.handle);
     return capabilitiesFromRecord(
       await this.options.sessionStore.load(handle.acpxRecordId ?? handle.sessionKey),
+      { steering: true },
     );
   }
 
@@ -339,6 +369,8 @@ export class AcpxRuntime implements AcpxRuntimeLike {
       handle: AcpRuntimeHandle;
       key: string;
       value: string;
+      /** Keeps the agent connected after a cold write so it can publish follow-up option updates. */
+      retainConnection?: boolean;
     },
   ): Promise<SetSessionConfigOptionResponse> {
     const { handle, state } = this.resolveManagerHandle(input.handle);
