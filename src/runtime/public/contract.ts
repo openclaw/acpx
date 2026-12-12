@@ -231,9 +231,9 @@ export type AcpRuntimeCompaction = {
   status?: string;
   /**
    * Summary text in this update. On `compaction_update` it replaces the
-   * summary: an empty string means the agent cleared it, and it is omitted when
-   * the update has no text blocks. On `compaction_summary_chunk` it is appended
-   * to the summary.
+   * summary text; an empty string means the new summary has no text (cleared,
+   * or only non-text blocks). On `compaction_summary_chunk` it is appended to
+   * the summary.
    */
   summary?: string;
   /**

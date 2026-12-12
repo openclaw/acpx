@@ -968,21 +968,34 @@ test("runtimeEventFromMessage handles compaction updates and summary chunks", ()
     null,
   );
 
-  // A summary without text blocks leaves the previous summary unchanged.
+  // A valid summary without text blocks replaces the text with an empty string.
   assert.deepEqual(
     eventFromSessionUpdate({
       sessionUpdate: "compaction_update",
       compactionId: "c1",
       status: "completed",
-      summary: [{ type: "image" }],
+      summary: [{ type: "image", data: "AAAA", mimeType: "image/png" }],
     }),
     {
       type: "status",
       text: "compaction completed",
       tag: "compaction_update",
-      compaction: { compactionId: "c1", status: "completed" },
+      compaction: { compactionId: "c1", status: "completed", summary: "" },
     },
   );
+
+  // Malformed known block shapes are dropped, not treated as a replacement.
+  for (const block of [{ type: "image" }, { type: "resource_link", uri: "file:///x" }]) {
+    assert.equal(
+      eventFromSessionUpdate({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+        summary: [block],
+      }),
+      null,
+    );
+  }
 
   // Malformed chunks are dropped on the runtime path, as on the CLI path.
   for (const content of [undefined, { type: "text" }, "text"]) {

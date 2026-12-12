@@ -667,15 +667,15 @@ function normalizeCompactionPayload(
 }
 
 /**
- * A summary on `compaction_update` replaces the previous one. An explicit empty
- * list or null clears it, reported as an empty string. An omitted summary, or
- * one with no text blocks, is left out.
+ * A summary on `compaction_update` replaces the previous text: its text blocks,
+ * or an empty string when it has none or is null. An omitted summary is left
+ * out. Block shapes are validated before this point.
  */
 function replacementSummary(value: unknown): string | undefined {
-  if (value === null || (Array.isArray(value) && value.length === 0)) {
+  if (value === null) {
     return "";
   }
-  return Array.isArray(value) ? compactionSummaryText(value) : undefined;
+  return Array.isArray(value) ? (compactionSummaryText(value) ?? "") : undefined;
 }
 
 /** An explicit null or empty error clears the previous one, reported as "". */

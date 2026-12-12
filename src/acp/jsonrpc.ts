@@ -131,7 +131,7 @@ function isCompactionUpdate(update: Record<string, unknown>): boolean {
 /** Omitted, null (cleared), or a list of well-formed content blocks. */
 function isReplacementSummary(value: unknown): boolean {
   return (
-    value === undefined || value === null || (Array.isArray(value) && value.every(isChunkContent))
+    value === undefined || value === null || (Array.isArray(value) && value.every(isSummaryBlock))
   );
 }
 
@@ -142,6 +142,30 @@ function hasCompactionId(update: Record<string, unknown>): boolean {
 /** Non-blank strings pass; padded values are kept verbatim by callers. */
 function isNonBlankString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+/** Fields an ACP content block of each known type requires. */
+const REQUIRED_BLOCK_FIELDS: Record<string, readonly string[]> = {
+  text: ["text"],
+  image: ["data", "mimeType"],
+  audio: ["data", "mimeType"],
+  resource_link: ["uri", "name"],
+};
+
+/**
+ * A replacement summary block: known types need their required fields, so a
+ * malformed block cannot turn a replacement into an accidental clear.
+ */
+function isSummaryBlock(value: unknown): boolean {
+  const block = asRecord(value);
+  if (block === null || typeof block.type !== "string") {
+    return false;
+  }
+  if (block.type === "resource") {
+    return asRecord(block.resource) !== null;
+  }
+  const required = REQUIRED_BLOCK_FIELDS[block.type] ?? [];
+  return required.every((field) => typeof block[field] === "string");
 }
 
 function isChunkContent(value: unknown): boolean {
