@@ -11,10 +11,6 @@ Repo: https://github.com/openclaw/acpx
 - ACP: advertise `clientCapabilities.session.compaction`, so agents report context compaction as `compaction_update` and `compaction_summary_chunk`. Embedded runtimes receive them as `status` events with a `compaction` field (progress and summary text), and text output prints `[compaction]` lines. Thanks @szavadsky.
 - Config: let a configured agent run with its own environment through optional `envAllow`, `envBlock`, and `env` keys in its `agents` entry, so it can be limited to listed inherited variables, drop specific ones, and receive its own values without putting credentials in its command. Thanks @hudson-ai.
 
-### Fixes
-
-- CLI: with `--agent "<command>"`, the `sessions new`/`sessions ensure` "created session" banner names the override command (as `status` does) instead of the default agent name (`codex`) the session does not run. Thanks @KrasimirKralev.
-
 ## 0.25.0 - 2026-12-12
 
 **Highlights:** List and fork native agent sessions, restrict tools in embedded Claude sessions, and recover more reliably when a turn stalls or a session reconnects.

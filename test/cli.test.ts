@@ -1164,7 +1164,7 @@ test("sessions new and ensure accept -s as shorthand for --name", async () => {
 });
 
 test(
-  "session-created banners name the --agent override command",
+  "session-created banners do not name the default agent under --agent",
   { skip: process.platform === "win32" },
   async () => {
     await withTempHome(async (homeDir) => {
@@ -1178,15 +1178,22 @@ test(
       );
 
       const override = ["--agent", MOCK_AGENT_COMMAND];
+      const secret = ["--agent", `env ACPX_BANNER_MARKER=synthetic-marker ${MOCK_AGENT_COMMAND}`];
       const labelled = ["--agent", `${MOCK_AGENT_COMMAND} --label 'unknown session'`];
       const cases: Array<[string[], string[], number, string]> = [
-        [override, ["sessions", "new", "--name", "w"], 0, `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`],
+        [
+          override,
+          ["sessions", "new", "--name", "w"],
+          0,
+          "[acpx] agent: custom command (--agent)\n",
+        ],
         [
           override,
           ["sessions", "ensure", "--name", "w2"],
           0,
-          `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`,
+          "[acpx] agent: custom command (--agent)\n",
         ],
+        [secret, ["sessions", "new", "--name", "s"], 0, "[acpx] agent: custom command (--agent)\n"],
         [["codex"], ["sessions", "new", "--name", "c"], 0, "[acpx] agent: codex\n"],
         [labelled, ["sessions", "show", "missing"], 1, "and agent codex\n"],
       ];
@@ -1204,6 +1211,7 @@ test(
         );
         assert.equal(result.code, code, result.stderr);
         assert.ok(result.stderr.includes(expected), result.stderr);
+        assert.ok(!result.stderr.includes("synthetic-marker"), result.stderr);
       }
     });
   },

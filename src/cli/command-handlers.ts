@@ -171,10 +171,10 @@ async function printLocalSessionsList(
   printSessionsByFormat(filtered, format);
 }
 
-// Under --agent, agentName is only the default agent the resolver fell back to;
-// the session runs the override command.
+// Under --agent, agentName is only the default agent the resolver fell back to.
+// The raw override command can carry credentials, so it is not echoed to stderr.
 function agentLabel(agent: ResolvedAgentInvocation, globalFlags: GlobalFlags): string {
-  return globalFlags.agent ? agent.agentCommand : agent.agentName;
+  return globalFlags.agent ? "custom command (--agent)" : agent.agentName;
 }
 
 function missingScopedSessionMessage(
