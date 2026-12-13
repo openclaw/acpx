@@ -7,6 +7,7 @@ import {
 } from "../../acp/error-normalization.js";
 import {
   assertRequestedModelSupported,
+  modelStateFromConfigOptions,
   resolveRequestedModelId,
   resolveRequestedConfigOption,
   type SessionModelState,
@@ -195,6 +196,7 @@ async function replayDesiredMode(params: {
     return undefined;
   }
 
+  const previousOptions = params.record.acpx?.config_options;
   try {
     await withTimeout(
       params.client.setSessionMode(params.sessionId, params.desiredModeId, params.replay.authority),
@@ -206,11 +208,12 @@ async function replayDesiredMode(params: {
         `[acpx] replayed desired mode ${params.desiredModeId} on ACP session ${params.sessionId} (previous ${params.previousSessionId})\n`,
       );
     }
-    // A received mode update may remove models; an absent catalog is authoritative.
-    return {
-      models: advertisedModelState(params.record.acpx),
-      configOptionsPresent: params.record.acpx?.config_options !== undefined,
-    };
+    // A config update replaces the list, even when it repeats or removes the model control.
+    const options = params.record.acpx?.config_options;
+    if (options === previousOptions) {
+      return undefined;
+    }
+    return { models: modelStateFromConfigOptions(options) };
   } catch (error) {
     rethrowAuthorityFailure(params.replay, error);
     throw new SessionModeReplayError(
@@ -330,10 +333,7 @@ type ConfigReplayResult =
 type PreferenceReplayResult = {
   modelReplay: ModelReplayResult;
   configReplay: ConfigReplayResult;
-  modeMetadata?: {
-    models: SessionModelState | undefined;
-    configOptionsPresent: boolean;
-  };
+  modeMetadata?: { models: SessionModelState | undefined };
 };
 
 async function replayDesiredConfigOptions(params: {
@@ -562,7 +562,10 @@ function resolveModeReplayModels(
   modeMetadata: PreferenceReplayResult["modeMetadata"],
   initialModels: SessionModelState | undefined,
 ): SessionModelState | undefined {
-  return modeMetadata ? modeMetadata.models : initialModels;
+  if (!modeMetadata) {
+    return initialModels;
+  }
+  return modeMetadata.models ?? preserveLegacyModels(initialModels);
 }
 
 function preserveLegacyModels(
@@ -577,7 +580,7 @@ function resolveConfigOptionsPresenceAfterReplay(
 ): boolean {
   return (
     initiallyPresent ||
-    replay.modeMetadata?.configOptionsPresent === true ||
+    replay.modeMetadata !== undefined ||
     replay.configReplay.replayed ||
     replay.modelReplay.configOptions !== undefined
   );

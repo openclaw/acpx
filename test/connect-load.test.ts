@@ -233,6 +233,9 @@ test("connectAndLoadSession retains legacy model state when load omits model met
       agentCommand: "agent",
       cwd,
       acpx: {
+        desired_mode_id: "plan",
+        desired_mode_source: "set_mode",
+        session_options: { model: "legacy-model" },
         current_model_id: "legacy-model",
         available_models: ["legacy-model"],
         model_control: "legacy_set_model",
@@ -262,7 +265,7 @@ test("connectAndLoadSession retains legacy model state when load omits model met
         throw new Error("createSession should not be called");
       },
       setSessionMode: async () => {},
-      setSessionModel: async () => {},
+      setSessionModel: async () => assert.fail("a cached legacy model is not an advertisement"),
     };
 
     await connectAndLoadSession({
@@ -1495,6 +1498,9 @@ for (const [connection, modelMetadata, replacingConfig, savedEffort, siblingChan
           options: ["ask", "manual"].map((value) => ({ value, name: value })),
         },
       ];
+      if (modelMetadata === "omitted") {
+        record.acpx = { ...record.acpx, config_options: configOptions("low", "ask") };
+      }
       const restoredOptions =
         modelMetadata === "omitted"
           ? {}
