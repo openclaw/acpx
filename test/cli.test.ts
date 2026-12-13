@@ -17,7 +17,6 @@ import {
 } from "../src/cli.js";
 import { classifySessionConnectionStatus } from "../src/cli/output/render.js";
 import type { SessionRecord } from "../src/types.js";
-import { withNonRepositoryDir } from "./non-repository-test-helpers.js";
 import {
   cleanupOwnerArtifacts,
   closeServer,
@@ -2328,25 +2327,23 @@ test("--json-strict suppresses session banners on stderr", async () => {
 
 test("prompt exits with NO_SESSION when no session exists (no auto-create)", async () => {
   await withTempHome(async (homeDir) => {
-    await withNonRepositoryDir(async (directory) => {
-      const cwd = path.join(directory, "workspace", "packages", "app");
-      await fs.mkdir(cwd, { recursive: true });
+    const cwd = path.join(homeDir, "workspace", "packages", "app");
+    await fs.mkdir(cwd, { recursive: true });
 
-      const result = await runCli(["--cwd", cwd, "codex", "hello"], homeDir);
+    const result = await runCli(["--cwd", cwd, "codex", "hello"], homeDir);
 
-      assert.equal(result.code, 4);
-      if (process.platform === "win32") {
-        assert.match(result.stderr, /Create one \(PowerShell 7\.3\+\): acpx --cwd '/);
-        return;
-      }
-      const escapedCwd = escapeRegex(cwd);
-      assert.match(
-        result.stderr,
-        new RegExp(
-          `⚠ No acpx session found \\(searched up to ${escapedCwd}\\)\\.\\nCreate one: acpx --cwd ${escapedCwd} codex sessions new\\n?`,
-        ),
-      );
-    });
+    assert.equal(result.code, 4);
+    if (process.platform === "win32") {
+      assert.match(result.stderr, /Create one \(PowerShell 7\.3\+\): acpx --cwd '/);
+      return;
+    }
+    const escapedCwd = escapeRegex(cwd);
+    assert.match(
+      result.stderr,
+      new RegExp(
+        `⚠ No acpx session found \\(searched up to ${escapedCwd}\\)\\.\\nCreate one: acpx --cwd ${escapedCwd} codex sessions new\\n?`,
+      ),
+    );
   });
 });
 
