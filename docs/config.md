@@ -162,7 +162,10 @@ control what a configured agent receives:
 Names in `envAllow` and `envBlock` must be non-empty and contain no NUL or `=`;
 `env` names cannot contain `=`, and no `env` name or value can contain NUL.
 Invalid entries fail when the config loads, before any command runs, and the
-error names the key and position without printing the entry.
+error names the key and zero-based position without printing the entry. List
+positions follow the file. `env` positions follow parsed object order, where
+integer-like names such as `"2"` come before other names, so they can differ
+from the order in the file.
 
 The same policy applies to probes and to agents used by `acpx flow run`.
 Terminals the agent starts follow `envAllow` and `envBlock`; `env` values are

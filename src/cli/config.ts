@@ -250,6 +250,14 @@ function parseAgentEnvConfig(
 }
 
 /**
+ * Overlay entries are counted in parsed object order, where integer-like names
+ * such as `"2"` come first, so the position can differ from file order.
+ */
+function overlayEntry(index: number): string {
+  return `entry ${index} (zero-based, in parsed object order)`;
+}
+
+/**
  * Reject what the agent launch would reject, before any command can close a
  * session it means to replace. Errors give the position, never the entry.
  */
@@ -260,11 +268,13 @@ function parseEnvOverlay(value: unknown, key: string, sourcePath: string): Recor
   const entries: [string, string][] = [];
   for (const [index, [name, entry]] of Object.entries(value).entries()) {
     if (typeof entry !== "string") {
-      throw new Error(`Invalid config ${key} in ${sourcePath}: entry ${index} is not a string`);
+      throw new Error(
+        `Invalid config ${key} in ${sourcePath}: ${overlayEntry(index)} is not a string`,
+      );
     }
     if (!isAgentProcessEnvEntry(name, entry)) {
       throw new Error(
-        `Invalid config ${key} in ${sourcePath}: entry ${index} contains NUL or a name with '='`,
+        `Invalid config ${key} in ${sourcePath}: ${overlayEntry(index)} contains NUL or a name with '='`,
       );
     }
     entries.push([name, entry]);

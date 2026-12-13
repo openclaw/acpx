@@ -161,10 +161,18 @@ test("non-string agent environment entries are reported by field and position", 
     for (const [agent, reason] of [
       [{ envAllow: ["KEPT", 42] }, /agents\.work\.envAllow\[1\] in .*: expected a string$/u],
       [{ envBlock: [null] }, /agents\.work\.envBlock\[0\] in .*: expected a string$/u],
-      [{ env: { MODE: "ci", COUNT: 2 } }, /agents\.work\.env in .*: entry 1 is not a string$/u],
+      [
+        { env: { MODE: "ci", COUNT: 2 } },
+        /agents\.work\.env in .*: entry 1 \(zero-based, in parsed object order\) is not a string$/u,
+      ],
+      // Integer-like names come first in parsed object order.
+      [
+        { env: { MODE: "ci", "2": false } },
+        /agents\.work\.env in .*: entry 0 \(zero-based, in parsed object order\) is not a string$/u,
+      ],
       [
         { env: { SECRET_NAME: { nested: "secret" } } },
-        /agents\.work\.env in .*: entry 0 is not a string$/u,
+        /agents\.work\.env in .*: entry 0 \(zero-based, in parsed object order\) is not a string$/u,
       ],
     ] as const) {
       await fs.writeFile(
