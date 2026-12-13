@@ -103,6 +103,7 @@ test("connectAndLoadSession prefers session/resume for resume-capable sessions",
       acpSessionId: "resume-session",
       agentCommand: "agent",
       cwd,
+      acpx: { desired_mode_id: "plan" },
     });
 
     const client: FakeClient = {
@@ -124,7 +125,7 @@ test("connectAndLoadSession prefers session/resume for resume-capable sessions",
       createSession: async () => {
         throw new Error("createSession should not be called");
       },
-      setSessionMode: async () => {},
+      setSessionMode: async () => assert.fail("resume must not replay an unmarked mode"),
       setSessionModel: async () => {},
     };
 
@@ -1797,6 +1798,7 @@ test("connectAndLoadSession reuses an already loaded client session", async () =
       acpx: {
         session_options: { model: "gpt-5.4" },
         desired_mode_id: "plan",
+        desired_mode_source: "set_mode",
         desired_config_options: { reasoning_effort: "high" },
       },
     });
