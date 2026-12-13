@@ -65,7 +65,7 @@ When reconnecting, `set-mode` skips the previous mode on both resumed and fresh 
 
 This persistent-runtime exception also requires a saved record confirming that acpx created the backend with `session/new`. Under same-session-only policy, explicit native resumes and older records without creation provenance retain strict behavior, even when their local history is empty: the remote session may already contain context.
 
-During prompt reconnect, model metadata received while restoring a saved mode takes effect before the saved model is restored. This includes changed model lists, renamed model controls, and removed model support. The final session metadata retains those changes even when no model selection needs replaying.
+When reconnecting for a prompt or a direct model change, ACPX uses any model list the adapter sends while restoring the saved mode. This includes renamed controls and removed model support. The final session metadata retains those changes even when no model selection needs replaying.
 
 ## `set <key> <value>`
 

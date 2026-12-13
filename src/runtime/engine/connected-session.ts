@@ -131,6 +131,11 @@ export async function withConnectedSession<T>(
     elicitationModes: options.elicitationModes,
     verbose: options.verbose,
     sessionOptions: sessionOptionsFromRecord(record),
+    onSessionUpdate: ({ sessionId, update }) => {
+      if (update.sessionUpdate === "config_option_update" && client.hasReusableSession(sessionId)) {
+        applyConfigOptionsToRecord(record, update);
+      }
+    },
   };
   const client = options.createClient?.(clientOptions) ?? new AcpClient(clientOptions);
   let activeSessionIdForControl = record.acpSessionId;

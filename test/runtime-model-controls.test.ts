@@ -183,6 +183,20 @@ test("model config control rejects an alias made ambiguous by cold session load"
   );
 });
 
+test("a direct model change uses the control advertised during mode replay", async (t) => {
+  const context = await fixture(t);
+  const { handle } = context;
+  await context.runtime.setMode({ handle, mode: "plan" });
+  await context.restart();
+  await context.mark("rename-model-control");
+  await context.runtime.setModel({ handle, model: "selected[fast=true]" });
+  const saved = await context.store.load(handle.acpxRecordId!);
+  assert.equal(
+    saved?.acpx?.config_options?.find((option) => option.id === "planner_llm")?.currentValue,
+    "selected[fast=true]",
+  );
+});
+
 test("a retained cold model control receives late options before the first prompt", async (t) => {
   const context = await fixture(t);
   await context.restart();

@@ -16,6 +16,7 @@ if (!directory || !route) {
   throw new Error("Expected barrier directory and model route");
 }
 let model = "default-model";
+let modelKey = "llm";
 let mode = "auto";
 let effort = "low";
 let controlCount = 0;
@@ -37,7 +38,7 @@ function configOptions(): SessionConfigOption[] {
     ...(route === "config" && !existsSync(path.join(directory, "remove-model-control"))
       ? [
           {
-            id: "llm",
+            id: modelKey,
             name: "Model",
             category: "model",
             type: "select" as const,
@@ -197,7 +198,7 @@ const agent: Agent = {
     await fs.appendFile(path.join(directory, "sessions.jsonl"), '"close"\n');
     return {};
   },
-  async setSessionMode({ modeId }) {
+  async setSessionMode({ sessionId, modeId }) {
     await control("session/set_mode", modeId, () => {
       if (
         (modeId === "plan" && existsSync(path.join(directory, "retired-plan"))) ||
@@ -207,6 +208,13 @@ const agent: Agent = {
       }
       mode = modeId;
     });
+    if (existsSync(path.join(directory, "rename-model-control"))) {
+      modelKey = "planner_llm";
+      await connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
+      });
+    }
     return {};
   },
   async setSessionConfigOption({ sessionId, configId, value }) {
@@ -214,7 +222,7 @@ const agent: Agent = {
       throw new Error("Expected string config value");
     }
     await control("session/set_config_option", value, () => {
-      if (configId === "llm") {
+      if (configId === modelKey) {
         model = value;
         if (existsSync(path.join(directory, "parameterized-models"))) {
           effort = "low";
