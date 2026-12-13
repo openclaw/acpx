@@ -171,17 +171,26 @@ async function printLocalSessionsList(
   printSessionsByFormat(filtered, format);
 }
 
+// Under --agent, agentName is only the default agent the resolver fell back to;
+// the session runs (and is scoped by) the override command.
+function agentLabel(agent: ResolvedAgentInvocation, globalFlags: GlobalFlags): string {
+  return globalFlags.agent ? agent.agentCommand : agent.agentName;
+}
+
 function missingScopedSessionMessage(
   agent: ResolvedAgentInvocation,
+  globalFlags: GlobalFlags,
   sessionName: string | undefined,
 ): string {
+  const label = agentLabel(agent, globalFlags);
   return sessionName
-    ? `No named session "${sessionName}" for cwd ${agent.cwd} and agent ${agent.agentName}`
-    : `No cwd session for ${agent.cwd} and agent ${agent.agentName}`;
+    ? `No named session "${sessionName}" for cwd ${agent.cwd} and agent ${label}`
+    : `No cwd session for ${agent.cwd} and agent ${label}`;
 }
 
 async function findScopedSessionOrThrow(
   agent: ResolvedAgentInvocation,
+  globalFlags: GlobalFlags,
   sessionName: string | undefined,
 ): Promise<SessionRecord> {
   const record = await findSession({
@@ -193,7 +202,7 @@ async function findScopedSessionOrThrow(
   });
 
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, sessionName));
+    throw new Error(missingScopedSessionMessage(agent, globalFlags, sessionName));
   }
 
   return record;
@@ -715,7 +724,7 @@ export async function handleSessionsClose(
   });
 
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, sessionName));
+    throw new Error(missingScopedSessionMessage(agent, globalFlags, sessionName));
   }
 
   const closed = await closeSession(record.acpxRecordId);
@@ -763,7 +772,12 @@ export async function handleSessionsNew(
     }
   }
 
-  printCreatedSessionBanner(created, agent.agentName, globalFlags.format, globalFlags.jsonStrict);
+  printCreatedSessionBanner(
+    created,
+    agentLabel(agent, globalFlags),
+    globalFlags.format,
+    globalFlags.jsonStrict,
+  );
 
   if (globalFlags.verbose) {
     const scope = flags.name ? `named session "${flags.name}"` : "cwd session";
@@ -799,7 +813,7 @@ export async function handleSessionsEnsure(
   if (result.created) {
     printCreatedSessionBanner(
       result.record,
-      agent.agentName,
+      agentLabel(agent, globalFlags),
       globalFlags.format,
       globalFlags.jsonStrict,
     );
@@ -969,7 +983,7 @@ export async function handleSessionsShow(
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
-  const record = await findScopedSessionOrThrow(agent, sessionName);
+  const record = await findScopedSessionOrThrow(agent, globalFlags, sessionName);
 
   printSessionDetailsByFormat(record, globalFlags.format);
 }
@@ -983,7 +997,7 @@ export async function handleSessionsHistory(
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
-  const record = await findScopedSessionOrThrow(agent, sessionName);
+  const record = await findScopedSessionOrThrow(agent, globalFlags, sessionName);
 
   printSessionHistoryByFormat(record, flags.limit, globalFlags.format);
 }
@@ -1006,7 +1020,7 @@ export async function handleSessionsWatch(
   const record =
     (await findSession(scope)) ?? (await findSession({ ...scope, includeClosed: true }));
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, sessionName));
+    throw new Error(missingScopedSessionMessage(agent, globalFlags, sessionName));
   }
   const { runSessionWatch } = await import("./session-watch.js");
   await runSessionWatch(record, {
