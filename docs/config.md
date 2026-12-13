@@ -129,6 +129,72 @@ Project config can shadow global config by re-declaring the same key:
 
 Use this to point a particular repo at a vendored or pinned adapter.
 
+### Agent environment
+
+By default, an agent inherits the whole acpx environment. Three optional keys
+control what a configured agent receives:
+
+```json
+{
+  "agents": {
+    "sandboxed": {
+      "argv": ["./bin/my-acp-server"],
+      "envAllow": ["GH_TOKEN"],
+      "envBlock": ["AWS_SECRET_ACCESS_KEY"],
+      "env": { "MY_AGENT_MODE": "ci" }
+    }
+  }
+}
+```
+
+- `envAllow`: when present, the agent inherits only process essentials (`PATH`,
+  `HOME`, locale, temp directories and similar), these names and `ACPX_AUTH_*`
+  grants. `[]` keeps only the essentials and explicit grants.
+- `envBlock`: names removed from the inherited environment after `envAllow`.
+  `ACPX_AUTH_*` grants are never removed.
+- `env`: string values set on the agent after `envAllow` and `envBlock` are
+  applied. Protected authentication values, from `ACPX_AUTH_*` grants and
+  `auth`, and the names they set take precedence: `env` does not replace them.
+  Like `auth`, values written here are stored in plain text; keep secrets out of
+  project `.acpxrc.json` files that are committed. See
+  [runtime environment](runtime-environment.md) for the full precedence.
+
+Names in `envAllow` and `envBlock` must be non-empty and contain no NUL or `=`;
+`env` names cannot contain `=`, and no `env` name or value can contain NUL.
+Invalid entries fail when the config loads, before any command runs, and the
+error names the key and zero-based position without printing the entry. List
+positions follow the file. `env` positions follow parsed object order, where
+integer-like names such as `"2"` come before other names, so they can differ
+from the order in the file.
+
+The same policy applies to probes and to agents used by `acpx flow run`.
+Terminals the agent starts follow `envAllow` and `envBlock`; `env` values are
+set on the agent process only, and a terminal receives them only when the agent
+passes them in its terminal request. These keys apply only to agents selected by
+name; `--agent <command>` ignores them. Like authentication, the environment
+belongs to the session's queue owner: a prompt sent to a running owner uses the
+environment that owner started with, so close the session after changing these
+keys. Sessions are identified by agent command and working directory, not agent
+name, so agents that use the same command must have equivalent environment
+settings. Settings are compared as configured, not by the values they take from
+the current environment: `envAllow` and `envBlock` as sets of names (an empty
+`envBlock` equals none, while `envAllow: []` differs from no `envAllow`) and
+`env` by the values it sets. Built-in agents and `--agent <command>` count as
+having no settings. When the settings differ, acpx refuses to start or join a
+session with either agent (prompts, `sessions new`/`ensure`, mode, model and
+config changes), including through `--agent` with that command; give such an
+agent a command that no other agent uses. `exec`, inspection and cleanup
+commands still work. In `acpx flow run`, nodes that share a session handle and
+command must also have equivalent environment settings.
+Give the agent a distinct command, or replace the built-in agent under its own
+name. The check covers the agents of one resolved config. A prompt without an open
+session in its directory can use a session from a parent directory. While that
+session's queue owner is running, the prompt uses the owner's environment; once
+the owner has exited, the next prompt starts a new owner with the environment of
+the invoking directory's config. The session record does not keep an
+environment. Use a distinct command per environment when project configs in
+nested directories differ.
+
 ## Authentication
 
 ACP `authenticate` handshakes need credentials. `acpx` resolves them from two sources, in order:
@@ -171,7 +237,7 @@ sessions.
 Other ACP-relevant behavior:
 
 - Session storage path is derived from the OS home directory (`~/.acpx/sessions`).
-- Child adapter processes inherit the current environment by default.
+- Child adapter processes inherit the current environment by default; see [Agent environment](#agent-environment) to restrict it per agent.
 - Embedded clients can persist per-session overrides through `SessionAgentOptions.env`; environment variable names retain their exact casing when saved and reloaded.
 - Some adapters look at their own env vars (e.g., `QODER_PERSONAL_ACCESS_TOKEN`) — see [Agents](agents.md) for per-adapter notes.
 

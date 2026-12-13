@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { isAgentProcessEnvEntry } from "../acp/auth-env.js";
+import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
 import { renderArgvIdentity } from "../acp/client-process.js";
-import { DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
+import { agentEnvironmentIdentity, isEnvName } from "../acp/inherited-env.js";
+import { AGENT_ARGV_REGISTRY, DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
   AuthPolicy,
@@ -12,12 +15,19 @@ import type {
   OutputFormat,
   PermissionMode,
 } from "../types.js";
+import { agentProcessEnvironment } from "./invocation-options.js";
 import { toTimerMilliseconds } from "./timer-duration.js";
+
+export type AgentEnvConfig = {
+  envAllow?: string[];
+  envBlock?: string[];
+  env?: Record<string, string>;
+};
 
 export type ResolvedAgentConfig = {
   command: string;
   argv?: string[];
-};
+} & AgentEnvConfig;
 
 type ConfigAgentEntry = { command: string } | { argv: string[] };
 
@@ -216,9 +226,167 @@ function parseAgentEntry(raw: unknown, name: string, sourcePath: string): Resolv
   if (!isObject(raw)) {
     throw new Error(`Invalid config agents.${name} in ${sourcePath}: expected object with command`);
   }
-  return Object.prototype.hasOwnProperty.call(raw, "argv")
+  const launch = Object.prototype.hasOwnProperty.call(raw, "argv")
     ? parseArgvAgentEntry(raw, name, sourcePath)
     : parseLegacyAgentEntry(raw, name, sourcePath);
+  return { ...launch, ...parseAgentEnvConfig(raw, name, sourcePath) };
+}
+
+function parseAgentEnvConfig(
+  raw: Record<string, unknown>,
+  name: string,
+  sourcePath: string,
+): AgentEnvConfig {
+  const config: AgentEnvConfig = {};
+  for (const key of ["envAllow", "envBlock"] as const) {
+    if (raw[key] !== undefined) {
+      config[key] = parseEnvNames(raw[key], `agents.${name}.${key}`, sourcePath);
+    }
+  }
+  if (raw.env !== undefined) {
+    config.env = parseEnvOverlay(raw.env, `agents.${name}.env`, sourcePath);
+  }
+  return config;
+}
+
+/**
+ * Overlay entries are counted in parsed object order, where integer-like names
+ * such as `"2"` come first, so the position can differ from file order.
+ */
+function overlayEntry(index: number): string {
+  return `entry ${index} (zero-based, in parsed object order)`;
+}
+
+/**
+ * Reject what the agent launch would reject, before any command can close a
+ * session it means to replace. Errors give the position, never the entry.
+ */
+function parseEnvOverlay(value: unknown, key: string, sourcePath: string): Record<string, string> {
+  if (!isObject(value)) {
+    throw new Error(`Invalid config ${key} in ${sourcePath}: expected object of string values`);
+  }
+  const entries: [string, string][] = [];
+  for (const [index, [name, entry]] of Object.entries(value).entries()) {
+    if (typeof entry !== "string") {
+      throw new Error(
+        `Invalid config ${key} in ${sourcePath}: ${overlayEntry(index)} is not a string`,
+      );
+    }
+    if (!isAgentProcessEnvEntry(name, entry)) {
+      throw new Error(
+        `Invalid config ${key} in ${sourcePath}: ${overlayEntry(index)} contains NUL or a name with '='`,
+      );
+    }
+    entries.push([name, entry]);
+  }
+  // fromEntries keeps every name as an own property, including `__proto__`.
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Session lookup files records of an earlier built-in default command under the
+ * current one, so compare commands after that migration.
+ */
+function sessionCommand(command: string): string {
+  return canonicalAgentCommand(command);
+}
+
+type SessionCommandEntry = {
+  name: string;
+  commands: ReadonlySet<string>;
+  /** `agentEnvironmentIdentity` of the entry's envAllow, envBlock and env. */
+  environment: string;
+};
+
+/** Identity of an agent with no environment settings: it inherits everything. */
+const INHERITED_ENVIRONMENT = agentEnvironmentIdentity(undefined);
+
+/** Compare the same environment options that launching this agent would use. */
+function configuredEnvironment(agent: ResolvedAgentConfig): string {
+  return agentEnvironmentIdentity(agentProcessEnvironment(agent));
+}
+
+/**
+ * Configured agents, plus built-in agents that no configured entry replaces.
+ * Only a configured entry under the built-in's own name replaces it; an alias
+ * such as `factory-droid` is a separate agent next to the built-in `droid`.
+ */
+function sessionCommandEntries(agents: Record<string, ResolvedAgentConfig>): SessionCommandEntry[] {
+  const configured = Object.entries(agents).map(([name, agent]) => ({
+    name,
+    commands: new Set([sessionCommand(agent.command)]),
+    environment: configuredEnvironment(agent),
+  }));
+  const replaced = new Set(Object.keys(agents).map((name) => normalizeAgentName(name)));
+  const builtIn = Object.entries(AGENT_ARGV_REGISTRY)
+    .filter(([name]) => !replaced.has(name))
+    .map(([name, argv]) => ({
+      name,
+      commands: new Set([argv.join(" "), renderArgvIdentity(argv)].map(sessionCommand)),
+      environment: INHERITED_ENVIRONMENT,
+    }));
+  return [...configured, ...builtIn];
+}
+
+function sharesCommand(a: SessionCommandEntry, b: SessionCommandEntry): boolean {
+  return [...a.commands].some((command) => b.commands.has(command));
+}
+
+/**
+ * Sessions and their queue owners are matched by agent command, not agent name.
+ * Before an agent starts or joins a persistent session, reject it when another
+ * agent uses the same command with a different environment policy (envAllow,
+ * envBlock and env, compared as configured): one would otherwise run with the
+ * other's environment. Agents whose policies are equivalent may share sessions.
+ * `agentName` is the configured entry or built-in name the invocation resolved
+ * to, and `agentCommand` the command it launches.
+ */
+export function assertSessionEnvironmentIsolated(
+  agents: Record<string, ResolvedAgentConfig>,
+  agentName: string,
+  agentCommand: string,
+): void {
+  const entries = sessionCommandEntries(agents);
+  // A positional name that is neither configured nor built in runs as a raw
+  // command, which inherits the whole environment.
+  const self = entries.find((entry) => entry.name === agentName) ?? {
+    name: agentName,
+    commands: new Set([sessionCommand(agentCommand)]),
+    environment: INHERITED_ENVIRONMENT,
+  };
+  const other = entries.find(
+    (entry) =>
+      entry.name !== self.name &&
+      entry.environment !== self.environment &&
+      sharesCommand(self, entry),
+  );
+  if (!other) {
+    return;
+  }
+  const owner = self.environment === INHERITED_ENVIRONMENT ? other : self;
+  const peer = owner === self ? other : self;
+  throw new Error(
+    `Agents "${owner.name}" and "${peer.name}" use the same command with different environments: agents.${owner.name} sets envAllow, envBlock or env. Agents with the same command share sessions and their environment; give them equivalent settings or give agents.${owner.name} a command that no other agent uses.`,
+  );
+}
+
+function parseEnvNames(value: unknown, key: string, sourcePath: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`Invalid config ${key} in ${sourcePath}: expected array of strings`);
+  }
+  const entries: readonly unknown[] = value;
+  // The same names the agent launch accepts; errors give the index, never the entry.
+  return entries.map((entry, index) => {
+    if (typeof entry !== "string") {
+      throw new Error(`Invalid config ${key}[${index}] in ${sourcePath}: expected a string`);
+    }
+    if (!isEnvName(entry)) {
+      throw new Error(
+        `Invalid config ${key}[${index}] in ${sourcePath}: expected a non-empty name without NUL or '='`,
+      );
+    }
+    return entry;
+  });
 }
 
 function parseArgvAgentEntry(

@@ -942,6 +942,77 @@ test("sessions new --resume-session loads ACP session and stores resumed ids", a
   });
 });
 
+test("invalid agent environment config fails a resume before the session is closed", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    const configPath = path.join(homeDir, ".acpx", "config.json");
+    const command = `${MOCK_AGENT_COMMAND} --supports-load-session`;
+    const writeAgent = (agent: Record<string, unknown>) =>
+      fs.writeFile(configPath, `${JSON.stringify({ agents: { work: { command, ...agent } } })}\n`);
+    const valid = { envAllow: ["KEPT"], env: { MODE: "ok" } };
+    await writeAgent(valid);
+
+    const created = await runCli(
+      ["--cwd", cwd, "--format", "json", "work", "sessions", "new"],
+      homeDir,
+    );
+    assert.equal(created.code, 0, created.stderr);
+    const recordId = (JSON.parse(created.stdout) as { acpxRecordId: string }).acpxRecordId;
+    const recordPath = path.join(
+      homeDir,
+      ".acpx",
+      "sessions",
+      `${encodeURIComponent(recordId)}.json`,
+    );
+    const isOpen = async () =>
+      !(JSON.parse(await fs.readFile(recordPath, "utf8")) as { closed: boolean }).closed;
+    // Start the session's queue owner.
+    const first = await runCli(
+      ["--cwd", cwd, "--format", "quiet", "--ttl", "30", "work", "prompt", "echo first"],
+      homeDir,
+    );
+    assert.equal(first.code, 0, first.stderr);
+    assert.equal(first.stdout.trim(), "first");
+
+    for (const [agent, field] of [
+      [{ envAllow: ["KEPT", ""] }, /agents\.work\.envAllow\[1\]/u],
+      [{ envBlock: ["SECRET_NAME=secret-value"] }, /agents\.work\.envBlock\[0\]/u],
+      [{ env: { MODE: "ok", "SECRET_NAME=x": "secret-value" } }, /agents\.work\.env .*entry 1/u],
+      [{ env: { MODE: "secret-value\u0000" } }, /agents\.work\.env .*entry 0/u],
+    ] as const) {
+      await writeAgent(agent);
+      const resumed = await runCli(
+        ["--cwd", cwd, "work", "sessions", "new", "--resume-session", recordId],
+        homeDir,
+      );
+      assert.notEqual(resumed.code, 0, JSON.stringify(agent));
+      assert.match(resumed.stderr, field);
+      assert.doesNotMatch(resumed.stderr, /secret/iu);
+      assert.equal(await isOpen(), true, JSON.stringify(agent));
+    }
+
+    // After the config is corrected, the original session and its owner still work.
+    await writeAgent(valid);
+    const after = await runCli(
+      ["--cwd", cwd, "--format", "quiet", "--ttl", "0.01", "work", "prompt", "echo after"],
+      homeDir,
+    );
+    assert.equal(after.code, 0, after.stderr);
+    assert.equal(after.stdout.trim(), "after");
+    assert.equal(await isOpen(), true);
+    const resumed = await runCli(
+      ["--cwd", cwd, "--format", "json", "work", "sessions", "new", "--resume-session", recordId],
+      homeDir,
+    );
+    assert.equal(resumed.code, 0, resumed.stderr);
+    assert.equal((JSON.parse(resumed.stdout) as { acpxRecordId: string }).acpxRecordId, recordId);
+    const closed = await runCli(["--cwd", cwd, "work", "sessions", "close"], homeDir);
+    assert.equal(closed.code, 0, closed.stderr);
+  });
+});
+
 test("sessions new --resume-session fails when agent does not support session reuse", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
@@ -3645,6 +3716,104 @@ for (const mode of ["json", "strict", "quiet", "config-quiet"] as const) {
   });
 }
 
+test("agents sharing a command with an agent environment are rejected only for session use", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    await fs.writeFile(
+      path.join(homeDir, ".acpx", "config.json"),
+      `${JSON.stringify({
+        agents: {
+          work: { command: MOCK_AGENT_COMMAND, envAllow: [], env: { TOKEN: "work" } },
+          plain: { command: MOCK_AGENT_COMMAND },
+        },
+      })}\n`,
+      "utf8",
+    );
+
+    // Inspection and one-shot launches do not share a queue owner.
+    const shown = await runCli(["--cwd", cwd, "config", "show"], homeDir);
+    assert.equal(shown.code, 0, shown.stderr);
+    for (const agent of ["work", "plain"]) {
+      const exec = await runCli(
+        ["--cwd", cwd, "--format", "quiet", agent, "exec", "echo hi"],
+        homeDir,
+      );
+      assert.equal(exec.code, 0, exec.stderr);
+      assert.equal(exec.stdout.trim(), "hi");
+    }
+
+    // Starting or joining a persistent session would share one environment.
+    for (const args of [
+      ["work", "sessions", "new"],
+      ["plain", "sessions", "new"],
+      ["plain", "prompt", "echo hi"],
+    ]) {
+      const result = await runCli(["--cwd", cwd, ...args], homeDir);
+      assert.notEqual(result.code, 0, args.join(" "));
+      assert.match(result.stderr, /Agents "work" and "plain" use the same command/u);
+    }
+
+    // A raw --agent command is checked against configured agents as well.
+    const override = await runCli(
+      ["--cwd", cwd, "--agent", MOCK_AGENT_COMMAND, "prompt", "echo hi"],
+      homeDir,
+    );
+    assert.notEqual(override.code, 0);
+    assert.match(override.stderr, /Agents "work" and "--agent .+" use the same command/u);
+  });
+});
+
+test("agents with equivalent environment policies share a session command", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    await fs.writeFile(
+      path.join(homeDir, ".acpx", "config.json"),
+      `${JSON.stringify({
+        agents: {
+          work: { command: MOCK_AGENT_COMMAND, envAllow: ["KEPT"], env: { TOKEN: "shared" } },
+          review: {
+            command: MOCK_AGENT_COMMAND,
+            envAllow: ["KEPT", "KEPT"],
+            envBlock: [],
+            env: { TOKEN: "shared" },
+          },
+        },
+      })}\n`,
+      "utf8",
+    );
+    const env = { KEPT: "kept", DROPPED: "dropped" };
+    const envPrompt = "env KEPT DROPPED TOKEN";
+    const expectedEnv = { KEPT: "kept", TOKEN: "shared" };
+
+    const created = await runCli(["--cwd", cwd, "work", "sessions", "new"], homeDir, { env });
+    assert.equal(created.code, 0, created.stderr);
+    const ensured = await runCli(["--cwd", cwd, "review", "sessions", "ensure"], homeDir, { env });
+    assert.equal(ensured.code, 0, ensured.stderr);
+    for (const agent of ["review", "work"]) {
+      const prompted = await runCli(
+        ["--cwd", cwd, "--format", "quiet", "--ttl", "0.01", agent, "prompt", envPrompt],
+        homeDir,
+        { env },
+      );
+      assert.equal(prompted.code, 0, `${agent}: ${prompted.stderr}`);
+      assert.deepEqual(JSON.parse(prompted.stdout), expectedEnv);
+    }
+
+    // A raw command inherits everything, so it differs from both and is refused.
+    const raw = await runCli(
+      ["--cwd", cwd, "--agent", MOCK_AGENT_COMMAND, "prompt", "echo hi"],
+      homeDir,
+      { env },
+    );
+    assert.notEqual(raw.code, 0);
+    assert.match(raw.stderr, /Agents "(work|review)" and "--agent .+" use the same command/u);
+  });
+});
+
 test("exec subcommand works when disableExec is false", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
@@ -3658,6 +3827,13 @@ test("exec subcommand works when disableExec is false", async () => {
           disableExec: false,
           agents: {
             codex: { command: MOCK_AGENT_COMMAND },
+            // An agent with its own environment needs a command no other agent uses.
+            isolated: {
+              command: `${MOCK_AGENT_COMMAND} --supports-close-session`,
+              envAllow: ["KEPT", "BLOCKED"],
+              envBlock: ["BLOCKED"],
+              env: { INJECTED: "from-config" },
+            },
           },
         },
         null,
@@ -3673,6 +3849,27 @@ test("exec subcommand works when disableExec is false", async () => {
 
     // exec should work (exit code 0) since disableExec is false
     assert.equal(result.code, 0, result.stderr);
+
+    const expectedEnv = { KEPT: "kept", INJECTED: "from-config" };
+    const envPrompt = "env KEPT BLOCKED DROPPED INJECTED";
+    const env = { KEPT: "kept", BLOCKED: "blocked", DROPPED: "dropped" };
+    const isolatedExec = await runCli(
+      ["--cwd", cwd, "--format", "quiet", "isolated", "exec", envPrompt],
+      homeDir,
+      { env },
+    );
+    assert.equal(isolatedExec.code, 0, isolatedExec.stderr);
+    assert.deepEqual(JSON.parse(isolatedExec.stdout), expectedEnv);
+
+    const created = await runCli(["--cwd", cwd, "isolated", "sessions", "new"], homeDir, { env });
+    assert.equal(created.code, 0, created.stderr);
+    const isolatedPrompt = await runCli(
+      ["--cwd", cwd, "--format", "quiet", "--ttl", "0.01", "isolated", "prompt", envPrompt],
+      homeDir,
+      { env },
+    );
+    assert.equal(isolatedPrompt.code, 0, isolatedPrompt.stderr);
+    assert.deepEqual(JSON.parse(isolatedPrompt.stdout), expectedEnv);
   });
 });
 
