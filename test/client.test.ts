@@ -1329,7 +1329,7 @@ for (const scenario of [
       });
       asInternals(fixture.client).initResult = { agentCapabilities: scenario.agentCapabilities };
       const cwd = path.resolve("/tmp/acpx-client-meta");
-      const pending = fixture.track(
+      const pending = fixture.track<unknown>(
         method === "new"
           ? fixture.client.createSession(cwd)
           : method === "load"

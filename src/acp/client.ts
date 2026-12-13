@@ -249,6 +249,8 @@ export type SessionLoadResult = {
   models?: SessionModelState;
   configOptionsPresent: boolean;
   legacyModelMetadataPresent: boolean;
+  /** Legacy mode the agent reports for the reconnected session, when it reports one. */
+  currentModeId?: string;
 };
 
 export type SessionResumeResult = SessionLoadResult;
@@ -292,7 +294,13 @@ function toReconnectedSessionResult(
     models: modelStateFromSessionResponse({ configOptions, response }),
     configOptionsPresent: configOptions !== undefined,
     legacyModelMetadataPresent: hasResponseField(response, "models"),
+    currentModeId: readReportedModeId(response),
   };
+}
+
+function readReportedModeId(response: ReconnectedSessionResponse | undefined): string | undefined {
+  const modeId = response?.modes?.currentModeId;
+  return typeof modeId === "string" && modeId.trim() ? modeId.trim() : undefined;
 }
 
 type AgentDisconnectReason = "process_exit" | "process_close" | "pipe_close" | "connection_close";

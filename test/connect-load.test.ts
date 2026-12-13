@@ -38,6 +38,7 @@ type FakeClient = {
     models?: SessionModelState;
     configOptionsPresent?: boolean;
     legacyModelMetadataPresent?: boolean;
+    currentModeId?: string;
   }>;
   loadSessionWithOptions: (
     sessionId: string,
@@ -49,6 +50,7 @@ type FakeClient = {
     models?: SessionModelState;
     configOptionsPresent?: boolean;
     legacyModelMetadataPresent?: boolean;
+    currentModeId?: string;
   }>;
   createSession: (cwd: string) => Promise<{
     sessionId: string;
@@ -1858,4 +1860,146 @@ function makeSessionRecord(
 
 async function withTempHome(run: (homeDir: string) => Promise<void>): Promise<void> {
   await withTempHomeFixture("acpx-connect-load-home-", run);
+}
+
+for (const connection of ["load", "resume"] as const) {
+  for (const scenario of [
+    { name: "restores a dropped explicit mode", reported: "auto", replays: true },
+    {
+      name: "restores a dropped mode last seen as the explicit mode",
+      reported: "auto",
+      observed: "plan",
+      replays: true,
+    },
+    { name: "keeps an explicit mode the session still reports", reported: "plan", replays: false },
+    { name: "sends no mode when the session reports none", reported: undefined, replays: false },
+    {
+      name: "keeps a mode the agent switched to on its own",
+      reported: "auto",
+      observed: "auto",
+      replays: false,
+    },
+    {
+      name: "leaves the mode to an explicit replacement",
+      reported: "auto",
+      replacingMode: true as const,
+      replays: false,
+    },
+  ]) {
+    test(`connectAndLoadSession after ${connection} ${scenario.name}`, async () => {
+      await withTempHome(async (homeDir) => {
+        const cwd = path.join(homeDir, "workspace");
+        await fs.mkdir(cwd, { recursive: true });
+        const record = makeSessionRecord({
+          acpxRecordId: "mode-reconnect-record",
+          acpSessionId: "loaded-session",
+          agentCommand: "agent",
+          cwd,
+          acpx: {
+            desired_mode_id: "plan",
+            ...(scenario.observed ? { current_mode_id: scenario.observed } : {}),
+            session_options: { model: "gpt-5.4" },
+          },
+        });
+        const calls: string[] = [];
+        const loaded = async () => ({
+          models: buildModelsState("default-model"),
+          ...(scenario.reported ? { currentModeId: scenario.reported } : {}),
+        });
+        const client: FakeClient = {
+          hasReusableSession: () => false,
+          start: async () => {},
+          getAgentLifecycleSnapshot: () => ({ running: true }),
+          supportsLoadSession: () => connection === "load",
+          supportsResumeSession: () => connection === "resume",
+          resumeSession: loaded,
+          loadSessionWithOptions: loaded,
+          createSession: async () => assert.fail("the saved session must be reconnected"),
+          setSessionMode: async (sessionId, modeId) => {
+            calls.push(`${sessionId}:mode:${modeId}`);
+          },
+          setSessionModel: async (sessionId, modelId) => {
+            calls.push(`${sessionId}:model:${modelId}`);
+          },
+        };
+
+        await connectAndLoadSession({
+          client: client as never,
+          record,
+          activeController: ACTIVE_CONTROLLER,
+          ...(scenario.replacingMode ? { replacingMode: scenario.replacingMode } : {}),
+        });
+
+        assert.deepEqual(calls, [
+          ...(scenario.replays ? ["loaded-session:mode:plan"] : []),
+          "loaded-session:model:gpt-5.4",
+        ]);
+        assert.equal(record.acpx?.desired_mode_id, "plan");
+        assert.equal(record.acpx?.current_mode_id, scenario.replays ? "plan" : scenario.observed);
+      });
+    });
+  }
+}
+
+for (const connection of ["load", "resume"] as const) {
+  test(`connectAndLoadSession after ${connection} fails before other controls when the dropped mode is rejected`, async () => {
+    await withTempHome(async (homeDir) => {
+      const cwd = path.join(homeDir, "workspace");
+      await fs.mkdir(cwd, { recursive: true });
+      const record = makeSessionRecord({
+        acpxRecordId: "mode-reconnect-rejected",
+        acpSessionId: "loaded-session",
+        agentSessionId: "loaded-native",
+        agentCommand: "agent",
+        cwd,
+        acpx: {
+          desired_mode_id: "plan",
+          session_options: { model: "gpt-5.4" },
+          desired_config_options: { reasoning_effort: "high" },
+        },
+      });
+      const before = structuredClone(record.acpx);
+      const loaded = async () => ({
+        agentSessionId: "reloaded-native",
+        models: buildModelsState("default-model"),
+        currentModeId: "auto",
+      });
+      const client: FakeClient = {
+        hasReusableSession: () => false,
+        start: async () => {},
+        getAgentLifecycleSnapshot: () => ({ running: true }),
+        supportsLoadSession: () => connection === "load",
+        supportsResumeSession: () => connection === "resume",
+        resumeSession: loaded,
+        loadSessionWithOptions: loaded,
+        createSession: async () => assert.fail("the saved session must be reconnected"),
+        setSessionMode: async () => {
+          throw new Error("plan mode is unavailable");
+        },
+        setSessionModel: async () => assert.fail("model must not replay after mode rejection"),
+        setSessionConfigOption: async () =>
+          assert.fail("config must not replay after mode rejection"),
+      };
+
+      await assert.rejects(
+        connectAndLoadSession({
+          client: client as never,
+          record,
+          activeController: ACTIVE_CONTROLLER,
+        }),
+        (error: unknown) => {
+          assert(error instanceof Error);
+          assert.equal(error.name, "SessionModeReplayError");
+          assert.equal((error as Error & { retryable?: boolean }).retryable, true);
+          assert.match(
+            error.message,
+            /Failed to replay saved session mode plan on ACP session loaded-session/,
+          );
+          return true;
+        },
+      );
+      assert.equal(record.agentSessionId, "loaded-native");
+      assert.deepEqual(JSON.parse(JSON.stringify(record.acpx)), before);
+    });
+  });
 }

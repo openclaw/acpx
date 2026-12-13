@@ -350,6 +350,7 @@ Behavior:
 - Falls back to a direct client reconnect when no owner is running.
 - When fresh fallback is allowed, replaces the previous saved mode without replaying it; other saved settings restore first. A rejected replacement keeps the previous mode preference.
 - Prompt reconnect uses model metadata received while restoring a saved mode, including changed model controls and removed model support.
+- A loaded or resumed session that reports a different current mode gets the chosen mode back before the next prompt, unless the agent reported switching away from it itself.
 
 ## `set` command
 
