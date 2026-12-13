@@ -13,7 +13,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
-- CLI: with `--agent "<command>"`, the `sessions new`/`sessions ensure` banner and the "No named session … and agent …" error name the override command instead of the default agent name (`codex`) the session does not run. Thanks @KrasimirKralev.
+- CLI: with `--agent "<command>"`, the `sessions new`/`sessions ensure` banner and the text-mode "No named session … and agent …" error name the override command instead of the default agent name (`codex`) the session does not run; `--format json` error messages are unchanged. Thanks @KrasimirKralev.
 
 ## 0.25.0 - 2026-12-12
 

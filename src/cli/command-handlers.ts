@@ -182,7 +182,8 @@ function missingScopedSessionMessage(
   globalFlags: GlobalFlags,
   sessionName: string | undefined,
 ): string {
-  const label = agentLabel(agent, globalFlags);
+  // JSON callers read this text as the JSON-RPC error.message; keep it unchanged there.
+  const label = globalFlags.format === "json" ? agent.agentName : agentLabel(agent, globalFlags);
   return sessionName
     ? `No named session "${sessionName}" for cwd ${agent.cwd} and agent ${label}`
     : `No cwd session for ${agent.cwd} and agent ${label}`;

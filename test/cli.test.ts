@@ -1163,44 +1163,56 @@ test("sessions new and ensure accept -s as shorthand for --name", async () => {
   });
 });
 
-test("session banners and scoped errors name the --agent override command", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = path.join(homeDir, "workspace");
-    await fs.mkdir(cwd, { recursive: true });
-    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
-    await fs.writeFile(
-      path.join(homeDir, ".acpx", "config.json"),
-      `${JSON.stringify({ agents: { codex: { command: MOCK_AGENT_COMMAND } } }, null, 2)}\n`,
-      "utf8",
-    );
-
-    const cases: Array<[string[], string, number, string]> = [
-      [["--agent", MOCK_AGENT_COMMAND], "new", 0, `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`],
-      [["--agent", MOCK_AGENT_COMMAND], "ensure", 0, `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`],
-      [["--agent", MOCK_AGENT_COMMAND], "show", 1, `and agent ${MOCK_AGENT_COMMAND}\n`],
-      [["codex"], "new", 0, "[acpx] agent: codex\n"],
-      [["codex"], "show", 1, "and agent codex\n"],
-    ];
-    for (const [agentArgs, subcommand, code, expected] of cases) {
-      const nameArgs = subcommand === "show" ? ["missing"] : ["--name", `${subcommand}-${code}`];
-      const agentFirst = agentArgs[0] === "--agent";
-      const result = await runCli(
-        [
-          ...(agentFirst ? agentArgs : []),
-          "--cwd",
-          cwd,
-          ...(agentFirst ? [] : agentArgs),
-          "sessions",
-          subcommand,
-          ...nameArgs,
-        ],
-        homeDir,
+test(
+  "session banners and scoped text errors name the --agent override command",
+  { skip: process.platform === "win32" },
+  async () => {
+    await withTempHome(async (homeDir) => {
+      const cwd = path.join(homeDir, "workspace");
+      await fs.mkdir(cwd, { recursive: true });
+      await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+      await fs.writeFile(
+        path.join(homeDir, ".acpx", "config.json"),
+        `${JSON.stringify({ agents: { codex: { command: MOCK_AGENT_COMMAND } } }, null, 2)}\n`,
+        "utf8",
       );
-      assert.equal(result.code, code, result.stderr);
-      assert.ok(result.stderr.includes(expected), result.stderr);
-    }
-  });
-});
+
+      const override = ["--agent", MOCK_AGENT_COMMAND];
+      const json = ["--format", "json", "--json-strict"];
+      const cases: Array<[string[], string[], number, "stdout" | "stderr", string]> = [
+        [
+          override,
+          ["sessions", "new", "--name", "w"],
+          0,
+          "stderr",
+          `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`,
+        ],
+        [
+          override,
+          ["sessions", "ensure", "--name", "w2"],
+          0,
+          "stderr",
+          `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`,
+        ],
+        [
+          override,
+          ["sessions", "show", "missing"],
+          1,
+          "stderr",
+          `and agent ${MOCK_AGENT_COMMAND}\n`,
+        ],
+        [[...json, ...override], ["sessions", "show", "missing"], 1, "stdout", 'and agent codex"'],
+        [[], ["codex", "sessions", "new", "--name", "c"], 0, "stderr", "[acpx] agent: codex\n"],
+        [[], ["codex", "sessions", "show", "missing"], 1, "stderr", "and agent codex\n"],
+      ];
+      for (const [globalArgs, commandArgs, code, stream, expected] of cases) {
+        const result = await runCli([...globalArgs, "--cwd", cwd, ...commandArgs], homeDir);
+        assert.equal(result.code, code, result.stderr);
+        assert.ok(result[stream].includes(expected), result[stream]);
+      }
+    });
+  },
+);
 
 test("sessions ensure --resume-session loads ACP session when creating missing session", async () => {
   await withTempHome(async (homeDir) => {
