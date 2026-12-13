@@ -26,6 +26,7 @@ test("setDesiredModeId creates and clears acpx mode preference state", () => {
   setDesiredModeId(record, " plan ");
   assert.deepEqual(record.acpx, {
     desired_mode_id: "plan",
+    desired_mode_source: "set_mode",
   });
 
   setDesiredModeId(record, "   ");

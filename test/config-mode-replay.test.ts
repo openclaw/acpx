@@ -183,19 +183,26 @@ for (const connection of ["fresh", "load"] as const) {
 
   test(`historical legacy mode is not inferred to be generic after ${connection}`, async (t) => {
     const f = fixture(t, connection);
-    f.acceptLegacyMode();
-    await f.controls.setSessionMode("legacy-plan");
-    f.calls.length = 0;
+    f.record.acpx = { desired_mode_id: "legacy-plan" };
+    if (connection === "fresh") {
+      f.acceptLegacyMode();
+    }
     await f.reconnect();
-    assert.deepEqual(f.calls, [
-      {
-        method: "session/set_mode",
-        sessionId: connection === "fresh" ? "fresh-session" : "previous-session",
-        key: "mode",
-        value: "legacy-plan",
-      },
-    ]);
+    assert.deepEqual(
+      f.calls,
+      connection === "fresh"
+        ? [
+            {
+              method: "session/set_mode",
+              sessionId: "fresh-session",
+              key: "mode",
+              value: "legacy-plan",
+            },
+          ]
+        : [],
+    );
     assert.equal(f.record.acpx?.desired_mode_id, "legacy-plan");
+    assert.equal(f.record.acpx?.desired_mode_source, undefined);
     assert.equal(f.record.acpx?.desired_config_options, undefined);
   });
 }

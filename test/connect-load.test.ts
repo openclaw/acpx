@@ -1442,6 +1442,7 @@ for (const [connection, modelMetadata, replacingConfig, savedEffort, siblingChan
         cwd,
         acpx: {
           desired_mode_id: "plan",
+          desired_mode_source: "set_mode",
           session_options: { model: "gpt-5.4" },
           desired_config_options: {
             reasoning_effort: savedEffort ?? "high",

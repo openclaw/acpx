@@ -457,8 +457,7 @@ function parseAcpxState(raw: unknown): SessionAcpxState | undefined {
   if (record.reset_on_next_ensure === true) {
     state.reset_on_next_ensure = true;
   }
-  assignStringState(state, "current_mode_id", record.current_mode_id);
-  assignStringState(state, "desired_mode_id", record.desired_mode_id);
+  assignParsedModeState(state, record);
 
   const desiredConfigOptions = parseStringMap(record.desired_config_options);
   if (desiredConfigOptions) {
@@ -480,6 +479,14 @@ function parseAcpxState(raw: unknown): SessionAcpxState | undefined {
   assignParsedSessionOptions(state, record.session_options);
 
   return state;
+}
+
+function assignParsedModeState(state: SessionAcpxState, record: Record<string, unknown>): void {
+  assignStringState(state, "current_mode_id", record.current_mode_id);
+  assignStringState(state, "desired_mode_id", record.desired_mode_id);
+  if (state.desired_mode_id && record.desired_mode_source === "set_mode") {
+    state.desired_mode_source = record.desired_mode_source;
+  }
 }
 
 function assignParsedModelState(state: SessionAcpxState, record: Record<string, unknown>): void {

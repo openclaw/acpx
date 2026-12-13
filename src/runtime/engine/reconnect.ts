@@ -98,6 +98,7 @@ export type ConnectAndLoadSessionOptions = {
 };
 
 export type ConnectAndLoadSessionResult = {
+  skippedModeReplay?: true;
   reusingLoadedSession: boolean;
   sessionId: string;
   agentSessionId?: string;
@@ -433,7 +434,6 @@ export async function connectAndLoadSession(
   const originalSessionId = record.acpSessionId;
   const originalAgentSessionId = record.agentSessionId;
   const originalAcpx = cloneSessionAcpxState(record.acpx);
-  const desiredModeId = options.replacingMode ? undefined : getDesiredModeId(record.acpx);
   const desiredModelId = getDesiredModelId(record.acpx);
   const desiredConfigOptions = getDesiredConfigOptions(record.acpx);
   const storedProcessAlive = isProcessAlive(record.pid);
@@ -489,6 +489,7 @@ export async function connectAndLoadSession(
     createdFreshSession,
   );
 
+  const mode = resolveModeReplay(originalAcpx, createdFreshSession, options.replacingMode);
   const preferenceReplay = await replaySessionPreferences({
     client,
     record,
@@ -500,7 +501,7 @@ export async function connectAndLoadSession(
     originalSessionId,
     originalAgentSessionId,
     originalAcpx,
-    desiredModeId,
+    desiredModeId: mode.desiredModeId,
     desiredModelId,
     desiredConfigOptions,
     sessionModels,
@@ -521,12 +522,26 @@ export async function connectAndLoadSession(
   options.onSessionIdResolved?.(sessionId);
 
   return {
+    ...(!reusingLoadedSession && mode.skippedModeReplay ? { skippedModeReplay: true } : {}),
     reusingLoadedSession,
     sessionId,
     agentSessionId: record.agentSessionId,
     resumed,
     loadError,
   };
+}
+
+function resolveModeReplay(
+  state: SessionRecord["acpx"],
+  createdFreshSession: boolean,
+  replacingMode?: true,
+): { desiredModeId?: string; skippedModeReplay?: true } {
+  // Older records also stored generic config selections in desired_mode_id.
+  if (!createdFreshSession && state?.desired_mode_source !== "set_mode") {
+    return {};
+  }
+  const desiredModeId = getDesiredModeId(state);
+  return replacingMode && desiredModeId ? { skippedModeReplay: true } : { desiredModeId };
 }
 
 function resolveModelsAfterReplay(

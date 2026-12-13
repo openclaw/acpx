@@ -224,7 +224,7 @@ Behavior:
 - `cancel`: sends cooperative `session/cancel` through queue-owner IPC.
 - `set-mode`: calls ACP `session/set_mode`.
 - `set-mode` mode ids are adapter-defined; unsupported values are rejected by the adapter (often `Invalid params`).
-- On allowed fresh fallback, `set-mode` replaces the old saved mode without replaying it. Other saved settings restore first; the new mode preference is saved only after acceptance.
+- On reconnect, `set-mode` replaces the saved mode without replaying it, including on allowed fresh fallback. Other saved settings restore first; the new mode preference is saved only after acceptance.
 - Prompt reconnect uses model metadata received while restoring a saved mode before replaying the selected model, and retains changed or removed model support in the final session metadata.
 - `set`: calls ACP `session/set_config_option`.
 - A config key named `mode` keeps config-option transport; explicit `set-mode` uses the separate `session/set_mode` control.
@@ -233,7 +233,7 @@ Behavior:
 - `set model <id>`: validates against the connected session's advertised models, uses `session/set_config_option` for model config options, and preserves `session/set_model` for explicitly advertised legacy models. Claude Code still accepts or rejects selectors absent from its advertised list.
 - For Claude, selecting the advertised `default` model clears the native model override. ACPX preserves that ACP selection in the session record but omits `model: "default"` from create, load, and resume metadata.
 - Model switches can change or remove reasoning-effort controls. ACPX reconciles saved config selections with the accepted response; select a supported effort again if needed.
-- After reconnect, ACPX restores the explicitly saved mode, the saved model when advertised, and saved config selections before prompting. A replay failure is reported instead of silently using defaults.
+- After reconnect, ACPX restores the explicitly saved mode, the saved model when advertised, and saved config selections before prompting. A replay failure stops the prompt. Older mode preferences with unknown origin replay only on fresh sessions. Use `set-mode` again to enable restoration after load or resume.
 - `set-mode`/`set` route through queue-owner IPC when active, otherwise reconnect directly.
 
 ### Sessions

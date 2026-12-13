@@ -325,6 +325,7 @@ for (const control of ["mode", "model", "config"] as const) {
     assertFinalData(record);
     if (control === "mode") {
       assert.equal(record.acpx?.desired_mode_id, "plan");
+      assert.equal(record.acpx?.desired_mode_source, "set_mode");
     }
     if (control === "model") {
       assert.equal(record.acpx?.session_options?.model, "first-model");

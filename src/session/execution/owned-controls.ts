@@ -172,10 +172,10 @@ async function runIdleControlWithRecord<T>(
     },
   });
   deadline.timeoutSignal.addEventListener("abort", onAbort, { once: true });
-  let connected = false;
+  let reusableOnFailure = false;
   let completed = false;
   try {
-    await connectAndLoadSession({
+    const connection = await connectAndLoadSession({
       client,
       record,
       resumePolicy: "same-session-only",
@@ -193,7 +193,8 @@ async function runIdleControlWithRecord<T>(
         sessionId = value;
       },
     });
-    connected = true;
+    // A rejected replacement must not leave the next prompt on the adapter default.
+    reusableOnFailure = !connection.skippedModeReplay;
     deadline.assertActive();
     const value = await invoke(controls, deadline);
     completed = true;
@@ -201,7 +202,7 @@ async function runIdleControlWithRecord<T>(
   } finally {
     deadline.timeoutSignal.removeEventListener("abort", onAbort);
     try {
-      if (!connected) {
+      if (!completed && !reusableOnFailure) {
         await retire();
       }
       await retirement;

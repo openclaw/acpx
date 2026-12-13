@@ -39,14 +39,19 @@ export function getDesiredConfigOptions(
   );
 }
 
-export function setDesiredModeId(record: SessionRecord, modeId: string | undefined): void {
+export function setDesiredModeId(
+  record: Pick<SessionRecord, "acpx">,
+  modeId: string | undefined,
+): void {
   const acpx = ensureAcpxState(record.acpx);
   const normalized = normalizeModeId(modeId);
 
   if (normalized) {
     acpx.desired_mode_id = normalized;
+    acpx.desired_mode_source = "set_mode";
   } else {
     delete acpx.desired_mode_id;
+    delete acpx.desired_mode_source;
   }
 
   record.acpx = acpx;

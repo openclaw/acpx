@@ -1770,9 +1770,9 @@ export class AcpRuntimeManager {
       setSessionMode: async (modeId: string, authority) => {
         await this.waitForRuntimeControlSession(task, turn);
         await turn.client.setSessionMode(turn.activeSessionId, modeId, authority);
-        const nextState = cloneSessionAcpxState(turn.acpxState) ?? {};
-        nextState.desired_mode_id = modeId;
-        turn.acpxState = nextState;
+        const next = { acpx: cloneSessionAcpxState(turn.acpxState) };
+        setDesiredModeId(next, modeId);
+        turn.acpxState = next.acpx;
         await turn.owner.checkpoint.checkpoint();
       },
       setSessionModel: async (modelId: string, authority) => {
