@@ -1164,7 +1164,7 @@ test("sessions new and ensure accept -s as shorthand for --name", async () => {
 });
 
 test(
-  "session banners and scoped text errors name the --agent override command",
+  "session-created banners name the --agent override command",
   { skip: process.platform === "win32" },
   async () => {
     await withTempHome(async (homeDir) => {
@@ -1178,37 +1178,32 @@ test(
       );
 
       const override = ["--agent", MOCK_AGENT_COMMAND];
-      const json = ["--format", "json", "--json-strict"];
-      const cases: Array<[string[], string[], number, "stdout" | "stderr", string]> = [
-        [
-          override,
-          ["sessions", "new", "--name", "w"],
-          0,
-          "stderr",
-          `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`,
-        ],
+      const labelled = ["--agent", `${MOCK_AGENT_COMMAND} --label 'unknown session'`];
+      const cases: Array<[string[], string[], number, string]> = [
+        [override, ["sessions", "new", "--name", "w"], 0, `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`],
         [
           override,
           ["sessions", "ensure", "--name", "w2"],
           0,
-          "stderr",
           `[acpx] agent: ${MOCK_AGENT_COMMAND}\n`,
         ],
-        [
-          override,
-          ["sessions", "show", "missing"],
-          1,
-          "stderr",
-          `and agent ${MOCK_AGENT_COMMAND}\n`,
-        ],
-        [[...json, ...override], ["sessions", "show", "missing"], 1, "stdout", 'and agent codex"'],
-        [[], ["codex", "sessions", "new", "--name", "c"], 0, "stderr", "[acpx] agent: codex\n"],
-        [[], ["codex", "sessions", "show", "missing"], 1, "stderr", "and agent codex\n"],
+        [["codex"], ["sessions", "new", "--name", "c"], 0, "[acpx] agent: codex\n"],
+        [labelled, ["sessions", "show", "missing"], 1, "and agent codex\n"],
       ];
-      for (const [globalArgs, commandArgs, code, stream, expected] of cases) {
-        const result = await runCli([...globalArgs, "--cwd", cwd, ...commandArgs], homeDir);
+      for (const [agentArgs, commandArgs, code, expected] of cases) {
+        const agentFirst = agentArgs[0] === "--agent";
+        const result = await runCli(
+          [
+            ...(agentFirst ? agentArgs : []),
+            "--cwd",
+            cwd,
+            ...(agentFirst ? [] : agentArgs),
+            ...commandArgs,
+          ],
+          homeDir,
+        );
         assert.equal(result.code, code, result.stderr);
-        assert.ok(result[stream].includes(expected), result[stream]);
+        assert.ok(result.stderr.includes(expected), result.stderr);
       }
     });
   },

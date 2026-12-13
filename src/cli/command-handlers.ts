@@ -172,26 +172,22 @@ async function printLocalSessionsList(
 }
 
 // Under --agent, agentName is only the default agent the resolver fell back to;
-// the session runs (and is scoped by) the override command.
+// the session runs the override command.
 function agentLabel(agent: ResolvedAgentInvocation, globalFlags: GlobalFlags): string {
   return globalFlags.agent ? agent.agentCommand : agent.agentName;
 }
 
 function missingScopedSessionMessage(
   agent: ResolvedAgentInvocation,
-  globalFlags: GlobalFlags,
   sessionName: string | undefined,
 ): string {
-  // JSON callers read this text as the JSON-RPC error.message; keep it unchanged there.
-  const label = globalFlags.format === "json" ? agent.agentName : agentLabel(agent, globalFlags);
   return sessionName
-    ? `No named session "${sessionName}" for cwd ${agent.cwd} and agent ${label}`
-    : `No cwd session for ${agent.cwd} and agent ${label}`;
+    ? `No named session "${sessionName}" for cwd ${agent.cwd} and agent ${agent.agentName}`
+    : `No cwd session for ${agent.cwd} and agent ${agent.agentName}`;
 }
 
 async function findScopedSessionOrThrow(
   agent: ResolvedAgentInvocation,
-  globalFlags: GlobalFlags,
   sessionName: string | undefined,
 ): Promise<SessionRecord> {
   const record = await findSession({
@@ -203,7 +199,7 @@ async function findScopedSessionOrThrow(
   });
 
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, globalFlags, sessionName));
+    throw new Error(missingScopedSessionMessage(agent, sessionName));
   }
 
   return record;
@@ -725,7 +721,7 @@ export async function handleSessionsClose(
   });
 
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, globalFlags, sessionName));
+    throw new Error(missingScopedSessionMessage(agent, sessionName));
   }
 
   const closed = await closeSession(record.acpxRecordId);
@@ -984,7 +980,7 @@ export async function handleSessionsShow(
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
-  const record = await findScopedSessionOrThrow(agent, globalFlags, sessionName);
+  const record = await findScopedSessionOrThrow(agent, sessionName);
 
   printSessionDetailsByFormat(record, globalFlags.format);
 }
@@ -998,7 +994,7 @@ export async function handleSessionsHistory(
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
-  const record = await findScopedSessionOrThrow(agent, globalFlags, sessionName);
+  const record = await findScopedSessionOrThrow(agent, sessionName);
 
   printSessionHistoryByFormat(record, flags.limit, globalFlags.format);
 }
@@ -1021,7 +1017,7 @@ export async function handleSessionsWatch(
   const record =
     (await findSession(scope)) ?? (await findSession({ ...scope, includeClosed: true }));
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, globalFlags, sessionName));
+    throw new Error(missingScopedSessionMessage(agent, sessionName));
   }
   const { runSessionWatch } = await import("./session-watch.js");
   await runSessionWatch(record, {
