@@ -22,6 +22,7 @@ Repo: https://github.com/openclaw/acpx
 - ACP: skip MCP transports the agent did not advertise and warn on stderr so unsupported servers no longer prevent sessions from starting or reconnecting.
 - CLI: label the session-created banner of `sessions new` and `sessions ensure` as `custom command (--agent)` under `--agent`, instead of naming the default agent the command does not run. Thanks @KrasimirKralev.
 - CLI: send `set <key> <value>` values for non-model controls exactly as typed, including surrounding whitespace; model selectors are still trimmed. Thanks @marcus-beauregard.
+- Session controls: when a saved config selection fails to replay on reconnect, the error now names the saved key and value and explains how to replace it with `set <key> <value>` or start a new session, including when the agent itself rejects the value; text output adds the recovery command forms. Replay still stops with an error.
 
 ## 0.25.0 - 2026-12-12
 

@@ -310,10 +310,14 @@ function renderAuthRequiredHint(params: RenderableOutputError): string {
 }
 
 export function getTextErrorRemediationHints(params: RenderableOutputError): string[] {
-  const lowerMessage = (preferredAcpErrorDetails(params.acp?.data) ?? params.message).toLowerCase();
+  const lowerMessage = renderedErrorMessage(params).toLowerCase();
 
   if (params.detailCode === "AUTH_REQUIRED") {
     return [renderAuthRequiredHint(params)];
+  }
+
+  if (params.detailCode === "SESSION_CONFIG_OPTION_REPLAY_FAILED") {
+    return [CONFIG_REPLAY_HINT, ...textErrorRuleHints(params, lowerMessage)];
   }
 
   if (params.code === "TIMEOUT") {
@@ -326,8 +330,15 @@ export function getTextErrorRemediationHints(params: RenderableOutputError): str
     return noSessionHints(lowerMessage);
   }
 
+  return textErrorRuleHints(params, lowerMessage);
+}
+
+function textErrorRuleHints(params: RenderableOutputError, lowerMessage: string): string[] {
   return matchingTextErrorRule(params, lowerMessage)?.hints ?? [];
 }
+
+const CONFIG_REPLAY_HINT =
+  "hint: if the agent no longer accepts the saved value, replace it with `acpx <agent> [-s <name>] set <key> <value>` using an advertised value; no command clears one saved selection, so start a fresh session with `acpx <agent> sessions new [--name <name>]` to drop it.";
 
 type TextErrorHintRule = {
   matches: (params: RenderableOutputError, lowerMessage: string) => boolean;
@@ -1026,7 +1037,7 @@ class TextOutputFormatter implements OutputFormatter {
   onError(params: RenderableOutputError): void {
     this.flushThoughtBuffer();
     this.beginSection();
-    const message = preferredAcpErrorDetails(params.acp?.data) ?? params.message;
+    const message = renderedErrorMessage(params);
     this.writeLine(this.formatAnsi(`[error] ${params.code}: ${message}`, "31"));
     for (const hint of getTextErrorRemediationHints(params)) {
       this.writeLine(this.dim(hint));
@@ -1290,7 +1301,7 @@ class QuietOutputFormatter implements OutputFormatter {
   }): void {
     this.flush();
     const qualifier = params.detailCode ? `${params.code} ${params.detailCode}` : params.code;
-    const message = preferredAcpErrorDetails(params.acp?.data) ?? params.message;
+    const message = renderedErrorMessage(params);
     this.stderr.write(`[acpx] error: ${qualifier} ${message.replace(/\r\n?|\n/g, " ")}\n`);
   }
 
@@ -1394,6 +1405,15 @@ class QuietOutputFormatter implements OutputFormatter {
 
     return undefined;
   }
+}
+
+function renderedErrorMessage(
+  params: Pick<RenderableOutputError, "message" | "acp" | "detailCode">,
+): string {
+  if (params.detailCode === "SESSION_CONFIG_OPTION_REPLAY_FAILED") {
+    return params.message;
+  }
+  return preferredAcpErrorDetails(params.acp?.data) ?? params.message;
 }
 
 function preferredAcpErrorDetails(data: unknown): string | undefined {

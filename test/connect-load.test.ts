@@ -1758,7 +1758,7 @@ for (const connection of ["fresh", "load", "resume"] as const) {
           assert.equal(sessionId, connection === "fresh" ? "fresh-session" : "stale-session");
           assert.equal(configId, "reasoning_effort");
           assert.equal(value, "xhigh");
-          throw new Error("config restore rejected");
+          throw new Error("config restore rejected.");
         },
       };
 
@@ -1773,9 +1773,9 @@ for (const connection of ["fresh", "load", "resume"] as const) {
           assert(error instanceof Error);
           assert.equal(error.name, "SessionConfigOptionReplayError");
           assert.equal((error as Error & { retryable?: boolean }).retryable, true);
-          assert.match(
+          assert.equal(
             error.message,
-            /Failed to replay saved session config option reasoning_effort/,
+            `Failed to replay saved session config option reasoning_effort = "xhigh" on ACP session ${connection === "fresh" ? "fresh-session" : "stale-session"}: config restore rejected. If the agent no longer accepts this saved value, every reconnect fails the same way until you replace it: set reasoning_effort to a value the agent advertises, or start a new session.`,
           );
           return true;
         },

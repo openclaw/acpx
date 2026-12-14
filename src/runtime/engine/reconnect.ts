@@ -377,6 +377,16 @@ type PreferenceReplayResult = {
   };
 };
 
+function configReplayFailureMessage(
+  configId: string,
+  value: string,
+  sessionId: string,
+  error: unknown,
+): string {
+  const reason = formatErrorMessage(error).trimEnd();
+  return `Failed to replay saved session config option ${configId} = ${JSON.stringify(value)} on ACP session ${sessionId}: ${reason.endsWith(".") ? reason.slice(0, -1) : reason}. If the agent no longer accepts this saved value, every reconnect fails the same way until you replace it: set ${configId} to a value the agent advertises, or start a new session.`;
+}
+
 async function replayDesiredConfigOptions(params: {
   client: AcpClient;
   record: SessionRecord;
@@ -445,7 +455,7 @@ async function replayDesiredConfigOptions(params: {
     } catch (error) {
       rethrowAuthorityFailure(params.replay, error);
       throw new SessionConfigOptionReplayError(
-        `Failed to replay saved session config option ${configId} on ACP session ${params.sessionId}: ${formatErrorMessage(error)}`,
+        configReplayFailureMessage(configId, value, params.sessionId, error),
         {
           cause: error instanceof Error ? error : undefined,
           retryable: true,
