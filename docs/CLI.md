@@ -45,6 +45,9 @@ acpx [global_options] <agent> sessions [list | new [--name <name>] | ensure [--n
 
 The global `--mcp-config <path>` option loads an external JSON file's `mcpServers` array for the
 invocation, replacing project/global MCP configuration. Relative paths resolve from `--cwd`.
+acpx always forwards stdio servers. It forwards HTTP and SSE servers only when the agent advertises
+the corresponding transport on the current connection. It warns once per connection on stderr,
+naming each skipped server and its transport.
 For a persistent session, close the existing session before switching its MCP config.
 
 `<agent>` can be:

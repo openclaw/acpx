@@ -14,6 +14,7 @@ Repo: https://github.com/openclaw/acpx
 ### Fixes
 
 - Linux: read process identities and descendant tables in an isolated worker instead of forking Node from an embedded host, avoiding resident-memory-scaled event-loop stalls while retaining deadlines and ownership checks. Keep the existing child-process path when Node's Permission Model is active. Thanks @VACInc.
+- ACP: skip MCP transports the agent did not advertise and warn on stderr so unsupported servers no longer prevent sessions from starting or reconnecting.
 
 ## 0.25.0 - 2026-12-12
 
