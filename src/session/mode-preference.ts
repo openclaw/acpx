@@ -39,12 +39,17 @@ export function getDesiredConfigOptions(
   );
 }
 
+/**
+ * Saves a mode the agent accepted as the explicit preference. Acceptance also
+ * makes it the current mode until the agent reports another one.
+ */
 export function setDesiredModeId(record: SessionRecord, modeId: string | undefined): void {
   const acpx = ensureAcpxState(record.acpx);
   const normalized = normalizeModeId(modeId);
 
   if (normalized) {
     acpx.desired_mode_id = normalized;
+    acpx.current_mode_id = normalized;
   } else {
     delete acpx.desired_mode_id;
   }

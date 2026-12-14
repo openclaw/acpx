@@ -113,6 +113,7 @@ Friendly agent names resolve to commands:
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.
 - `qwen` -> `qwen --acp` (Qwen Code, distinct from QwenWork; see the [Qwen Code guide](https://github.com/openclaw/acpx/blob/main/agents/Qwen.md) for text filesystem delegation and native file discovery)
 - `trae` -> `traecli acp serve`
+- `vibe` -> `vibe-acp` (install and authenticate [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md) first)
 - `zeroclaw` -> `zeroclaw acp`
 
 Rules:
@@ -226,6 +227,7 @@ Behavior:
 - `set-mode` mode ids are adapter-defined; unsupported values are rejected by the adapter (often `Invalid params`).
 - On allowed fresh fallback, `set-mode` replaces the old saved mode without replaying it. Other saved settings restore first; the new mode preference is saved only after acceptance.
 - Prompt reconnect uses model metadata received while restoring a saved mode before replaying the selected model, and retains changed or removed model support in the final session metadata.
+- A loaded or resumed session that reports a different current mode gets the `set-mode` choice back before prompting; a mode the agent switched to itself is kept.
 - `set`: calls ACP `session/set_config_option`.
 - A config key named `mode` keeps config-option transport; explicit `set-mode` uses the separate `session/set_mode` control.
 - Current codex-acp releases expose `model` and `reasoning_effort` as separate config options.
