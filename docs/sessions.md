@@ -355,6 +355,21 @@ Close requests ACP `session/close` and marks the host record closed for reset on
 the next ensure. It does not delete that record or promise removal of an agent's
 private session files.
 
+Closed records stay in the store until the host removes them. A store from
+`createFileSessionStore({ stateDir })` applies the `sessions prune` rules to
+its own `<stateDir>/sessions` directory:
+
+```ts
+const store = createFileSessionStore({ stateDir });
+const { pruned, bytesFreed } = await store.prune({ olderThanMs: 30 * 24 * 60 * 60 * 1000 });
+```
+
+`prune()` deletes only closed records whose close time, or last-used time for
+older records, is before the cutoff. Pass `before: Date` or `olderThanMs`;
+omitting both selects every closed record. An invalid date or a negative or
+non-finite age rejects with `ACP_INVALID_RUNTIME_OPTION`. Open records are never removed. Pass
+`dryRun: true` to preview. It does not touch `~/.acpx/sessions`.
+
 ## See also
 
 - [Prompting](prompting.md) — implicit prompt, `prompt`, `exec`, stdin, `--file`, `--no-wait`.

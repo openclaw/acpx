@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { createFileSessionStore, isAcpRuntimeError } from "../src/runtime.js";
 import { writeSessionRecord as persistSessionRecord } from "../src/session/persistence.js";
 import {
   fileExists,
@@ -473,5 +474,57 @@ test("pruneSessions does not count bytes for a file deleted concurrently", async
     const result = await session.pruneSessions({ includeHistory: true });
     assert.equal(result.pruned.length, 1);
     assert.equal(result.bytesFreed, historySize);
+  });
+});
+
+test("createFileSessionStore prunes only old closed records in its own state dir", async () => {
+  await withTempHome(async (homeDir) => {
+    const stateDir = path.join(homeDir, "host-state");
+    const store = createFileSessionStore({ stateDir });
+    const cwd = path.join(homeDir, "workspace");
+    const old = "2026-01-01T00:00:00.000Z";
+    const recent = new Date().toISOString();
+    const record = (acpxRecordId: string, closed: boolean, at: string) =>
+      makeSessionRecord({
+        acpxRecordId,
+        acpSessionId: acpxRecordId,
+        agentCommand: "agent-a",
+        cwd,
+        closed,
+        closedAt: closed ? at : undefined,
+        lastUsedAt: at,
+      });
+    await store.save(record("old-closed", true, old));
+    await store.save(record("old-open", false, old));
+    await store.save(record("recent-closed", true, recent));
+    await writeSessionRecord(homeDir, record("cli-old-closed", true, old));
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const preview = await store.prune({ olderThanMs: dayMs, dryRun: true });
+    assert.deepEqual(
+      preview.pruned.map((entry) => entry.acpxRecordId),
+      ["old-closed"],
+    );
+    assert.ok(await store.load("old-closed"));
+
+    const result = await store.prune({ olderThanMs: dayMs });
+    assert.deepEqual(
+      result.pruned.map((entry) => entry.acpxRecordId),
+      ["old-closed"],
+    );
+    assert.ok(result.bytesFreed > 0);
+    assert.equal(await store.load("old-closed"), undefined);
+    assert.ok(await store.load("old-open"));
+    assert.ok(await store.load("recent-closed"));
+    assert.ok(await fileExists(sessionFilePath(homeDir, "cli-old-closed")));
+
+    for (const options of [
+      { olderThanMs: -1 },
+      { olderThanMs: Number.NaN },
+      { before: new Date("x") },
+    ]) {
+      await assert.rejects(store.prune(options), isAcpRuntimeError);
+    }
+    assert.ok(await store.load("recent-closed"));
   });
 });
