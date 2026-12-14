@@ -878,6 +878,7 @@ class MockAgent implements Agent {
       protocolVersion: PROTOCOL_VERSION,
       authMethods: [],
       agentCapabilities: {
+        mcpCapabilities: { http: true, sse: true },
         ...(this.options.supportsLoadSession ? { loadSession: true } : {}),
         promptCapabilities: {
           image: true,

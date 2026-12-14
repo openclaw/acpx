@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import workerThreads from "node:worker_threads";
 import { QueueConnectionError } from "../src/errors.js";
 import { observeProcessIncarnation } from "../src/process-identity.js";
 import { createSharedAcpRuntime } from "../src/runtime.js";
@@ -413,13 +415,12 @@ for (const uncertainty of ["legacy", "malformed", "incompatible", "query-failure
   test(
     `stale ${uncertainty} owner retains custody with a typed error`,
     { timeout: 20_000 },
-    async () => {
+    async (t) => {
       await withFixtureHome(async () => {
         const sessionId = `uncertain-owner-${uncertainty}`;
         const owner = await startLeaseOwner(sessionId);
         const queryEnv = process.platform === "win32" ? "SystemRoot" : "PATH";
         const previousQueryEnv = process.env[queryEnv];
-        const previousExecPath = process.execPath;
         let socketPath: string | undefined;
         try {
           const recorded = await readQueueOwnerRecord(sessionId);
@@ -447,7 +448,10 @@ for (const uncertainty of ["legacy", "malformed", "incompatible", "query-failure
             // Native helper discovery fails while the already-published owner stays alive.
             process.env[queryEnv] = process.platform === "win32" ? "relative" : "";
             if (process.platform === "linux") {
-              process.execPath = "/proc/self/acpx-missing-identity-helper";
+              t.mock.method(workerThreads, "Worker", () => {
+                throw new Error("identity worker unavailable");
+              });
+              syncBuiltinESMExports();
             }
           }
           await assert.rejects(resolveUsableQueueOwner(sessionId, observed), (error) => {
@@ -462,7 +466,8 @@ for (const uncertainty of ["legacy", "malformed", "incompatible", "query-failure
             assert.equal(await fs.readFile(socketPath, "utf8"), "retained endpoint");
           }
         } finally {
-          process.execPath = previousExecPath;
+          t.mock.restoreAll();
+          syncBuiltinESMExports();
           if (previousQueryEnv === undefined) {
             delete process.env[queryEnv];
           } else {
@@ -515,13 +520,19 @@ test(
       const { tryAcquireQueueOwnerLease, refreshQueueOwnerLease, releaseQueueOwnerLease } = await import(${JSON.stringify(moduleUrl)});
       const key = process.platform === 'win32' ? 'SystemRoot' : 'PATH';
       const previous = process.env[key];
-      const previousExecPath = process.execPath;
-      process.env[key] = '';
-      if (process.platform === 'linux') process.execPath = '/proc/self/acpx-missing-identity-helper';
+       const workers = (await import('node:worker_threads')).default;
+       const { syncBuiltinESMExports } = await import('node:module');
+       const previousWorker = workers.Worker;
+       process.env[key] = '';
+       if (process.platform === 'linux') {
+         workers.Worker = class { constructor() { throw new Error('identity worker unavailable'); } };
+         syncBuiltinESMExports();
+       }
       const lease = await tryAcquireQueueOwnerLease(${JSON.stringify(sessionId)});
       if (!lease || lease.processIdentity) throw new Error('Expected an unverified published lease');
       if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
-      process.execPath = previousExecPath;
+       workers.Worker = previousWorker;
+       syncBuiltinESMExports();
       await refreshQueueOwnerLease(lease, {queueDepth:2});
       onFixtureFinish = () => releaseQueueOwnerLease(lease);
       process.send([process.pid]);

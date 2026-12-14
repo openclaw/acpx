@@ -24,15 +24,17 @@ test("setDesiredModeId creates and clears acpx mode preference state", () => {
   const record = makeSessionRecord();
 
   setDesiredModeId(record, " plan ");
+  // An accepted explicit mode is also the mode the agent is now in.
   assert.deepEqual(record.acpx, {
     desired_mode_id: "plan",
+    current_mode_id: "plan",
   });
 
   setDesiredModeId(record, "   ");
-  assert.deepEqual(record.acpx, {});
+  assert.deepEqual(record.acpx, { current_mode_id: "plan" });
 
   setDesiredModeId(record, undefined);
-  assert.deepEqual(record.acpx, {});
+  assert.deepEqual(record.acpx, { current_mode_id: "plan" });
 });
 
 function makeSessionRecord(): SessionRecord {
