@@ -22,6 +22,7 @@ import {
   type ListSessionsRequest,
   type ListSessionsResponse,
   type LoadSessionResponse,
+  type McpServer,
   type NewSessionResponse,
   type PromptResponse,
   type ReadTextFileRequest,
@@ -431,6 +432,7 @@ export class AcpClient {
   private readonly agentCleanups = new WeakMap<ChildProcess, Promise<void>>();
   private readonly commandProbes = new Set<ChildProcess>();
   private initResult?: InitializeResponse;
+  private mcpSkipWarnedFor?: InitializeResponse;
   private loadedSessionId?: string;
   private eventHandlers: Pick<
     AcpClientOptions,
@@ -1235,6 +1237,26 @@ export class AcpClient {
     );
   }
 
+  private sessionMcpServers(): McpServer[] {
+    const capabilities = this.initResult?.agentCapabilities?.mcpCapabilities;
+    const servers = this.options.mcpServers ?? [];
+    const supported = servers.filter(
+      (server) => !("type" in server) || capabilities?.[server.type] === true,
+    );
+    const skipped = servers.flatMap((server) =>
+      "type" in server && !supported.includes(server) ? [`${server.name} (${server.type})`] : [],
+    );
+    if (skipped.length > 0 && this.mcpSkipWarnedFor !== this.initResult) {
+      this.mcpSkipWarnedFor = this.initResult;
+      if (!this.options.suppressSdkConsoleErrors) {
+        process.stderr.write(
+          `[acpx] Skipped MCP servers whose transport the agent did not advertise: ${skipped.join(", ")}\n`,
+        );
+      }
+    }
+    return supported;
+  }
+
   private sessionMeta(): Record<string, unknown> | undefined {
     const { command, args } = resolveAgentCommandParts(
       this.options.agentCommand,
@@ -1268,7 +1290,7 @@ export class AcpClient {
         () =>
           connection.agent.request(methods.agent.session.new, {
             cwd: sessionCwd,
-            mcpServers: this.options.mcpServers ?? [],
+            mcpServers: this.sessionMcpServers(),
             _meta: this.sessionMeta(),
           }),
         authority,
@@ -1328,7 +1350,7 @@ export class AcpClient {
           connection.agent.request(methods.agent.session.load, {
             sessionId,
             cwd: sessionCwd,
-            mcpServers: this.options.mcpServers ?? [],
+            mcpServers: this.sessionMcpServers(),
             _meta: this.sessionMeta(),
           }),
         options.authority,
@@ -1367,7 +1389,7 @@ export class AcpClient {
         connection.agent.request(methods.agent.session.resume, {
           sessionId,
           cwd: sessionCwd,
-          mcpServers: this.options.mcpServers ?? [],
+          mcpServers: this.sessionMcpServers(),
           _meta: openClaw
             ? {
                 ...this.sessionMeta(),
@@ -1796,7 +1818,7 @@ export class AcpClient {
       connection.agent.request(methods.agent.session.fork, {
         sessionId,
         cwd: sessionCwd,
-        mcpServers: this.options.mcpServers ?? [],
+        mcpServers: this.sessionMcpServers(),
         _meta: this.sessionMeta(),
       }),
     );
