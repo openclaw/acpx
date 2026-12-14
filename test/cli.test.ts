@@ -1897,6 +1897,47 @@ test("set returns an error when agent rejects unsupported session config params"
   });
 });
 
+test("a saved config selection the agent rejects on replay names the selection and its replacement", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    await fs.writeFile(
+      path.join(homeDir, ".acpx", "config.json"),
+      `${JSON.stringify({ agents: { codex: { command: MOCK_AGENT_WITH_SET_CONFIG_INVALID_PARAMS } } })}\n`,
+      "utf8",
+    );
+    await writeSessionRecord(homeDir, {
+      acpxRecordId: "stale-config-replay",
+      acpSessionId: "stale-config-replay",
+      agentCommand: MOCK_AGENT_WITH_SET_CONFIG_INVALID_PARAMS,
+      cwd,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      lastUsedAt: "2026-01-01T00:00:00.000Z",
+      closed: false,
+      acpx: { desired_config_options: { reasoning_effort: "xhigh" } },
+    });
+
+    const text = await runCli(["--cwd", cwd, "codex", "prompt", "hi"], homeDir);
+    assert.equal(text.code, 1, text.stdout + text.stderr);
+    const output = text.stdout + text.stderr;
+    assert.match(output, /saved session config option reasoning_effort = "xhigh"/);
+    assert.match(output, /replace it with `acpx <agent> \[-s <name>\] set <key> <value>`/);
+
+    const json = await runCli(["--cwd", cwd, "--format", "json", "codex", "prompt", "hi"], homeDir);
+    assert.equal(json.code, 1, json.stdout + json.stderr);
+    const replayError = json.stdout
+      .trim()
+      .split("\n")
+      .map(
+        (line) => JSON.parse(line) as { id?: unknown; error?: { data?: { detailCode?: string } } },
+      )
+      .filter((line) => line.error?.data?.detailCode === "SESSION_CONFIG_OPTION_REPLAY_FAILED");
+    assert.equal(replayError.length, 1, json.stdout);
+    assert.equal(replayError[0]?.id, null);
+  });
+});
+
 test("--ttl flag is parsed for sessions commands", async () => {
   await withTempHome(async (homeDir) => {
     const ok = await runCli(["--ttl", "30", "--format", "json", "sessions", "--local"], homeDir);

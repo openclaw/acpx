@@ -583,6 +583,22 @@ test("text and quiet formatters prefer nonempty ACP details then provider messag
   }
 });
 
+test("config replay failures render the acpx message instead of the agent's details", () => {
+  const message =
+    'Failed to replay saved session config option effort = "xhigh" on ACP session s: Agent rejected session/set_config_option: Invalid params.';
+  for (const format of ["text", "quiet"] as const) {
+    const writer = new CaptureWriter();
+    const formatter = createOutputFormatter(format, { stdout: writer, stderr: writer });
+    formatter.onError({
+      code: "RUNTIME",
+      detailCode: "SESSION_CONFIG_OPTION_REPLAY_FAILED",
+      message,
+      acp: { code: -32603, message: "Internal error", data: { details: "Invalid params" } },
+    });
+    assert.ok(writer.toString().includes(message), `${format}: ${writer.toString()}`);
+  }
+});
+
 test("text remediation hints cover missing session and ACP runtime failures", () => {
   assert.deepEqual(getTextErrorRemediationHints({ code: "NO_SESSION", message: "No session" }), [
     "hint: the saved ACP session is missing or stale; start a fresh session with `acpx <agent> sessions new`, then retry.",
@@ -604,6 +620,18 @@ test("text remediation hints cover missing session and ACP runtime failures", ()
     }),
     [
       "hint: the provider appears rate-limited; retry later, switch model, or check provider quota/billing.",
+    ],
+  );
+  assert.deepEqual(
+    getTextErrorRemediationHints({
+      code: "RUNTIME",
+      detailCode: "SESSION_CONFIG_OPTION_REPLAY_FAILED",
+      message:
+        'Failed to replay saved session config option llm = "old-model" on ACP session s: Cannot apply --model "old-model": the ACP agent did not advertise that model.',
+      origin: "acp",
+    }),
+    [
+      "hint: if the agent no longer accepts the saved value, replace it with `acpx <agent> [-s <name>] set <key> <value>` using an advertised value; no command clears one saved selection, so start a fresh session with `acpx <agent> sessions new [--name <name>]` to drop it.",
     ],
   );
   assert.deepEqual(

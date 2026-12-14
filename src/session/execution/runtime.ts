@@ -162,7 +162,9 @@ function markOutputAlreadyEmitted(error: unknown, outputAlreadyEmitted: boolean)
   if (!error || typeof error !== "object") {
     return;
   }
-  (error as { outputAlreadyEmitted?: boolean }).outputAlreadyEmitted = outputAlreadyEmitted;
+  (error as { outputAlreadyEmitted?: boolean }).outputAlreadyEmitted =
+    outputAlreadyEmitted &&
+    (error as { detailCode?: unknown }).detailCode !== "SESSION_CONFIG_OPTION_REPLAY_FAILED";
 }
 
 async function runWithOptionalInterrupt<T>(options: {
