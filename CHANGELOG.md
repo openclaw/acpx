@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.26.0 - 2026-12-14
+
+**Highlights:** Run Mistral Vibe with `acpx vibe`, configure per-agent environments, receive session compaction updates, and give embedded hosts more control over session storage and recovery.
+
 ### Changes
 
 - ACP: advertise `clientCapabilities.session.compaction`, so agents report context compaction as `compaction_update` and `compaction_summary_chunk`. Embedded runtimes receive them as `status` events with a `compaction` field (progress and summary text), and text output prints `[compaction]` lines. Thanks @szavadsky.
