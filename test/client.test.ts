@@ -1230,6 +1230,90 @@ for (const scenario of [
   });
 }
 
+test("AcpClient negotiates MCP transports again on each connection", async (t) => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-mcp-"));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const peer = `
+    const fs = require('node:fs');
+    const mcpCapabilities = JSON.parse(fs.readFileSync('capabilities.json', 'utf8'));
+    const agentCapabilities = { loadSession: true, sessionCapabilities: { resume: {}, fork: {} } };
+    if (mcpCapabilities) agentCapabilities.mcpCapabilities = mcpCapabilities;
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method, params } = JSON.parse(line);
+      if (id == null) return;
+      let result = {};
+      if (method === 'initialize') result = { protocolVersion: 1, agentCapabilities };
+      else if (method === 'session/prompt') result = { stopReason: 'end_turn' };
+      else {
+        const servers = params.mcpServers;
+        const unsupported = servers.find(s => s.type && !mcpCapabilities?.[s.type]);
+        if (unsupported) {
+          const error = { code: -32602, message: 'Unsupported MCP transport: ' + unsupported.type };
+          console.log(JSON.stringify({ jsonrpc: '2.0', id, error }));
+          return;
+        }
+        fs.appendFileSync('wire', JSON.stringify([method, servers]) + '\\n');
+        if (method === 'session/new' || method === 'session/fork') result.sessionId = 'test';
+      }
+      console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+    });`;
+  const stdio = { name: "local", command: "tool", args: [], env: [] };
+  const http = {
+    type: "http" as const,
+    name: "remote",
+    url: "https://example.invalid/mcp",
+    headers: [{ name: "X-Fixture", value: "synthetic" }],
+  };
+  const sse = { ...http, type: "sse" as const, name: "events" };
+  const client = makeClient({
+    cwd,
+    agentCommand: process.execPath,
+    agentArgv: [process.execPath, "-e", peer],
+    mcpServers: [http, stdio, sse],
+  });
+  t.after(() => client.close());
+  const warnings: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (chunk: string | Uint8Array, ...rest: unknown[]) => {
+    if (String(chunk).includes("MCP servers")) {
+      warnings.push(String(chunk));
+      return true;
+    }
+    return (write as (...args: unknown[]) => boolean)(chunk, ...rest);
+  });
+  for (const [caps, expected, warning] of [
+    [null, [stdio], "remote (http), events (sse)"],
+    [{ http: true, sse: true }, [http, stdio, sse], undefined],
+    [{ http: false, sse: true }, [stdio, sse], "remote (http)"],
+    [{ http: true }, [http, stdio], "events (sse)"],
+  ] as const) {
+    warnings.length = 0;
+    await fs.writeFile(path.join(cwd, "capabilities.json"), JSON.stringify(caps));
+    await fs.writeFile(path.join(cwd, "wire"), "");
+    await client.start();
+    const { sessionId } = await client.createSession();
+    assert.equal((await client.prompt(sessionId, "hello")).stopReason, "end_turn");
+    await client.loadSession(sessionId);
+    await client.resumeSession(sessionId);
+    await client.forkSession(sessionId);
+    await client.close();
+    const wire = await fs.readFile(path.join(cwd, "wire"), "utf8");
+    assert.deepEqual(
+      wire
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+      ["new", "load", "resume", "fork"].map((method) => [`session/${method}`, expected]),
+    );
+    assert.deepEqual(
+      warnings,
+      warning
+        ? [`[acpx] Skipped MCP servers whose transport the agent did not advertise: ${warning}\n`]
+        : [],
+    );
+  }
+});
+
 for (const method of ["load", "resume"] as const) {
   test(`AcpClient ${method} preserves Claude setting isolation and session metadata`, async (t) => {
     pinClaudeUserSettingsOptOut(t);
@@ -1329,7 +1413,7 @@ for (const scenario of [
       });
       asInternals(fixture.client).initResult = { agentCapabilities: scenario.agentCapabilities };
       const cwd = path.resolve("/tmp/acpx-client-meta");
-      const pending = fixture.track(
+      const pending = fixture.track<unknown>(
         method === "new"
           ? fixture.client.createSession(cwd)
           : method === "load"

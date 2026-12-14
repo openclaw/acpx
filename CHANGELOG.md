@@ -10,7 +10,15 @@ Repo: https://github.com/openclaw/acpx
 
 - ACP: advertise `clientCapabilities.session.compaction`, so agents report context compaction as `compaction_update` and `compaction_summary_chunk`. Embedded runtimes receive them as `status` events with a `compaction` field (progress and summary text), and text output prints `[compaction]` lines. Thanks @szavadsky.
 - Config: let a configured agent run with its own environment through optional `envAllow`, `envBlock`, and `env` keys in its `agents` entry, so it can be limited to listed inherited variables, drop specific ones, and receive its own values without putting credentials in its command. Thanks @hudson-ai.
+- Embedded runtime: add `prune({ before, olderThanMs, dryRun })` to the store returned by `createFileSessionStore()`, so hosts can remove closed records from their own state directory with the same rules as `sessions prune`. Open records are never removed.
 - Agents: add `acpx vibe` for Mistral Vibe via `vibe-acp`. If you relied on a literal `vibe` executable, use `acpx --agent vibe` or [configure an override](agents/Vibe.md#upgrading-from-a-custom-command) to keep accessing its sessions. Thanks @angristan.
+
+### Fixes
+
+- Session controls: restore a mode chosen with `set-mode` when a loaded or resumed session reports a different mode, before the saved model and configuration, while keeping a mode the agent switched to on its own.
+- Linux: read process identities and descendant tables in an isolated worker instead of forking Node from an embedded host, avoiding resident-memory-scaled event-loop stalls while retaining deadlines and ownership checks. Keep the existing child-process path when Node's Permission Model is active. Thanks @VACInc.
+- ACP: skip MCP transports the agent did not advertise and warn on stderr so unsupported servers no longer prevent sessions from starting or reconnecting.
+- CLI: label the session-created banner of `sessions new` and `sessions ensure` as `custom command (--agent)` under `--agent`, instead of naming the default agent the command does not run. Thanks @KrasimirKralev.
 
 ## 0.25.0 - 2026-12-12
 

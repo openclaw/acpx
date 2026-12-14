@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import childProcess, { ChildProcess, type ExecFileOptions } from "node:child_process";
-import { once } from "node:events";
+import { ChildProcess } from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import test, { type TestContext } from "node:test";
 import { runInNewContext } from "node:vm";
+import workerThreads, { type WorkerOptions } from "node:worker_threads";
 import { ProcessDescendants } from "../src/acp/process-descendants.js";
 import {
   compareProcessBirthIdentity,
@@ -107,8 +108,16 @@ function procObservation(): Record<string, unknown> {
 function linuxQuery(t: TestContext) {
   const platform = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { value: "linux" });
-  const state = { observation: procObservation(), error: null as Error | null, dead: false };
-  const queries: Array<{ command: string; args: readonly string[]; options: ExecFileOptions }> = [];
+  const state = {
+    observation: procObservation(),
+    error: null as Error | null,
+    dead: false,
+    hang: false,
+    exit: false,
+  };
+  const queries: Array<{ source: string; options: WorkerOptions }> = [];
+  const terminated: EventEmitter[] = [];
+  const lifecycle: string[] = [];
   t.mock.method(process, "kill", (pid: number, signal?: string | number) => {
     assert.equal(signal, 0, "identity observations must not send termination signals");
     if (pid === fixturePid && state.dead) {
@@ -116,16 +125,35 @@ function linuxQuery(t: TestContext) {
     }
     return true;
   });
-  t.mock.method(childProcess, "execFile", ((
-    command: string,
-    args: readonly string[],
-    options: ExecFileOptions,
-    callback: (error: Error | null, stdout: string, stderr: string) => void,
-  ) => {
-    queries.push({ command, args, options });
-    queueMicrotask(() => callback(state.error, JSON.stringify(state.observation), ""));
-    return new ChildProcess();
-  }) as typeof childProcess.execFile);
+  class QueryWorker extends EventEmitter {
+    constructor(source: string, options: WorkerOptions) {
+      super();
+      queries.push({ source, options });
+      queueMicrotask(() => {
+        if (state.hang) {
+          return;
+        }
+        if (state.error) {
+          this.emit("error", state.error);
+        } else if (state.exit) {
+          this.emit("exit", 1);
+        } else {
+          this.emit("message", JSON.stringify(state.observation));
+        }
+      });
+    }
+    unref() {
+      lifecycle.push("unref");
+    }
+    async terminate() {
+      lifecycle.push("terminate");
+      terminated.push(this);
+      return 0;
+    }
+  }
+  t.mock.method(workerThreads, "Worker", function (source: string, options: WorkerOptions) {
+    return new QueryWorker(source, options);
+  });
   syncBuiltinESMExports();
   t.after(() => {
     t.mock.restoreAll();
@@ -134,7 +162,7 @@ function linuxQuery(t: TestContext) {
       Object.defineProperty(process, "platform", platform);
     }
   });
-  return { state, queries };
+  return { state, queries, terminated, lifecycle };
 }
 
 test("Linux persisted identity keeps exact ticks and validates its entire observation scope", () => {
@@ -197,10 +225,11 @@ test("Linux queries parse raw stat ticks after the final comm delimiter and igno
   assert.equal(await observeProcessIncarnation(fixturePid, identity), "matching");
   assert.equal(fixture.queries.length, 3, "foreign process observations are never cached");
   const query = fixture.queries[0];
-  assert.equal(query.command, process.execPath);
-  assert.deepEqual(query.args.slice(-2), [String(fixturePid), String(process.pid)]);
-  assert.equal(query.options.env?.NODE_OPTIONS, "");
-  assert.equal(query.options.maxBuffer, 8_192);
+  assert.equal(query.options.eval, true);
+  assert.deepEqual(query.options.workerData, [String(fixturePid), String(process.pid), []]);
+  assert.deepEqual(query.options.execArgv, []);
+  assert.equal((query.options.env as NodeJS.ProcessEnv).NODE_OPTIONS, "");
+  assert.equal(fixture.terminated.length, 3);
 });
 
 test("Linux query failures and malformed proc views remain unknown without a ps fallback", async (t) => {
@@ -226,7 +255,26 @@ test("Linux query failures and malformed proc views remain unknown without a ps 
   fixture.state.observation = procObservation();
   fixture.state.error = Object.assign(new Error("proc access denied"), { code: "EACCES" });
   assert.equal(await observeProcessIncarnation(fixturePid, identity), "unknown");
-  assert(fixture.queries.every((query) => query.command === process.execPath));
+  assert.equal(fixture.terminated.length, fixture.queries.length);
+});
+
+test("Linux worker timeout, early exit, and oversized replies retain uncertainty and terminate", async (t) => {
+  const fixture = linuxQuery(t);
+  fixture.state.hang = true;
+  assert.deepEqual(await probeProcessIdentity(fixturePid, 5), { state: "unknown" });
+  fixture.state.hang = false;
+  fixture.state.exit = true;
+  await assert.rejects(readProcessTable(100), /exited without a result/);
+  fixture.state.exit = false;
+  fixture.state.observation = { ...procObservation(), padding: "x".repeat(8192) };
+  assert.deepEqual(await probeProcessIdentity(fixturePid), { state: "unknown" });
+  fixture.state.observation = processTable();
+  assert.equal((await readProcessTable(100)).size, 1);
+  assert.equal(fixture.terminated.length, 4);
+  assert.deepEqual(
+    fixture.lifecycle,
+    Array.from({ length: 4 }, () => ["terminate", "unref"]).flat(),
+  );
 });
 
 test("Linux observation validates saved scope before accepting local ESRCH", async (t) => {
@@ -286,41 +334,44 @@ test("Linux alive observations allow only same-scope tick mismatch or an earlier
 test("Linux helper treats only missing time-namespace support as a shared explicit scope", async (t) => {
   const fixture = linuxQuery(t);
   await probeProcessIdentity(fixturePid);
-  const source = fixture.queries[0].args[2];
+  const source = fixture.queries[0].source;
   for (const timeError of ["ENOENT", "EACCES"]) {
     let output = "";
     const helperProcess = {
-      argv: ["node", String(fixturePid), String(process.pid)],
       pid: helperPid,
-      ppid: process.pid,
       exitCode: 0,
-      stdout: {
-        write: (value: string) => {
-          output += value;
-        },
-      },
     };
     const proc = {
-      readFile: async (file: string) => {
+      readFileSync: (file: string) => {
         if (file.endsWith("boot_id")) {
           return identity.bootId;
         }
         return stat(file === "/proc/self/stat" ? helperPid : fixturePid);
       },
-      readlink: async (file: string) => {
+      readlinkSync: (file: string) => {
         if (file.endsWith("/time")) {
           throw Object.assign(new Error(timeError), { code: timeError });
         }
         return identity.pidNamespace;
       },
     };
-    await (runInNewContext(source, {
+    runInNewContext(source, {
       process: helperProcess,
       require: (module: string) => {
-        assert.equal(module, "node:fs/promises");
+        if (module === "node:worker_threads") {
+          return {
+            workerData: [String(fixturePid), String(process.pid), []],
+            parentPort: {
+              postMessage: (value: string) => {
+                output = value;
+              },
+            },
+          };
+        }
+        assert.equal(module, "node:fs");
         return proc;
       },
-    }) as Promise<void>);
+    });
     if (timeError === "ENOENT") {
       fixture.state.observation = JSON.parse(output) as Record<string, unknown>;
       assert.deepEqual(await probeProcessIdentity(fixturePid), {
@@ -338,28 +389,21 @@ test("Linux table helper bounds sequential reads and requires access only to wit
   const fixture = linuxQuery(t);
   fixture.state.observation = processTable();
   await readProcessTable(100);
-  const source = fixture.queries[0].args[2];
+  const source = fixture.queries[0].source;
   for (const failure of [undefined, "ENOENT", "EACCES", "EPERM", "EIO", "oversize"]) {
     let output = "";
     let active = 0;
     let peak = 0;
     let closed = 0;
     const helperProcess = {
-      argv: ["node", "all", String(process.pid), JSON.stringify([fixturePid])],
       pid: helperPid,
-      ppid: process.pid,
       exitCode: 0,
-      stdout: {
-        write: (value: string) => {
-          output += value;
-        },
-      },
     };
     const proc = {
-      readdir: async () => [String(fixturePid + 1), "self", String(fixturePid)],
-      readlink: async (file: string) =>
+      readdirSync: () => [String(fixturePid + 1), "self", String(fixturePid)],
+      readlinkSync: (file: string) =>
         file.endsWith("/time") ? identity.timeNamespace : identity.pidNamespace,
-      readFile: async (file: string) => {
+      readFileSync: (file: string) => {
         if (file.endsWith("boot_id")) {
           return identity.bootId;
         }
@@ -369,7 +413,6 @@ test("Linux table helper bounds sequential reads and requires access only to wit
         active += 1;
         peak = Math.max(peak, active);
         try {
-          await Promise.resolve();
           if (file === `/proc/${fixturePid + 1}/stat`) {
             throw Object.assign(new Error("foreign access denied"), { code: "EACCES" });
           }
@@ -384,26 +427,35 @@ test("Linux table helper bounds sequential reads and requires access only to wit
           active -= 1;
         }
       },
-      open: async (file: string) => ({
-        read: async (buffer: Buffer, offset: number, length: number) => {
-          assert.equal(length, file.endsWith("auxv") ? 4096 : 6);
-          const clock = processClock();
-          const value = Buffer.from(file.endsWith("auxv") ? clock.auxv : clock.elf, "base64");
-          return { bytesRead: value.copy(buffer, offset) };
-        },
-        close: async () => {
-          closed += 1;
-        },
-      }),
+      openSync: (file: string) => file,
+      readSync: (file: string, buffer: Buffer, offset: number, length: number) => {
+        assert.equal(length, file.endsWith("auxv") ? 4096 : 6);
+        const clock = processClock();
+        const value = Buffer.from(file.endsWith("auxv") ? clock.auxv : clock.elf, "base64");
+        return value.copy(buffer, offset);
+      },
+      closeSync: () => {
+        closed += 1;
+      },
     };
-    await (runInNewContext(source, {
+    runInNewContext(source, {
       process: helperProcess,
       Buffer,
       require: (module: string) => {
-        assert.equal(module, "node:fs/promises");
+        if (module === "node:worker_threads") {
+          return {
+            workerData: ["all", String(process.pid), [fixturePid]],
+            parentPort: {
+              postMessage: (value: string) => {
+                output = value;
+              },
+            },
+          };
+        }
+        assert.equal(module, "node:fs");
         return proc;
       },
-    }) as Promise<void>);
+    });
     assert.equal(peak, 1, "target proc reads must never fan out concurrently");
     if (!failure || failure === "ENOENT") {
       assert.equal(helperProcess.exitCode, 0);
@@ -445,12 +497,10 @@ test("Linux tables keep scoped raw ticks with native-width and native-endian clo
     }
   }
   assert.equal(fixture.queries.length, 4, "each table capture uses exactly one helper");
-  assert.ok(fixture.queries.every((query) => query.command === process.execPath));
-  assert.equal(fixture.queries[0].options.maxBuffer, 32 * 1024 * 1024);
-  assert.deepEqual(fixture.queries[0].args.slice(-3), [
+  assert.deepEqual(fixture.queries[0].options.workerData, [
     "all",
     String(process.pid),
-    JSON.stringify([fixturePid]),
+    [fixturePid],
   ]);
 });
 
@@ -500,7 +550,7 @@ test("Linux descendants preserve custody across clock steps and stop requiring a
     return true;
   });
   assert.equal(await descendants.capture(), true);
-  assert.deepEqual(JSON.parse(fixture.queries[0].args.at(-1)!), [fixturePid]);
+  assert.deepEqual(fixture.queries[0].options.workerData[2], [fixturePid]);
 
   Object.assign(root, { exitCode: 0 });
   root.emit("exit", 0, null);
@@ -509,7 +559,7 @@ test("Linux descendants preserve custody across clock steps and stop requiring a
   await descendants.signal("SIGTERM", 100);
   assert.deepEqual(signals, [leafPid]);
   assert.deepEqual(
-    JSON.parse(fixture.queries[1].args.at(-1)!),
+    fixture.queries[1].options.workerData[2],
     [leafPid],
     "an inaccessible reused root PID must not invalidate the remaining custody",
   );
@@ -720,32 +770,22 @@ test(
 );
 
 test(
-  "native Linux timed-out identity helpers eventually exit without accumulating children",
+  "native Linux timed-out identity workers eventually exit without accumulating threads",
   { skip: process.platform !== "linux", timeout: 10_000 },
   async (t) => {
-    const execute = childProcess.execFile.bind(childProcess);
-    const children: Array<{ child: ChildProcess; closed: Promise<unknown> }> = [];
-    t.mock.method(childProcess, "execFile", ((
-      command: string,
-      _args: readonly string[],
-      options: ExecFileOptions,
-      callback: (error: Error | null, stdout: string, stderr: string) => void,
-    ) => {
-      const child = execute(
-        command,
-        ["-e", "setInterval(() => {}, 1000)"],
-        { ...options, encoding: "utf8" },
-        callback,
-      );
-      children.push({ child, closed: once(child, "close") });
-      return child;
-    }) as typeof childProcess.execFile);
+    const NativeWorker = workerThreads.Worker;
+    const workers: Array<{ worker: workerThreads.Worker; closed: Promise<unknown> }> = [];
+    t.mock.method(workerThreads, "Worker", function (_source: string, options: WorkerOptions) {
+      const worker = new NativeWorker("setInterval(() => {}, 1000)", options);
+      workers.push({ worker, closed: once(worker, "exit") });
+      return worker;
+    });
     syncBuiltinESMExports();
     try {
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const started = performance.now();
         assert.deepEqual(await probeProcessIdentity(process.pid, 25), { state: "unknown" });
-        const { child, closed } = children[attempt];
+        const { worker, closed } = workers[attempt];
         await Promise.race([
           closed,
           new Promise((_, reject) => {
@@ -756,17 +796,15 @@ test(
             void closed.finally(() => clearTimeout(timer));
           }),
         ]);
-        assert.equal(child.signalCode, "SIGKILL");
+        assert.equal(worker.threadId, -1);
         t.diagnostic(
           `timed-out helper fully closed after ${Math.round(performance.now() - started)}ms`,
         );
       }
-      assert(children.every(({ child }) => child.signalCode === "SIGKILL"));
+      assert(workers.every(({ worker }) => worker.threadId === -1));
     } finally {
-      for (const { child, closed } of children) {
-        if (child.exitCode == null && child.signalCode == null) {
-          child.kill("SIGKILL");
-        }
+      for (const { worker, closed } of workers) {
+        await worker.terminate();
         await closed;
       }
       t.mock.restoreAll();

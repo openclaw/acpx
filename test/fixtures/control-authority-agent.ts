@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -16,7 +16,16 @@ if (!directory || !route) {
   throw new Error("Expected barrier directory and model route");
 }
 let model = "default-model";
-let mode = "auto";
+// Each process starts in "auto" unless the agent is told to remember its mode across loads.
+const rememberedMode = path.join(directory, "remembered-mode");
+let mode =
+  existsSync(path.join(directory, "remember-mode")) && existsSync(rememberedMode)
+    ? readFileSync(rememberedMode, "utf8")
+    : "auto";
+function setMode(next: string) {
+  mode = next;
+  writeFileSync(rememberedMode, next);
+}
 let effort = "low";
 let controlCount = 0;
 let effortReady = true;
@@ -145,6 +154,25 @@ const agent: Agent = {
     return sessionState();
   },
   async prompt({ sessionId, prompt }) {
+    const switched = prompt.find(
+      (part) => part.type === "text" && part.text.startsWith("switch-mode "),
+    );
+    if (switched?.type === "text") {
+      // The agent changes its own mode, as when it leaves plan mode, and reports it.
+      setMode(switched.text.slice("switch-mode ".length));
+      await connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "current_mode_update", currentModeId: mode },
+      });
+      return { stopReason: "end_turn" };
+    }
+    if (prompt.some((part) => part.type === "text" && part.text === "report-mode")) {
+      await connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: mode } },
+      });
+      return { stopReason: "end_turn" };
+    }
     if (prompt.some((part) => part.type === "text" && part.text === "report-effort")) {
       await connection.sessionUpdate({
         sessionId,
@@ -205,7 +233,7 @@ const agent: Agent = {
       ) {
         throw RequestError.invalidParams({ modeId });
       }
-      mode = modeId;
+      setMode(modeId);
     });
     return {};
   },
