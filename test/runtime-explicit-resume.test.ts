@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createAcpRuntime, createAgentRegistry } from "../src/runtime.js";
+import { runtimeStatusFromRecord } from "../src/runtime/engine/status.js";
 import { InMemorySessionStore } from "./runtime-test-helpers.js";
 
 const peer = fileURLToPath(new URL("./fixtures/control-authority-agent.js", import.meta.url));
@@ -136,6 +137,32 @@ for (const operation of ["control", "prompt"] as const) {
     }
   });
 }
+
+test("status reports whether a session record was created fresh or attached by resume", async (t) => {
+  const f = await fixture(t);
+  const attached = await f.runtime.ensureSession({
+    ...f.input,
+    sessionKey: "attached",
+    resumeSessionId: f.original.backendSessionId,
+  });
+  assert.equal(attached.backendSessionId, f.original.backendSessionId);
+  assert.equal((await f.runtime.getStatus({ handle: attached })).sessionOrigin, "resume");
+  assert.equal((await f.runtime.getStatus({ handle: f.original })).sessionOrigin, "new");
+  const reattached = await f.runtime.ensureSession({
+    ...f.input,
+    sessionKey: "attached",
+    resumeSessionId: f.original.backendSessionId,
+  });
+  assert.equal(reattached.acpxRecordId, attached.acpxRecordId);
+  assert.equal((await f.runtime.getStatus({ handle: reattached })).sessionOrigin, "resume");
+  const reused = await f.attach();
+  assert.equal(reused.acpxRecordId, f.original.acpxRecordId);
+  assert.equal((await f.runtime.getStatus({ handle: reused })).sessionOrigin, "new");
+  await f.restart();
+  assert.equal((await f.runtime.getStatus({ handle: attached })).sessionOrigin, "resume");
+  const legacy = runtimeStatusFromRecord({ ...f.before, acpx: {} });
+  assert.equal("sessionOrigin" in legacy, false);
+});
 
 test("explicit reconnect replays omitted model and effort without replacing projection", async (t) => {
   const f = await fixture(t);
