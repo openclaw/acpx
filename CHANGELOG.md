@@ -13,6 +13,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Session controls: restore a mode chosen with `set-mode` when a loaded or resumed session reports a different mode, before the saved model and configuration, while keeping a mode the agent switched to on its own.
 - Linux: read process identities and descendant tables in an isolated worker instead of forking Node from an embedded host, avoiding resident-memory-scaled event-loop stalls while retaining deadlines and ownership checks. Keep the existing child-process path when Node's Permission Model is active. Thanks @VACInc.
 
 ## 0.25.0 - 2026-12-12
