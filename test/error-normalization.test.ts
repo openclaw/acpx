@@ -10,6 +10,8 @@ import {
   PermissionPromptUnavailableError,
   QueueConnectionError,
   AuthPolicyError,
+  SessionNotFoundError,
+  SessionResolutionError,
 } from "../src/errors.js";
 
 test("normalizeOutputError preserves spawn ENOENT as an additive detail", () => {
@@ -75,6 +77,17 @@ test("normalizeOutputError maps ACP resource not found errors to NO_SESSION", ()
     },
   });
   assert.equal(isAcpResourceNotFoundError(error), true);
+});
+
+test("local session lookup errors keep their code whatever the user-chosen name says", () => {
+  for (const name of ["plain", "unknown session", "session abc not found", "resource not found"]) {
+    const normalized = normalizeOutputError(
+      new SessionResolutionError(`No named session "${name}" for cwd /work and agent codex`),
+      { origin: "cli" },
+    );
+    assert.equal(normalized.code, "RUNTIME", name);
+  }
+  assert.equal(normalizeOutputError(new SessionNotFoundError("abc")).code, "NO_SESSION");
 });
 
 test("isAcpResourceNotFoundError recognizes session-not-found hints in nested errors", () => {

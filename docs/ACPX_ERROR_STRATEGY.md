@@ -73,6 +73,7 @@ JSON-RPC response; the CLI does not emit a separate `type: "error"` envelope.
 ## Top-level `acpx` codes
 
 - `NO_SESSION`: session missing/invalid (including ACP resource-not-found).
+  A local lookup that finds no saved session for the requested name or cwd (`sessions show`, `history`, `close`, `watch`) stays `RUNTIME`; its message carries user-chosen text, so it is never matched as session-not-found.
 - `TIMEOUT`: local timeout wrappers fired.
 - `PERMISSION_DENIED`: permission request denied/cancelled by policy/user.
 - `PERMISSION_PROMPT_UNAVAILABLE`: non-interactive prompt policy is `fail` and prompt cannot be shown.
