@@ -1,3 +1,4 @@
+import type { AgentCapabilities } from "@agentclientprotocol/sdk";
 import { CopilotAcpUnsupportedError } from "../errors.js";
 import { readWindowsEnvValue, resolveWindowsExecutablePath } from "../spawn-command-options.js";
 import { type AcpClientOptions } from "../types.js";
@@ -354,6 +355,19 @@ export function advertisesAntigravitySystemPromptAppend(
     | null
     | undefined;
   return antigravity?.systemPrompt?.append === true;
+}
+
+export function acceptsMcpTransport(
+  agentCapabilities: AgentCapabilities | null | undefined,
+  type: keyof NonNullable<AgentCapabilities["mcpCapabilities"]>,
+): boolean {
+  const { mcpCapabilities, _meta }: AgentCapabilities = agentCapabilities ?? {};
+  const advertised = mcpCapabilities?.[type];
+  if (advertised !== undefined || type !== "http") {
+    return advertised === true;
+  }
+  const antigravity = _meta?.antigravity;
+  return typeof antigravity === "object" && antigravity !== null;
 }
 
 export function withAntigravitySystemPrompt(

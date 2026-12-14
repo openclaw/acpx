@@ -1238,6 +1238,8 @@ test("AcpClient negotiates MCP transports again on each connection", async (t) =
     const mcpCapabilities = JSON.parse(fs.readFileSync('capabilities.json', 'utf8'));
     const agentCapabilities = { loadSession: true, sessionCapabilities: { resume: {}, fork: {} } };
     if (mcpCapabilities) agentCapabilities.mcpCapabilities = mcpCapabilities;
+    const meta = JSON.parse(fs.readFileSync('meta.json', 'utf8'));
+    if (meta) agentCapabilities._meta = meta;
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       const { id, method, params } = JSON.parse(line);
       if (id == null) return;
@@ -1246,7 +1248,7 @@ test("AcpClient negotiates MCP transports again on each connection", async (t) =
       else if (method === 'session/prompt') result = { stopReason: 'end_turn' };
       else {
         const servers = params.mcpServers;
-        const unsupported = servers.find(s => s.type && !mcpCapabilities?.[s.type]);
+        const unsupported = servers.find(s => s.type && !mcpCapabilities?.[s.type] && !(meta?.antigravity && s.type === 'http' && mcpCapabilities?.http === undefined));
         if (unsupported) {
           const error = { code: -32602, message: 'Unsupported MCP transport: ' + unsupported.type };
           console.log(JSON.stringify({ jsonrpc: '2.0', id, error }));
@@ -1281,14 +1283,20 @@ test("AcpClient negotiates MCP transports again on each connection", async (t) =
     }
     return (write as (...args: unknown[]) => boolean)(chunk, ...rest);
   });
-  for (const [caps, expected, warning] of [
-    [null, [stdio], "remote (http), events (sse)"],
-    [{ http: true, sse: true }, [http, stdio, sse], undefined],
-    [{ http: false, sse: true }, [stdio, sse], "remote (http)"],
-    [{ http: true }, [http, stdio], "events (sse)"],
+  const antigravity = {
+    antigravity: { tier: "free", systemPrompt: { append: true }, autoReview: false },
+  };
+  for (const [caps, expected, warning, meta] of [
+    [null, [stdio], "remote (http), events (sse)", null],
+    [{ http: true, sse: true }, [http, stdio, sse], undefined, null],
+    [{ http: false, sse: true }, [stdio, sse], "remote (http)", null],
+    [{ http: true }, [http, stdio], "events (sse)", null],
+    [null, [http, stdio], "events (sse)", antigravity],
+    [{ http: false }, [stdio], "remote (http), events (sse)", antigravity],
   ] as const) {
     warnings.length = 0;
     await fs.writeFile(path.join(cwd, "capabilities.json"), JSON.stringify(caps));
+    await fs.writeFile(path.join(cwd, "meta.json"), JSON.stringify(meta));
     await fs.writeFile(path.join(cwd, "wire"), "");
     await client.start();
     const { sessionId } = await client.createSession();
