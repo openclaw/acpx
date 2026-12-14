@@ -10,6 +10,7 @@ Repo: https://github.com/openclaw/acpx
 
 - ACP: advertise `clientCapabilities.session.compaction`, so agents report context compaction as `compaction_update` and `compaction_summary_chunk`. Embedded runtimes receive them as `status` events with a `compaction` field (progress and summary text), and text output prints `[compaction]` lines. Thanks @szavadsky.
 - Config: let a configured agent run with its own environment through optional `envAllow`, `envBlock`, and `env` keys in its `agents` entry, so it can be limited to listed inherited variables, drop specific ones, and receive its own values without putting credentials in its command. Thanks @hudson-ai.
+- Embedded runtime: add `prune({ before, olderThanMs, dryRun })` to the store returned by `createFileSessionStore()`, so hosts can remove closed records from their own state directory with the same rules as `sessions prune`. Open records are never removed.
 
 ### Fixes
 

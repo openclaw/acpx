@@ -2,15 +2,22 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { assertPersistedKeyPolicy } from "../../persisted-key-policy.js";
 import { parseSessionRecord } from "../../session/persistence/parse.js";
+import { pruneSessions } from "../../session/persistence/repository.js";
 import { serializeSessionRecordForDisk } from "../../session/persistence/serialize.js";
 import { writePrivateJsonFile } from "../../state-files.js";
-import type { AcpFileSessionStoreOptions, AcpSessionRecord, AcpSessionStore } from "./contract.js";
+import type {
+  AcpFileSessionStore,
+  AcpFileSessionStoreOptions,
+  AcpFileSessionStorePruneOptions,
+  AcpFileSessionStorePruneResult,
+  AcpSessionRecord,
+} from "./contract.js";
 
 function safeSessionId(sessionId: string): string {
   return encodeURIComponent(sessionId);
 }
 
-class FileSessionStore implements AcpSessionStore {
+class FileSessionStore implements AcpFileSessionStore {
   constructor(private readonly stateDir: string) {}
 
   private get sessionDir(): string {
@@ -52,8 +59,19 @@ class FileSessionStore implements AcpSessionStore {
 
     await writePrivateJsonFile(this.filePath(record.acpxRecordId), persisted);
   }
+
+  async prune(
+    options: AcpFileSessionStorePruneOptions = {},
+  ): Promise<AcpFileSessionStorePruneResult> {
+    return await pruneSessions({
+      before: options.before,
+      olderThanMs: options.olderThanMs,
+      dryRun: options.dryRun,
+      sessionDir: this.sessionDir,
+    });
+  }
 }
 
-export function createFileSessionStore(options: AcpFileSessionStoreOptions): AcpSessionStore {
+export function createFileSessionStore(options: AcpFileSessionStoreOptions): AcpFileSessionStore {
   return new FileSessionStore(path.resolve(options.stateDir));
 }
