@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { PROCESS_HELPER_MAX_BUFFER_BYTES, runTimedExecFile } from "./acp/client-process.js";
 import { isProcessDefinitelyDead } from "./process-liveness.js";
 
@@ -36,13 +37,10 @@ export type ProcessTableEntry = {
 export type LinuxExitClock = { centiseconds: bigint; timeNamespace: string };
 
 const IDENTITY_QUERY_TIMEOUT_MS = 2_000;
-// A single builtin-only helper bounds proc I/O without leaving uncancellable
-// readlink work in the caller after timeout. Its scope must match the observer,
-// including when a parent configured a different time namespace for children.
 const LINUX_PROCESS_QUERY = `
   const fs = require('node:fs/promises');
-  const [targetPid, observerPid] = process.argv.slice(1);
-  if (process.ppid !== Number(observerPid)) process.exit(1);
+  const { parentPort, workerData } = require('node:worker_threads');
+  const [targetPid, observerPid, requiredPids] = workerData;
   const timeNamespace = (pid) => fs.readlink('/proc/' + pid + '/ns/time').catch((error) => {
     if (error.code === 'ENOENT') return 'unsupported';
     throw error;
@@ -59,13 +57,11 @@ const LINUX_PROCESS_QUERY = `
     if (targetPid !== 'all') {
       return { targetStat: await fs.readFile('/proc/' + targetPid + '/stat', 'utf8').catch(() => null) };
     }
-    const required = new Set(JSON.parse(process.argv[3] || '[]'));
+    const required = new Set(requiredPids);
     const pids = new Set((await fs.readdir('/proc')).filter(pid => /^[1-9][0-9]*$/.test(pid)));
     for (const pid of required) pids.add(String(pid));
     const processStats = [];
     let bytes = 0;
-    // Sequential reads keep proc I/O and retained memory bounded within this
-    // single killable helper; never launch one helper or pending read per PID.
     for (const pid of [...pids].sort((a, b) => Number(a) - Number(b))) {
       let stat;
       try { stat = await fs.readFile('/proc/' + pid + '/stat', 'utf8'); }
@@ -90,7 +86,7 @@ const LINUX_PROCESS_QUERY = `
     targets(),
   ]).then(([bootId, pidNamespace, timeNamespace, observerPidNamespace,
     observerTimeNamespace, selfStat, target]) => {
-    process.stdout.write(JSON.stringify({bootId: bootId.trim(), pidNamespace,
+    parentPort.postMessage(JSON.stringify({bootId: bootId.trim(), pidNamespace,
       timeNamespace, observerPidNamespace, observerTimeNamespace,
       helperPid: process.pid, selfStat, ...target}));
   }).catch(() => { process.exitCode = 1; });
@@ -268,20 +264,32 @@ async function readLinuxQuery(
   timeoutMs: number,
   requiredPids: readonly number[] = [],
 ): Promise<Record<string, unknown>> {
-  const args = [
-    "--input-type=commonjs",
-    "-e",
-    LINUX_PROCESS_QUERY,
-    String(pid),
-    String(process.pid),
-  ];
-  if (pid === "all") {
-    args.push(JSON.stringify(requiredPids));
-  }
-  const output = await runTimedExecFile(process.execPath, args, {
-    timeoutMs,
-    maxBufferBytes: pid === "all" ? PROCESS_HELPER_MAX_BUFFER_BYTES : 8_192,
+  const worker = new Worker(LINUX_PROCESS_QUERY, {
+    eval: true,
+    workerData: [String(pid), String(process.pid), requiredPids],
+    execArgv: [],
     env: { ...process.env, NODE_OPTIONS: "" },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const output = await new Promise<string>((resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Linux process query timed out")),
+      Math.max(1, Math.round(timeoutMs)),
+    );
+    worker.once("message", (value: unknown) => {
+      const maxBytes = pid === "all" ? PROCESS_HELPER_MAX_BUFFER_BYTES : 8_192;
+      if (typeof value !== "string" || Buffer.byteLength(value) > maxBytes) {
+        reject(new Error("Linux process query exceeds its byte limit"));
+        return;
+      }
+      resolve(value);
+    });
+    worker.once("error", reject);
+    worker.once("exit", () => reject(new Error("Linux process query exited without a result")));
+  }).finally(() => {
+    clearTimeout(timer);
+    worker.unref();
+    void worker.terminate();
   });
   return JSON.parse(output) as Record<string, unknown>;
 }

@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import workerThreads, { type WorkerOptions } from "node:worker_threads";
 import { runTimedExecFile } from "../src/acp/client-process.js";
 import { ProcessDescendants } from "../src/acp/process-descendants.js";
 import { readProcessTable } from "../src/process-identity.js";
@@ -194,10 +195,12 @@ test(
 );
 
 test(
-  "native Linux table snapshots retain one helper per query without background polling",
+  "native Linux table snapshots use one worker per query without child processes or background polling",
   { skip: process.platform !== "linux", timeout: 15_000 },
   async (t) => {
     const execute = childProcess.execFile;
+    const NativeWorker = workerThreads.Worker;
+    let workers = 0;
     const queries: string[] = [];
     t.mock.method(childProcess, "execFile", ((
       command: string,
@@ -208,6 +211,10 @@ test(
       queries.push(command);
       return execute(command, [...args], options, callback);
     }) as typeof childProcess.execFile);
+    t.mock.method(workerThreads, "Worker", function (source: string, options: WorkerOptions) {
+      workers += 1;
+      return new NativeWorker(source, options);
+    });
     syncBuiltinESMExports();
     t.after(() => {
       t.mock.restoreAll();
@@ -229,9 +236,11 @@ test(
         processCount: table.size,
       });
     }
-    assert.deepEqual(queries, Array.from({ length: 3 }, () => ["ps", process.execPath]).flat());
+    assert.deepEqual(queries, ["ps", "ps", "ps"]);
+    assert.equal(workers, 3);
     await delay(150);
-    assert.equal(queries.length, 6, "snapshots must not create a background poller");
+    assert.equal(queries.length, 3);
+    assert.equal(workers, 3, "snapshots must not create a background poller");
     t.diagnostic(`native Linux snapshot cost: ${JSON.stringify(samples)}`);
   },
 );
