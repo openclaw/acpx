@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createAcpRuntime, createAgentRegistry } from "../src/runtime.js";
+import { runtimeStatusFromRecord } from "../src/runtime/engine/status.js";
 import { InMemorySessionStore } from "./runtime-test-helpers.js";
 
 const peer = fileURLToPath(new URL("./fixtures/control-authority-agent.js", import.meta.url));
@@ -144,10 +145,12 @@ test("status reports whether a session record was created fresh or attached by r
     sessionKey: "attached",
     resumeSessionId: f.original.backendSessionId,
   });
-  const status = await f.runtime.getStatus({ handle: attached });
-  assert.equal(status.sessionOrigin, "resume");
-  assert.equal(status.lastRequestId, undefined);
+  assert.equal((await f.runtime.getStatus({ handle: attached })).sessionOrigin, "resume");
   assert.equal((await f.runtime.getStatus({ handle: f.original })).sessionOrigin, "new");
+  await f.restart();
+  assert.equal((await f.runtime.getStatus({ handle: attached })).sessionOrigin, "resume");
+  const legacy = runtimeStatusFromRecord({ ...f.before, acpx: {} });
+  assert.equal("sessionOrigin" in legacy, false);
 });
 
 test("explicit reconnect replays omitted model and effort without replacing projection", async (t) => {

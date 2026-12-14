@@ -14,7 +14,7 @@ Repo: https://github.com/openclaw/acpx
 - Agents: add `acpx vibe` for Mistral Vibe via `vibe-acp`. If you relied on a literal `vibe` executable, use `acpx --agent vibe` or [configure an override](agents/Vibe.md#upgrading-from-a-custom-command) to keep accessing its sessions. Thanks @angristan.
 - Replay viewer: preserve node measurements and overview framing with React Flow 13. Keep the current viewport when there are no nodes to fit.
 - Runtime/embedding: expose advertised agent information and capabilities in handshake-only doctor reports. Thanks @MaktubCN.
-- Embedded runtime: report `sessionOrigin` (`new` or `resume`) from `getStatus()`, so a host can tell a session it attached through `resumeSessionId` (including a forked session) from one acpx created, for example to avoid replaying its own history into an agent session that already has one.
+- Embedded runtime: report `sessionOrigin` (`new` or `resume`) from `getStatus()`, so a host can tell an agent session it attached through `resumeSessionId` from one acpx created, for example to avoid replaying its own history into a session that already has one. A reconnect that has to replace the session reports `new`.
 
 ### Fixes
 

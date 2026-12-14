@@ -271,9 +271,11 @@ export type AcpRuntimeStatus = {
   /** Most recent host request id admitted for a prompt on this session. */
   lastRequestId?: string;
   /**
-   * How acpx created this session record: `resume` when `ensureSession` attached an
-   * existing agent session through `resumeSessionId`, `new` when it created one.
-   * Absent for records written before acpx recorded the origin.
+   * Origin of the record's current agent session: `resume` when `ensureSession` first
+   * attached it through `resumeSessionId`, `new` when acpx created it. Reusing a record
+   * whose session already matches `resumeSessionId` keeps its origin, and a reconnect
+   * that has to replace the session reports `new`; re-read it when `backendSessionId`
+   * changes. Absent (unknown) for records written before acpx recorded the origin.
    */
   sessionOrigin?: "new" | "resume";
   summary?: string;
