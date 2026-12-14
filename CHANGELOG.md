@@ -20,6 +20,7 @@ Repo: https://github.com/openclaw/acpx
 - Linux: read process identities and descendant tables in an isolated worker instead of forking Node from an embedded host, avoiding resident-memory-scaled event-loop stalls while retaining deadlines and ownership checks. Keep the existing child-process path when Node's Permission Model is active. Thanks @VACInc.
 - ACP: skip MCP transports the agent did not advertise and warn on stderr so unsupported servers no longer prevent sessions from starting or reconnecting.
 - CLI: label the session-created banner of `sessions new` and `sessions ensure` as `custom command (--agent)` under `--agent`, instead of naming the default agent the command does not run. Thanks @KrasimirKralev.
+- CLI: send `set <key> <value>` values for non-model controls exactly as typed, including surrounding whitespace; model selectors are still trimmed. Thanks @marcus-beauregard.
 
 ## 0.25.0 - 2026-12-12
 
