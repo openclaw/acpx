@@ -87,6 +87,7 @@ import type {
   PromptInput,
 } from "../types.js";
 import {
+  acceptsMcpTransport,
   advertisesAntigravitySystemPromptAppend,
   buildClaudeAcpSessionCreateTimeoutMessage,
   buildClaudeCodeOptionsMeta,
@@ -1238,10 +1239,10 @@ export class AcpClient {
   }
 
   private sessionMcpServers(): McpServer[] {
-    const capabilities = this.initResult?.agentCapabilities?.mcpCapabilities;
+    const agentCapabilities = this.initResult?.agentCapabilities;
     const servers = this.options.mcpServers ?? [];
     const supported = servers.filter(
-      (server) => !("type" in server) || capabilities?.[server.type] === true,
+      (server) => !("type" in server) || acceptsMcpTransport(agentCapabilities, server.type),
     );
     const skipped = servers.flatMap((server) =>
       "type" in server && !supported.includes(server) ? [`${server.name} (${server.type})`] : [],

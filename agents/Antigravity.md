@@ -90,6 +90,14 @@ same text again. Passing a different append text to an existing session adds it
 beside the earlier one; create a new session to change it. Antigravity has no
 replacement slot, so it does not apply `--system-prompt`.
 
+## MCP servers
+
+The CLI's `agy acp` server accepts HTTP MCP servers without advertising
+`mcpCapabilities.http`. When a server advertises its `antigravity` capability
+metadata and leaves `mcpCapabilities.http` unset, acpx still sends configured
+`http` MCP servers. An explicit `http: false` is respected. Other unadvertised
+transports, such as `sse`, are skipped with a stderr warning.
+
 ## User questions
 
 Antigravity can send fixed-choice user questions through `session/request_permission`
