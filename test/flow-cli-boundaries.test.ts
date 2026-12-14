@@ -206,3 +206,57 @@ test("flow run names a missing or non-file --input-file path", async () => {
     }
   });
 });
+
+test("flow nodes of agents sharing a command and an environment need separate session handles", async () => {
+  await withTempHome("acpx-flow-env-", async (home) => {
+    const receipt = path.join(home, "new-session.json");
+    const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(AGENT)} ${JSON.stringify(receipt)}`;
+    await fs.mkdir(path.join(home, ".acpx"));
+    await fs.writeFile(
+      path.join(home, ".acpx", "config.json"),
+      JSON.stringify({
+        defaultAgent: "work",
+        agents: {
+          work: { command, envAllow: [] },
+          review: { command, envAllow: [] },
+          plain: { command },
+        },
+      }),
+    );
+    const run = async (name: string, nodes: string) => {
+      const entry = path.join(home, `${name}.mjs`);
+      await fs.writeFile(
+        entry,
+        `import {acp, compute, defineFlow} from "acpx/flows"; export default defineFlow({name:${JSON.stringify(name)},startAt:"a",nodes:{${nodes}},edges:[{from:"a",to:"b"}]});`,
+      );
+      return spawnSync(process.execPath, [CLI, "--format", "json", "flow", "run", entry], {
+        cwd: home,
+        encoding: "utf8",
+        timeout: 15_000,
+        env: { ...process.env, HOME: home, USERPROFILE: home },
+      });
+    };
+    const node = (profile: string, handle: string) =>
+      `acp({profile: "${profile}", session: {handle: "${handle}"}, prompt: () => "echo hi"})`;
+
+    // Separate handles get separate agent processes.
+    const separate = await run(
+      "separate",
+      `a:${node("work", "review")},b:${node("plain", "build")}`,
+    );
+    assert.equal(separate.status, 0, separate.stderr || separate.stdout);
+
+    // Agents with the same command and environment settings may share a handle.
+    const same = await run("same", `a:${node("work", "main")},b:${node("review", "main")}`);
+    assert.equal(same.status, 0, same.stderr || same.stdout);
+
+    // The same handle would put plain in work's agent process.
+    const shared = await run("shared", `a:${node("work", "main")},b:${node("plain", "main")}`);
+    assert.notEqual(shared.status, 0);
+    // JSON output escapes the quotes.
+    assert.match(
+      shared.stderr + shared.stdout,
+      /Flow session handle \\?"main\\?" of agent \\?"work\\?" is reused by agent \\?"plain\\?"/u,
+    );
+  });
+});

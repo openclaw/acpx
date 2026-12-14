@@ -84,14 +84,14 @@ If prompt text is omitted and stdin is piped, `acpx` reads prompt text from stdi
 Friendly agent names resolve to commands:
 
 - `pi` -> `npx --package=pi-acp -- pi-acp` (ACPX-owned package range; see `agents/Pi.md`)
-- `openclaw` -> `openclaw acp` (see the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md))
+- `openclaw` -> `openclaw acp`. Existing sessions require advertised `session/resume` support and are restored with `requireExisting`; failed recovery never creates a replacement session. See the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md).
 - `codex` -> `npx -y --package=@agentclientprotocol/codex-acp -- codex-acp` (ACPX-owned package range)
 - `claude` -> `npx -y --package=@agentclientprotocol/claude-agent-acp -- claude-agent-acp` (ACPX-owned package range; see `agents/Claude.md`)
 - `gemini` -> `gemini --acp`
 - `cursor` -> `cursor-agent acp`
 - `copilot` -> `copilot --acp --stdio`
 - `ante` -> `ante acp` (experimental). Requires Ante 0.2.1 or newer and a separately installed `ante-acp` on `PATH`. Prefer `exec` for fresh work; context is limited to the live ACP connection, with no reopening after disconnect. AskUser is excluded, and client-supplied MCP servers and extra directories are ignored. See [Ante](https://github.com/openclaw/acpx/blob/main/agents/Ante.md).
-- `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). Fixed-choice interaction questions are cancelled, including with `--approve-all`, host permission callbacks, and existing custom launchers; acpx cannot supply user answers through permission approval.
+- `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice `interaction_` permission questions are cancelled whatever name the server reports, including with `--approve-all`, host permission callbacks, and custom launchers; acpx cannot supply user answers through permission approval. The CLI server asks `ask_question` questions through form elicitation when the host advertises it. Antigravity 1.5.0+ supports the embedded runtime's `steerTurn()`.
 - `deepseek-harness` -> `dsh --profile acp` (DeepSeek Harness, separate from DeepSeek models; configure the provider in dsh first. Uses advertised `session/resume` without transcript replay, not `session/load`; see the [DeepSeek Harness guide](https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md))
 - `devin` -> `devin acp`
 - `droid` -> `droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
@@ -107,7 +107,7 @@ Friendly agent names resolve to commands:
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
 - `mux` -> `npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `octomind` -> `octomind acp developer:general` (install Octomind and sign in with `octomind login` or provider keys first; see the [Octomind guide](https://github.com/openclaw/acpx/blob/main/agents/Octomind.md))
-- `opencode` -> `npx -y --package=opencode-ai -- opencode acp`
+- `opencode` -> `opencode acp` when `opencode` is on `PATH`, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - `pool` -> `pool acp`
 - `qoder` -> `qodercli --acp`
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.
@@ -128,6 +128,10 @@ Rules:
 ## Embedded hosts
 
 When embedding ACPX, import `createAgentRegistry` from `acpx/agent-registry` and use `inspect(agentId)` to obtain installed launch facts without starting an agent. Treat `undefined` as uninspectable. Check the returned missing command/package requirements before acquiring a session; recheck when launching because installed files can change. Authentication and native model discovery belong to session acquisition.
+
+`inspectAgentModels()` starts the agent and creates an ACP session without a prompt or ACPX record. Agents such as OpenCode may retain an empty native session per call. Cache catalogs or use `getStatus({ handle }).models` for an existing session; transport cleanup does not delete native history or return a native session ID for pruning. Do not identify disposable sessions by empty titles alone.
+
+`listAgentSessions({ agentCommand, cwd, cursor? })` returns one page of the agent's own native sessions for `cwd` through `session/list`, and `forkAgentSession({ agentCommand, cwd, sessionId })` returns the id of a new native fork through `session/fork`. Both use the same one-shot launch as `inspectAgentModels()` and reject with `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request when the agent does not advertise the capability. Attach a listed session or a fork with `ensureSession({ resumeSessionId })`.
 
 Custom registry names such as `constructor` and `__proto__` work with resolution, listing, and inspection. Without an explicit registry entry, unknown names remain raw commands.
 
@@ -227,6 +231,7 @@ Behavior:
 - Current codex-acp releases expose `model` and `reasoning_effort` as separate config options.
 - `--model <id>`: Claude-compatible adapters may consume session creation metadata; other agents must advertise a model config option or legacy `models` metadata.
 - `set model <id>`: validates against the connected session's advertised models, uses `session/set_config_option` for model config options, and preserves `session/set_model` for explicitly advertised legacy models. Claude Code still accepts or rejects selectors absent from its advertised list.
+- For Claude, selecting the advertised `default` model clears the native model override. ACPX preserves that ACP selection in the session record but omits `model: "default"` from create, load, and resume metadata.
 - Model switches can change or remove reasoning-effort controls. ACPX reconciles saved config selections with the accepted response; select a supported effort again if needed.
 - After reconnect, ACPX restores the saved model when advertised and replays saved config selections before prompting. A replay failure is reported instead of silently using defaults.
 - `set-mode`/`set` route through queue-owner IPC when active, otherwise reconnect directly.
@@ -308,7 +313,7 @@ Behavior:
 - `--ttl <seconds>`: queue owner idle TTL before shutdown (default `300`, `0` disables TTL)
 - `--model <id>`: request an agent model during session creation; non-Claude agents must advertise a model config option or legacy `models` metadata
 - `--system-prompt <text>`: replace the agent system prompt. Forwarded to claude-agent-acp via ACP `_meta.systemPrompt`; persisted in `session_options.system_prompt` so reuse keeps the override. Other agents ignore the field.
-- `--append-system-prompt <text>`: append text to the agent system prompt. Forwarded to claude-agent-acp via ACP `_meta.systemPrompt.append`; same persistence rules as `--system-prompt`. Both system-prompt flags also apply to persistent and isolated ACP nodes in `flow run`.
+- `--append-system-prompt <text>`: append text to the agent system prompt. Forwarded to claude-agent-acp via ACP `_meta.systemPrompt.append`, and to Antigravity via `_meta.antigravity.systemPrompt.append` when it advertises that capability; same persistence rules as `--system-prompt`. Both system-prompt flags also apply to persistent and isolated ACP nodes in `flow run`.
 - `--allowed-tools <list>`: comma-separated tool list forwarded to the adapter; for Claude it pre-approves listed tools (`""` adds no approvals, rather than disabling tools)
 - `--max-turns <count>`: cap session turn count
 - `--prompt-retries <count>`: retry failed prompt turns on transient errors (default `0`); cancelling a queued turn stops remaining attempts, while already-received final responses keep their outcome
@@ -344,7 +349,7 @@ acpx claude -s impl 'implement the requested change'
 
 Run the creation command once, then select the session with `-s` for later prompts. Running `sessions new` again in the same scope closes the prior local record and creates a fresh session.
 
-The override is forwarded via ACP `_meta.systemPrompt` (or `_meta.systemPrompt.append`) on `session/new`, `session/load`, and `session/resume` and stored in `session_options.system_prompt`. Subsequent `prompt`/`ensure` calls in the same scope keep the override unless you explicitly create a new session. Non-Claude adapters ignore the field, so the same flag is safe inside cross-agent scripts.
+The override is forwarded via ACP `_meta.systemPrompt` (or `_meta.systemPrompt.append`) on `session/new`, `session/load`, and `session/resume` and stored in `session_options.system_prompt`. Subsequent `prompt`/`ensure` calls in the same scope keep the override unless you explicitly create a new session. Non-Claude adapters ignore the field, so the same flag is safe inside cross-agent scripts. An Antigravity server that advertises `agentCapabilities._meta.antigravity.systemPrompt.append` also receives append text in `_meta.antigravity.systemPrompt.append`; it has no replacement slot.
 
 Embedded `SessionAgentOptions.systemPrompt` preserves raw nonempty replacement or append text through saving and reconnecting, including whitespace-only text. CLI prompt flags trim surrounding whitespace and reject whitespace-only values.
 
@@ -395,7 +400,7 @@ Supported keys:
 - `ttl` (seconds)
 - `timeout` (seconds or `null`)
 - `format` (`text`, `json`, `quiet`)
-- `agents` map (`name -> { argv: [executable, ...args] }`); structured argv is required on Windows, and legacy `{ command, args }` entries migrate automatically
+- `agents` map (`name -> { argv: [executable, ...args] }`); structured argv is required on Windows, and legacy `{ command, args }` entries migrate automatically; optional `envAllow`, `envBlock`, and `env` control the agent's environment
 - `auth` map (`authMethodId -> credential`)
 
 Use `acpx config show` to inspect the resolved config and `acpx config init` to create the global template.
@@ -406,13 +411,18 @@ Ambient provider env vars such as `OPENAI_API_KEY` are still passed through to
 child agents by default, but they do not trigger ACP auth-method selection on
 their own.
 
+Grok Build’s `grok agent --no-leader stdio` variant uses the same `cached_token`
+and `XAI_API_KEY` authentication handling as `grok agent stdio`; the launch flag
+is preserved.
+
 ## Embedded environment inheritance
 
 Embedding hosts can set `agentProcessEnvAllow` or `agentProcessEnvBlock` on
 `createAcpRuntime()` to keep parent variables, such as the host's own service
 credentials, out of agents, command probes, and ACP terminals. Both are off by
-default and the CLI does not set them, so without them children inherit the
-whole environment as before.
+default, so without them children inherit the whole environment as before. CLI
+users set the same lists for a configured agent with its `envAllow` and
+`envBlock` config keys.
 
 - `agentProcessEnvAllow` keeps only process essentials (`PATH`, `HOME`, locale,
   temp and similar names) plus the listed names. An empty list keeps only the
@@ -429,6 +439,12 @@ listing it in the allowlist and leaving it off the blocklist, or pass it as an
 `ACPX_AUTH_*` grant (for Grok Build, `ACPX_AUTH_XAI_API_KEY`). See
 [`docs/runtime-environment.md`](https://github.com/openclaw/acpx/blob/main/docs/runtime-environment.md)
 and [`agents/GrokBuild.md`](https://github.com/openclaw/acpx/blob/main/agents/GrokBuild.md).
+
+## CodeBuddy permission compatibility
+
+For custom `codebuddy --acp` commands, ACPX normalizes known legacy permission
+kinds while preserving the agent’s option IDs. Unknown kinds are not guessed;
+see [the CodeBuddy guide](https://github.com/openclaw/acpx/blob/main/agents/CodeBuddy.md).
 
 ## Devin ACP compatibility
 
@@ -468,6 +484,8 @@ Resume behavior:
 ## Prompt queueing and `--no-wait`
 
 Queueing is per persistent session.
+
+When retaining a named session across commands, save its full `acpxRecordId` from JSON creation output and use `prompt -s <name> --expect-record <id>` on subsequent sends. If the name now selects another record, reselect the session before retrying.
 
 - The active `acpx` process for a running prompt becomes the queue owner.
 - Other invocations submit prompts over local IPC.
@@ -516,7 +534,7 @@ For ACP tool permission requests, per-tool policy takes precedence over the perm
 
 An `autoApprove` rule can approve a tool request under `--deny-all`. An `escalate` rule can prompt under `--approve-all` when stdin and stderr are TTYs. Without both TTYs, escalation denies or cancels the current request and adds `_meta.acpx.permissionEscalation` to the ACP response, even when `--non-interactive-permissions fail` is selected.
 
-For Claude, native approvals from `sessionOptions.allowedTools`, skill `allowed-tools`, and other settings can resolve calls before these ACP permission controls; see the [Claude approval boundary](../../agents/Claude.md#permission-approval-boundary) for native enforcement guidance.
+For Claude, native approvals from `sessionOptions.allowedTools`, skill `allowed-tools`, and other settings can resolve calls before these ACP permission controls; see the [Claude approval boundary](../../agents/Claude.md#permission-approval-boundary) for native enforcement guidance. Embedded callers can pass `sessionOptions.disallowedTools` to forward a native Claude tool deny list; it is saved with the session and reapplied on reconnect, and has no CLI flag.
 
 Per-tool policies govern `session/request_permission`. ACP filesystem and terminal operations use the client's permission mode separately; a tool approval does not bypass those operation checks.
 

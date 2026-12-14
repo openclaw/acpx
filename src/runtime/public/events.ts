@@ -1,6 +1,9 @@
 import type { ToolCallContent, ToolCallLocation, ToolKind } from "@agentclientprotocol/sdk";
+import { sessionUpdateHasRequiredFields } from "../../acp/jsonrpc.js";
+import { compactionSummaryText } from "../../prompt-content.js";
 import type {
   AcpRuntimeAvailableCommand,
+  AcpRuntimeCompaction,
   AcpRuntimeEvent,
   AcpRuntimePlanEntry,
   AcpRuntimeUsageBreakdown,
@@ -62,6 +65,13 @@ function configOptionStatusText(payload: Record<string, unknown>): string {
 
 function sessionInfoStatusText(payload: Record<string, unknown>): string {
   return asTrimmedString(payload.summary) || asTrimmedString(payload.message) || "session updated";
+}
+
+function compactionStatusText(compaction: AcpRuntimeCompaction): string {
+  // Read the normalized event: summary chunks carry no status, even when the
+  // wire payload has an extra one.
+  const status = compaction.status?.trim();
+  return status ? `compaction ${status}` : "compaction summary";
 }
 
 function planStatusText(payload: Record<string, unknown>): string | null {
@@ -381,18 +391,30 @@ const TOOL_KINDS = new Set([
   "other",
 ]);
 
+function resolveToolCallTitle(
+  payload: Record<string, unknown>,
+  tag: AcpSessionUpdateTag,
+): { title?: string; displayTitle: string } {
+  const explicitTitle = asTrimmedString(payload.title);
+  const displayTitle = explicitTitle || "tool call";
+  return {
+    title: tag === "tool_call_update" ? explicitTitle : displayTitle,
+    displayTitle,
+  };
+}
+
 function createToolCallEvent(params: {
   payload: Record<string, unknown>;
   tag: AcpSessionUpdateTag;
 }): AcpRuntimeEvent {
-  const title = asTrimmedString(params.payload.title) || "tool call";
+  const { title, displayTitle } = resolveToolCallTitle(params.payload, params.tag);
   const status = asTrimmedString(params.payload.status);
   const inputSummary = summarizeToolInput(params.payload.rawInput);
   const outputSummary =
     summarizeToolContent(params.payload.content) ?? summarizeToolOutput(params.payload.rawOutput);
   const toolCallId = asOptionalString(params.payload.toolCallId);
   const kind = readToolKind(params.payload.kind);
-  const summaryText = status ? `${title} (${status})` : title;
+  const summaryText = status ? `${displayTitle} (${status})` : displayTitle;
   const detailSummary =
     params.tag === "tool_call_update"
       ? (outputSummary ?? inputSummary)
@@ -401,16 +423,15 @@ function createToolCallEvent(params: {
     type: "tool_call",
     text: detailSummary ? `${summaryText}: ${detailSummary}` : summaryText,
     tag: params.tag,
-    title,
   };
-  assignToolCallEventMetadata(event, params.payload, { toolCallId, status, kind });
+  assignToolCallEventMetadata(event, params.payload, { title, toolCallId, status, kind });
   return event;
 }
 
 function assignToolCallEventMetadata(
   event: AcpRuntimeEvent,
   payload: Record<string, unknown>,
-  values: { toolCallId?: string; status?: string; kind?: ToolKind },
+  values: { title?: string; toolCallId?: string; status?: string; kind?: ToolKind },
 ): void {
   if (event.type !== "tool_call") {
     return;
@@ -420,6 +441,9 @@ function assignToolCallEventMetadata(
   }
   if (values.status) {
     event.status = values.status;
+  }
+  if (values.title) {
+    event.title = values.title;
   }
   if (values.kind) {
     event.kind = values.kind;
@@ -478,6 +502,8 @@ const PROMPT_EVENT_PARSERS: Record<string, PromptEventParser> = {
   config_option_update: (payload) => statusUpdateEvent("config_option_update", payload),
   session_info_update: (payload) => statusUpdateEvent("session_info_update", payload),
   plan: planUpdateEvent,
+  compaction_update: (payload) => compactionUpdateEvent("compaction_update", payload),
+  compaction_summary_chunk: (payload) => compactionUpdateEvent("compaction_summary_chunk", payload),
 };
 
 function promptEventParser(type: string): PromptEventParser | undefined {
@@ -608,6 +634,72 @@ function statusUpdateEvent(
     return null;
   }
   return { type: "status", text, tag };
+}
+
+function compactionUpdateEvent(
+  tag: AcpSessionUpdateTag,
+  payload: Record<string, unknown>,
+): AcpRuntimeEvent | null {
+  const compaction = normalizeCompactionPayload(tag, payload);
+  if (!compaction) {
+    return null;
+  }
+  return { type: "status", text: compactionStatusText(compaction), tag, compaction };
+}
+
+function normalizeCompactionPayload(
+  tag: AcpSessionUpdateTag,
+  payload: Record<string, unknown>,
+): AcpRuntimeCompaction | undefined {
+  // The JSON-RPC shape check owns validation (non-blank ID and status, kept
+  // verbatim); raw queue events reach here unchecked, so apply it first.
+  const { compactionId, status } = payload;
+  if (
+    typeof compactionId !== "string" ||
+    !sessionUpdateHasRequiredFields({ ...payload, sessionUpdate: tag })
+  ) {
+    return undefined;
+  }
+  if (tag === "compaction_summary_chunk") {
+    const summary = compactionSummaryText([payload.content]);
+    return { compactionId, ...(summary ? { summary } : {}) };
+  }
+  return typeof status === "string" ? compactionUpdate(compactionId, status, payload) : undefined;
+}
+
+/**
+ * A summary on `compaction_update` replaces the previous text: its text blocks,
+ * or an empty string when it has none or is null. An omitted summary is left
+ * out. Block shapes are validated before this point.
+ */
+function replacementSummary(value: unknown): string | undefined {
+  if (value === null) {
+    return "";
+  }
+  return Array.isArray(value) ? (compactionSummaryText(value) ?? "") : undefined;
+}
+
+/** An explicit null or empty error clears the previous one, reported as "". */
+function replacementError(value: unknown): string | undefined {
+  if (value === null) {
+    return "";
+  }
+  return typeof value === "string" ? value : undefined;
+}
+
+function compactionUpdate(
+  compactionId: string,
+  status: string,
+  payload: Record<string, unknown>,
+): AcpRuntimeCompaction {
+  const summary = replacementSummary(payload.summary);
+  const error = replacementError(payload.error);
+  return {
+    compactionId,
+    status,
+    ...(summary !== undefined ? { summary } : {}),
+    ...(error !== undefined ? { error } : {}),
+  };
 }
 
 function clientOperationEvent(payload: Record<string, unknown>): AcpRuntimeEvent {

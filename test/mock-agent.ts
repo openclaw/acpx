@@ -8,6 +8,8 @@ import {
   AgentSideConnection,
   type AnyMessage,
   type CloseSessionRequest,
+  type ForkSessionRequest,
+  type ForkSessionResponse,
   type CloseSessionResponse,
   PROTOCOL_VERSION,
   RequestError,
@@ -92,7 +94,9 @@ type MockAgentOptions = {
   supportsResumeSession: boolean;
   supportsCloseSession: boolean;
   supportsListSessions: boolean;
+  supportsForkSession: boolean;
   listPageSize: number;
+  sessionIdMarker?: string;
   closeSessionMarker?: string;
   loadSessionNotFound: boolean;
   resumeSessionNotFound: boolean;
@@ -108,6 +112,7 @@ type MockAgentOptions = {
   setSessionModelInvalidParams: boolean;
   advertiseConfigOptions: boolean;
   advertiseModels: boolean;
+  advertiseDefaultModelSentinel: boolean;
   advertiseModelProvider: boolean;
   advertiseLegacyModels: boolean;
   advertiseCommandsAfterNew: boolean;
@@ -371,7 +376,9 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
   let supportsResumeSession = false;
   let supportsCloseSession = false;
   let supportsListSessions = false;
+  let supportsForkSession = false;
   let listPageSize = 100;
+  let sessionIdMarker: string | undefined;
   let closeSessionMarker: string | undefined;
   let loadSessionNotFound = false;
   let resumeSessionNotFound = false;
@@ -386,6 +393,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
   let setSessionModelInvalidParams = false;
   let advertiseConfigOptions = false;
   let advertiseModels = false;
+  let advertiseDefaultModelSentinel = false;
   let advertiseModelProvider = false;
   let advertiseLegacyModels = false;
   let advertiseCommandsAfterNew = false;
@@ -485,6 +493,12 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
       continue;
     }
 
+    if (token === "--advertise-default-model-sentinel") {
+      advertiseModels = true;
+      advertiseDefaultModelSentinel = true;
+      continue;
+    }
+
     if (token === "--advertise-model-provider") {
       advertiseModels = true;
       advertiseModelProvider = true;
@@ -546,9 +560,20 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
       continue;
     }
 
+    if (token === "--supports-fork-session") {
+      supportsForkSession = true;
+      continue;
+    }
+
     if (token === "--list-page-size") {
       supportsListSessions = true;
       listPageSize = parsePositiveIntegerOption(argv, index + 1, token);
+      index += 1;
+      continue;
+    }
+
+    if (token === "--session-id-marker") {
+      sessionIdMarker = parseOptionValue(argv, index + 1, token);
       index += 1;
       continue;
     }
@@ -638,7 +663,9 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
     supportsResumeSession,
     supportsCloseSession,
     supportsListSessions,
+    supportsForkSession,
     listPageSize,
+    sessionIdMarker,
     closeSessionMarker,
     loadSessionNotFound,
     resumeSessionNotFound,
@@ -656,6 +683,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
     advertiseModels:
       advertiseModels ||
       ((setSessionModelFails || setSessionModelInvalidParams) && !advertiseLegacyModels),
+    advertiseDefaultModelSentinel,
     advertiseModelProvider,
     advertiseLegacyModels,
     advertiseCommandsAfterNew,
@@ -758,6 +786,7 @@ function buildConfigOptions(
   omitModelId?: string,
   currentModelId = state.modelId,
   includeProvider = false,
+  includeDefaultModelSentinel = false,
 ): SetSessionConfigOptionResponse["configOptions"] {
   const reasoningEffort =
     typeof state.configValues.reasoning_effort === "string"
@@ -765,6 +794,7 @@ function buildConfigOptions(
       : "medium";
 
   const modelOptions = [
+    ...(includeDefaultModelSentinel ? [{ value: "default", name: "Default" }] : []),
     { value: DEFAULT_MODEL_ID, name: DEFAULT_MODEL_ID },
     { value: "fast-model", name: "fast-model" },
     { value: "smart-model", name: "smart-model" },
@@ -840,6 +870,7 @@ class MockAgent implements Agent {
     const sessionCapabilities = {
       ...(this.options.supportsCloseSession ? { close: {} } : {}),
       ...(this.options.supportsListSessions ? { list: {} } : {}),
+      ...(this.options.supportsForkSession ? { fork: {} } : {}),
       ...(this.options.supportsResumeSession ? { resume: {} } : {}),
     };
     await this.runOptionalAction("initialize", this.options.initializeAction);
@@ -869,6 +900,9 @@ class MockAgent implements Agent {
 
     const sessionId = randomUUID();
     this.sessions.set(sessionId, { ...createSessionState(false), mcpServers: params.mcpServers });
+    if (this.options.sessionIdMarker) {
+      writeFileSync(this.options.sessionIdMarker, `${sessionId}\n`);
+    }
 
     await this.runOptionalAction(sessionId, this.options.newSessionAction);
 
@@ -895,6 +929,7 @@ class MockAgent implements Agent {
         this.options.omitReconnectModelId,
         undefined,
         this.options.advertiseModelProvider,
+        this.options.advertiseDefaultModelSentinel,
       );
     }
 
@@ -919,6 +954,8 @@ class MockAgent implements Agent {
     if (this.options.loadSessionNotFound) {
       throw RequestError.resourceNotFound(params.sessionId);
     }
+
+    this.assertMarkedSession(params.sessionId);
 
     const existing = this.sessions.get(params.sessionId);
     if (this.options.loadSessionFailsOnEmpty && (!existing || !existing.hasCompletedPrompt)) {
@@ -964,6 +1001,8 @@ class MockAgent implements Agent {
       throw RequestError.resourceNotFound(params.sessionId);
     }
 
+    this.assertMarkedSession(params.sessionId);
+
     const existing = this.sessions.get(params.sessionId);
     this.sessions.set(params.sessionId, existing ?? createSessionState(false));
 
@@ -990,6 +1029,7 @@ class MockAgent implements Agent {
         this.options.omitReconnectModelId,
         undefined,
         this.options.advertiseModelProvider,
+        this.options.advertiseDefaultModelSentinel,
       );
     }
 
@@ -1000,12 +1040,34 @@ class MockAgent implements Agent {
     );
   }
 
+  private assertMarkedSession(sessionId: SessionId): void {
+    if (!this.options.sessionIdMarker) {
+      return;
+    }
+    const expectedSessionId = readFileSync(this.options.sessionIdMarker, "utf8").trim();
+    if (sessionId !== expectedSessionId) {
+      throw RequestError.resourceNotFound(sessionId);
+    }
+  }
+
   async closeSession(params: CloseSessionRequest): Promise<CloseSessionResponse> {
     this.sessions.delete(params.sessionId);
     if (this.options.closeSessionMarker) {
       writeFileSync(this.options.closeSessionMarker, `${params.sessionId}\n`, { flag: "a" });
     }
     return {};
+  }
+
+  async unstable_forkSession(params: ForkSessionRequest): Promise<ForkSessionResponse> {
+    if (!this.options.supportsForkSession) {
+      throw RequestError.methodNotFound("session/fork");
+    }
+    const sessionId = `${params.sessionId}-fork`;
+    this.sessions.set(sessionId, {
+      ...createSessionState(false),
+      mcpServers: params.mcpServers ?? [],
+    });
+    return { sessionId };
   }
 
   async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
@@ -1018,6 +1080,11 @@ class MockAgent implements Agent {
     const sessions = buildMockSessionInventory(cwd ?? process.cwd()).filter((session) =>
       cwd ? session.cwd === cwd : true,
     );
+    for (const [sessionId, state] of this.sessions) {
+      if (state.hasCompletedPrompt && (!cwd || cwd === process.cwd())) {
+        sessions.push({ sessionId, cwd: process.cwd(), title: "Read fixture notes" });
+      }
+    }
     const pageEnd = start + this.options.listPageSize;
     return {
       _meta: {
@@ -1225,6 +1292,7 @@ class MockAgent implements Agent {
         this.options.omitReconnectModelId,
         this.options.reportModelAs,
         this.options.advertiseModelProvider,
+        this.options.advertiseDefaultModelSentinel,
       ),
     };
   }
@@ -1364,6 +1432,10 @@ class MockAgent implements Agent {
     }
     if (text === "echo") {
       return "";
+    }
+    if (text.startsWith("env ")) {
+      const names = text.slice("env ".length).split(" ");
+      return JSON.stringify(Object.fromEntries(names.map((name) => [name, process.env[name]])));
     }
     if (text === "retryable-error-once") {
       return "recovered after retry";
@@ -1661,6 +1733,37 @@ class MockAgent implements Agent {
       return await this.runKillTerminalCommand(sessionId, rawCommand, signal);
     }
 
+    if (text === "compaction-demo") {
+      await this.sendAssistantMessage(sessionId, "before");
+      if (!this.clientCapabilities?.session?.compaction) {
+        // Like real adapters, fall back to a tool call for clients without the capability.
+        await this.connection.sessionUpdate({
+          sessionId,
+          update: { sessionUpdate: "tool_call", toolCallId: "demo", title: "Compacting" },
+        });
+        await this.sendAssistantMessage(sessionId, "after");
+        return "compaction-demo done";
+      }
+      await this.connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "compaction_update", compactionId: "demo", status: "in_progress" },
+      });
+      await this.connection.sessionUpdate({
+        sessionId,
+        update: {
+          sessionUpdate: "compaction_summary_chunk",
+          compactionId: "demo",
+          content: { type: "text", text: "Retained context" },
+        },
+      });
+      await this.connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "compaction_update", compactionId: "demo", status: "completed" },
+      });
+      await this.sendAssistantMessage(sessionId, "after");
+      return "compaction-demo done";
+    }
+
     return `unrecognized prompt: ${text}`;
   }
 
@@ -1900,4 +2003,5 @@ const connection = new AgentSideConnection(
   (agentConnection) => new MockAgent(agentConnection, mockAgentOptions),
   stream,
 );
+// oxlint-disable-next-line typescript/no-meaningless-void-operator -- The fixture intentionally retains the protocol connection.
 void connection;

@@ -19,6 +19,7 @@ let model = "default-model";
 let mode = "auto";
 let effort = "low";
 let controlCount = 0;
+let effortReady = true;
 
 function modelIds(): string[] {
   return existsSync(path.join(directory, "parameterized-models"))
@@ -48,13 +49,17 @@ function configOptions(): SessionConfigOption[] {
           },
         ]
       : []),
-    {
-      id: "effort",
-      name: "Effort",
-      type: "select",
-      currentValue: effort,
-      options: ["low", "high", "xhigh"].map((value) => ({ value, name: value })),
-    },
+    ...(effortReady
+      ? [
+          {
+            id: "effort",
+            name: "Effort",
+            type: "select" as const,
+            currentValue: effort,
+            options: ["low", "high", "xhigh"].map((value) => ({ value, name: value })),
+          },
+        ]
+      : []),
   ];
 }
 
@@ -140,6 +145,13 @@ const agent: Agent = {
     return sessionState();
   },
   async prompt({ sessionId, prompt }) {
+    if (prompt.some((part) => part.type === "text" && part.text === "report-effort")) {
+      await connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: effort } },
+      });
+      return { stopReason: "end_turn" };
+    }
     if (prompt.some((part) => part.type === "text" && part.text === "refresh-models")) {
       await connection.sessionUpdate({
         sessionId,
@@ -197,7 +209,7 @@ const agent: Agent = {
     });
     return {};
   },
-  async setSessionConfigOption({ configId, value }) {
+  async setSessionConfigOption({ sessionId, configId, value }) {
     if (typeof value !== "string") {
       throw new Error("Expected string config value");
     }
@@ -207,7 +219,22 @@ const agent: Agent = {
         if (existsSync(path.join(directory, "parameterized-models"))) {
           effort = "low";
         }
+        if (existsSync(path.join(directory, "late-effort"))) {
+          effortReady = false;
+          void setTimeout(100)
+            .then(async () => {
+              effortReady = true;
+              await connection.sessionUpdate({
+                sessionId,
+                update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
+              });
+            })
+            .catch(() => {});
+        }
       } else {
+        if (!effortReady) {
+          throw RequestError.invalidParams({ configId }, "effort is unavailable");
+        }
         effort = value;
       }
     });

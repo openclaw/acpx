@@ -15,9 +15,6 @@ pnpm install --frozen-lockfile
 pnpm run dev -- --help
 ```
 
-For independent review, install the [shared autoreview skill](.agents/skills/autoreview/SKILL.md)
-once. Its implementation and test dependencies are maintained in `openclaw/agent-skills`.
-
 The source is in `src/`, the Node test suite is in `test/`, and protocol
 conformance cases are in `conformance/`. The replay viewer and sample workflows
 live in `examples/flows/`. See [AGENTS.md](AGENTS.md) for commands, dependency
@@ -41,9 +38,7 @@ Start with the smallest relevant test while iterating. Before requesting review:
 - For changes to CLI flags, run `pnpm run mutate` as well.
 - Exercise the built CLI or public runtime on the affected path and record the
   commands and results in the PR. Bug fixes should include a regression test.
-- For non-trivial code changes, run the shared isolated autoreview helper:
-  `python3 "$HOME/.agents/skills/autoreview/scripts/autoreview" --max-priority P2`. Verify its findings and address
-  actionable problems before requesting review.
+- For non-trivial code, complete [independent review](#independent-review).
 - Ensure CI passes. For visual changes, include before/after screenshots using
   synthetic data and check that the captures contain no secrets or private data.
 
@@ -77,14 +72,31 @@ This proves built CLI launch, ACP setup, prompt delivery, streamed response, and
 one-shot completion. It does not qualify persistent reconnects or every provider
 feature. The nightly conformance handshake remains separate protocol smoke proof.
 
-## Updating review tooling
+## Independent review
 
-Shared review behavior is maintained in `openclaw/agent-skills`. Follow the
-[shared installation and update instructions](.agents/skills/autoreview/SKILL.md).
+For non-trivial code, contributors and maintainers need one independent review
+of the final diff before requesting review, final handoff, or merge. Reuse an
+existing completed ClawSweeper review only if it covers that same diff and the
+full P0–P2 scope. Do not request or wait for a hosted review.
 
-Run repository validation with `pnpm run check`. Run review separately, and keep both the
-test result and review findings visible. When multiple reviewers are explicitly
-requested, invoke each separately and assess every result:
+For unpushed changes or missing, pending, failed, stale, partial, or uncertain
+coverage, follow the [shared AutoReview setup](.agents/skills/autoreview/SKILL.md)
+and run the isolated helper from this repository:
+
+```bash
+python3 "$HOME/.agents/skills/autoreview/scripts/autoreview" --max-priority P2
+```
+
+Use branch mode for branch or PR work and commit mode for commits already on
+`main`. Allow local `codex review --base ...` up to 30 minutes before declaring
+it stuck unless you have stronger evidence than elapsed time.
+
+Verify findings, fix actionable problems, and recheck coverage after edits until
+no actionable findings remain on the final diff. Report review findings separately
+from `pnpm run check`. Review does not replace tests, approvals, or landing gates.
+
+Shared tooling and its tests live in `openclaw/agent-skills`. If multiple reviewers
+are explicitly requested, invoke each separately and assess every result:
 
 ```bash
 reviewer="$HOME/.agents/skills/autoreview/scripts/autoreview"

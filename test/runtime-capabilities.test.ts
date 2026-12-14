@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import {
   createAcpRuntime,
   createAgentRegistry,
+  forkAgentSession,
   inspectAgentModels,
+  listAgentSessions,
   type AcpRuntimeOptions,
   type AcpRuntimeTurn,
 } from "../src/runtime.js";
@@ -236,6 +238,57 @@ test("public runtime health probes keep filesystem and terminal callbacks disabl
         agentProcessEnv: options.agentProcessEnv,
       });
       await assert.rejects(fs.readFile(inspected), { code: "ENOENT" });
+    },
+  );
+});
+
+test("public agent session helpers list, fork and attach only advertised controls", async () => {
+  await withCapabilityRuntime(
+    { extraArgs: ["--supports-resume-session"] },
+    async ({ runtime, root }) => {
+      const plain = { agentCommand: fixtureCommand(root), cwd: root };
+      const unsupported = { code: "ACP_BACKEND_UNSUPPORTED_CONTROL" };
+      await assert.rejects(listAgentSessions(plain), unsupported);
+      await assert.rejects(
+        forkAgentSession({ ...plain, sessionId: "mock-session-alpha" }),
+        unsupported,
+      );
+
+      const agentCommand = fixtureCommand(root, [
+        "--list-page-size",
+        "1",
+        "--supports-fork-session",
+      ]);
+      assert.deepEqual(await listAgentSessions({ agentCommand, cwd: root }), {
+        sessions: [
+          {
+            sessionId: "mock-session-alpha",
+            cwd: root,
+            title: "Alpha task",
+            updatedAt: "2026-05-21T00:00:00.000Z",
+          },
+        ],
+        nextCursor: "1",
+      });
+      assert.deepEqual(await listAgentSessions({ agentCommand, cwd: root, cursor: "1" }), {
+        sessions: [
+          { sessionId: "mock-session-gamma", cwd: root, updatedAt: "2026-05-19T00:00:00.000Z" },
+        ],
+      });
+
+      const fork = await forkAgentSession({
+        agentCommand,
+        cwd: root,
+        sessionId: "mock-session-alpha",
+      });
+      assert.deepEqual(fork, { sessionId: "mock-session-alpha-fork" });
+      const handle = await runtime.ensureSession({
+        sessionKey: "agent:fixture:fork",
+        agent: "fixture",
+        mode: "persistent",
+        resumeSessionId: fork.sessionId,
+      });
+      assert.equal(handle.backendSessionId, fork.sessionId);
     },
   );
 });

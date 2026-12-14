@@ -1,4 +1,5 @@
 import type { AcpClient } from "../acp/client.js";
+import { agentEnvironmentIdentity } from "../acp/inherited-env.js";
 import { InterruptedError, withInterrupt } from "../async-control.js";
 import { promptToDisplayText } from "../prompt-content.js";
 import type { SessionConfiguration } from "../session/configuration.js";
@@ -14,6 +15,7 @@ import { createSessionWithClient, runOnce, sendSessionDirect } from "../session/
 import type {
   AcpJsonRpcMessage,
   AcpMessageDirection,
+  AgentProcessEnvironment,
   PromptInput,
   SessionRecord,
 } from "../types.js";
@@ -150,6 +152,7 @@ type PromptCaptureReceipt<T> = {
 
 type PreparedAcpPrompt = {
   agentInfo: ResolvedFlowAgent;
+  agentProcessEnvironment?: AgentProcessEnvironment;
   prompt: PromptInput;
   promptArtifact: FlowArtifactRef;
   attempt: FlowAttempt;
@@ -187,6 +190,8 @@ export class FlowRunner {
   private readonly pendingClientReleases = new WeakMap<AcpClient, () => void>();
   private readonly runInterruptions = new Map<string, InterruptedError>();
   private readonly shellOwners = new Map<string, Set<ShellProcessOwner>>();
+  /** Per run directory: binding key to the environment its agent process started with. */
+  private readonly bindingEnvironments = new Map<string, Map<string, string>>();
 
   constructor(options: FlowRunnerOptions) {
     this.resolveAgent = options.resolveAgent;
@@ -790,7 +795,7 @@ export class FlowRunner {
           node.profile,
           prepared.agentInfo,
         )
-      : await this.ensureSessionBinding(runDir, state, flow, node, prepared.agentInfo, attempt);
+      : await this.ensureSessionBinding(runDir, state, flow, node, prepared, attempt);
     if (isolated) {
       const requestedSettings = this.resolveSessionSettings(node);
       if (requestedSettings.model !== undefined || requestedSettings.configOptions.length > 0) {
@@ -822,7 +827,7 @@ export class FlowRunner {
     node: AcpNodeDefinition,
     context: FlowAttemptContext,
   ): Promise<PreparedAcpPrompt> {
-    const resolvedAgent = this.resolveAgent(node.profile);
+    const { agentProcessEnvironment, ...resolvedAgent } = this.resolveAgent(node.profile);
     const agentInfo = {
       ...resolvedAgent,
       agentArgv: resolvedAgent.agentArgv?.slice(),
@@ -854,6 +859,7 @@ export class FlowRunner {
     result.trace = { promptArtifact };
     return {
       agentInfo,
+      agentProcessEnvironment,
       prompt,
       promptArtifact,
       attempt: context.attempt,
@@ -1037,19 +1043,47 @@ export class FlowRunner {
     };
   }
 
+  /**
+   * Bindings are keyed by command, cwd and handle, not agent or profile. A node
+   * may reuse a binding only with the environment the binding's agent process
+   * started with; the environment is kept in memory, never in run records.
+   */
+  private assertSameBindingEnvironment(
+    runDir: string,
+    binding: FlowSessionBinding,
+    prepared: PreparedAcpPrompt,
+  ): void {
+    const environments = this.bindingEnvironments.get(runDir) ?? new Map<string, string>();
+    this.bindingEnvironments.set(runDir, environments);
+    const current = agentEnvironmentIdentity(prepared.agentProcessEnvironment);
+    const original = environments.get(binding.key);
+    if (original === undefined) {
+      // A binding loaded from an earlier process: its first user sets the identity.
+      environments.set(binding.key, current);
+      return;
+    }
+    if (original !== current) {
+      throw new Error(
+        `Flow session handle "${binding.handle}" of agent "${binding.agentName}" is reused by agent "${prepared.agentInfo.agentName}" with a different envAllow, envBlock or env. Give the nodes different session handles or the agents different commands.`,
+      );
+    }
+  }
+
   private async ensureSessionBinding(
     runDir: string,
     state: FlowRunState,
     flow: FlowDefinition,
     node: AcpNodeDefinition,
-    agent: ResolvedFlowAgent,
+    prepared: PreparedAcpPrompt,
     attempt: FlowAttempt,
   ): Promise<FlowSessionBinding> {
+    const agent = prepared.agentInfo;
     const handle = node.session?.handle ?? "main";
     const key = createSessionBindingKey(agent.agentCommand, agent.cwd, handle, agent.agentArgv);
     const existing = state.sessionBindings[key];
     if (existing) {
       assertCompatibleSessionSettings(node, existing);
+      this.assertSameBindingEnvironment(runDir, existing, prepared);
       await attempt.own(() => this.store.ensureSessionBundle(runDir, state, existing));
       return existing;
     }
@@ -1064,6 +1098,7 @@ export class FlowRunner {
         cwd: agent.cwd,
         name,
         ...this.connectionOptions,
+        agentProcessEnvironment: prepared.agentProcessEnvironment,
         signal: attempt.signal,
         handleProcessInterrupts: false,
         sessionOptions: { ...this.sessionOptions, model: requestedSettings.model },
@@ -1104,6 +1139,7 @@ export class FlowRunner {
       agentSessionId: created.record.agentSessionId,
     };
     state.sessionBindings[key] = binding;
+    this.assertSameBindingEnvironment(runDir, binding, prepared);
     let clients = this.pendingPersistentSessionClients.get(runDir);
     if (!clients) {
       clients = new Map();
@@ -1211,6 +1247,7 @@ export class FlowRunner {
             prompt,
             resumePolicy: "same-session-only",
             ...this.connectionOptions,
+            agentProcessEnvironment: prepared.agentProcessEnvironment,
             outputFormatter: capture.formatter,
             errorEmissionPolicy: { queueErrorAlreadyEmitted: false },
             onAcpMessage: events.onAcpMessage,
@@ -1258,6 +1295,7 @@ export class FlowRunner {
   private async closePendingPersistentSessionClients(runDir: string): Promise<void> {
     const pendingClients = [...(this.pendingPersistentSessionClients.get(runDir)?.values() ?? [])];
     this.pendingPersistentSessionClients.delete(runDir);
+    this.bindingEnvironments.delete(runDir);
     const closed = await Promise.allSettled(
       pendingClients.map(async (client) => {
         this.pendingClientReleases.get(client)?.();
@@ -1292,6 +1330,7 @@ export class FlowRunner {
             cwd: agent.cwd,
             prompt,
             ...this.connectionOptions,
+            agentProcessEnvironment: prepared.agentProcessEnvironment,
             outputFormatter: capture.formatter,
             errorEmissionPolicy: { queueErrorAlreadyEmitted: false },
             onAcpMessage: events.onAcpMessage,

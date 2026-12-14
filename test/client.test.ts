@@ -52,6 +52,7 @@ test("parseAcpJsonMessageLine preserves object-shaped protocol values", () => {
 });
 
 type ClientInternals = {
+  resolveAgentLaunchPlan?: (epoch: number) => Promise<{ spawnCommand: string; args: string[] }>;
   createTappedStream?: (base: {
     readable: ReadableStream<AnyMessage>;
     writable: WritableStream<AnyMessage>;
@@ -424,38 +425,65 @@ test("AcpClient keeps XAI_API_KEY scoped to Grok Build auth", async () => {
   );
 });
 
-test("AcpClient selects Grok Build cached_token as agent-managed auth", async () => {
-  await withEnv(
-    {
-      XAI_API_KEY: undefined,
-      ACPX_AUTH_CACHED_TOKEN: undefined,
-    },
+for (const launch of [
+  { agentCommand: "grok agent stdio" },
+  { agentCommand: "grok agent --no-leader stdio" },
+  { agentCommand: "grok", agentArgv: ["/opt/bin/grok", "agent", "--no-leader", "stdio"] },
+  { agentCommand: "grok", agentArgv: ["C:\\tools\\grok.exe", "agent", "--no-leader", "stdio"] },
+]) {
+  // Raw command strings are rejected on Windows; the argv rows cover that platform.
+  const rawCommandOnWindows = !("agentArgv" in launch) && process.platform === "win32";
+  test(
+    `AcpClient selects Grok Build cached_token for ${JSON.stringify(launch)}`,
+    { skip: rawCommandOnWindows },
     async () => {
-      const client = makeClient({ agentCommand: "grok agent stdio" });
-      const internals = asInternals(client);
-
-      const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
-      assert.deepEqual(selection, {
-        methodId: "cached_token",
-        source: "agent",
-      });
-
-      let authenticatedMethod: string | undefined;
-      await internals.authenticateIfRequired?.(
+      await withEnv(
         {
-          agent: {
-            request: async (method: string, { methodId }: { methodId: string }) => {
-              assert.equal(method, "authenticate");
-              authenticatedMethod = methodId;
-            },
-          },
+          XAI_API_KEY: undefined,
+          ACPX_AUTH_CACHED_TOKEN: undefined,
         },
-        [{ id: "cached_token" }],
-      );
+        async () => {
+          const client = makeClient(launch);
+          const internals = asInternals(client);
 
-      assert.equal(authenticatedMethod, "cached_token");
+          const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
+          assert.deepEqual(selection, {
+            methodId: "cached_token",
+            source: "agent",
+          });
+
+          let authenticatedMethod: string | undefined;
+          await internals.authenticateIfRequired?.(
+            {
+              agent: {
+                request: async (method: string, { methodId }: { methodId: string }) => {
+                  assert.equal(method, "authenticate");
+                  authenticatedMethod = methodId;
+                },
+              },
+            },
+            [{ id: "cached_token" }],
+          );
+
+          assert.equal(authenticatedMethod, "cached_token");
+        },
+      );
     },
   );
+}
+
+test("Grok cached-token authentication remains scoped to supported ACP commands", async () => {
+  await withEnv({ ACPX_AUTH_CACHED_TOKEN: undefined }, async () => {
+    for (const agentArgv of [
+      ["custom-agent", "agent", "--no-leader", "stdio"],
+      ["grok", "agent", "--no-leader", "chat"],
+      ["grok", "agent", "--unknown", "stdio"],
+      ["grok", "agent", "--model", "stdio"],
+    ]) {
+      const client = makeClient({ agentCommand: agentArgv.join(" "), agentArgv });
+      assert.equal(asInternals(client).selectAuthMethod?.([{ id: "cached_token" }]), undefined);
+    }
+  });
 });
 
 test("AcpClient authenticateIfRequired throws when auth policy is fail and credentials are missing", async () => {
@@ -474,7 +502,7 @@ test("AcpClient authenticateIfRequired throws when auth policy is fail and crede
   );
 });
 
-for (const agentName of ["antigravity-acp", "custom-agent"]) {
+for (const agentName of ["antigravity-acp", "Antigravity ACP Server"]) {
   for (const toolCallId of ["interaction_question", "ordinary-tool"]) {
     test(`AcpClient handles ${agentName} ${toolCallId} without inventing user answers`, async (t) => {
       let hostCalls = 0;
@@ -507,7 +535,7 @@ for (const agentName of ["antigravity-acp", "custom-agent"]) {
       const message = await fixture.message(1);
       assert("result" in message);
       const response = message.result as RequestPermissionResponse;
-      const isQuestion = agentName === "antigravity-acp" && toolCallId.startsWith("interaction_");
+      const isQuestion = toolCallId.startsWith("interaction_");
       assert.deepEqual(
         response.outcome,
         isQuestion ? { outcome: "cancelled" } : { outcome: "selected", optionId: "production" },
@@ -523,6 +551,86 @@ for (const agentName of ["antigravity-acp", "custom-agent"]) {
       }
     });
   }
+}
+
+for (const identity of [
+  { agentCommand: "codebuddy --acp" },
+  {
+    agentCommand: "C:\\tools\\codebuddy.cmd --acp",
+    agentArgv: ["C:\\tools\\codebuddy.cmd", "--acp"],
+  },
+  { agentName: "CodeBuddy" },
+]) {
+  for (const selected of ["allow_once", "allow_session", "deny"]) {
+    test(`CodeBuddy legacy permission kinds preserve ${selected} for ${JSON.stringify(identity)}`, async (t) => {
+      let received: RequestPermissionRequest["options"] | undefined;
+      const fixture = createClientFixture(t, {
+        client: {
+          ...identity,
+          onPermissionRequest: async (request) => {
+            received = request.raw.options;
+            return { outcome: "selected", optionId: selected };
+          },
+        },
+      });
+      if (identity.agentName) {
+        asInternals(fixture.client).initResult = {
+          agentInfo: { name: identity.agentName, version: "1.0.0" },
+        };
+      }
+      const options = [
+        { optionId: "allow_once", kind: "allow", name: "Once" },
+        { optionId: "allow_session", kind: "allow", name: "Session" },
+        { optionId: "deny", kind: "reject", name: "Deny" },
+      ];
+      await fixture.send({
+        jsonrpc: "2.0",
+        id: "legacy-permission",
+        method: "session/request_permission",
+        params: { ...makePermissionRequest("legacy", "edit"), options },
+      });
+      const response = await fixture.response("legacy-permission");
+      assert("result" in response);
+      assert.deepEqual(response.result, { outcome: { outcome: "selected", optionId: selected } });
+      assert.deepEqual(received, [
+        { ...options[0], kind: "allow_once" },
+        { ...options[1], kind: "allow_always" },
+        { ...options[2], kind: "reject_once" },
+      ]);
+      assert.equal(options[0].kind, "allow");
+    });
+  }
+}
+
+for (const scenario of [
+  { command: "some-codebuddy-wrapper --acp", optionId: "allow_once", kind: "allow" },
+  { command: "codebuddy --acp", optionId: "unknown", kind: "allow" },
+  { command: "codebuddy --acp", optionId: "deny", kind: "allow" },
+]) {
+  test(`CodeBuddy compatibility rejects unrecognized legacy permission ${JSON.stringify(scenario)}`, async (t) => {
+    let called = false;
+    const fixture = createClientFixture(t, {
+      client: {
+        agentCommand: scenario.command,
+        onPermissionRequest: async () => {
+          called = true;
+          return { outcome: "allow_once" };
+        },
+      },
+    });
+    await fixture.send({
+      jsonrpc: "2.0",
+      id: "invalid-permission",
+      method: "session/request_permission",
+      params: {
+        ...makePermissionRequest("legacy", "edit"),
+        options: [{ optionId: scenario.optionId, kind: scenario.kind, name: "Unknown" }],
+      },
+    });
+    const response = await fixture.response("invalid-permission");
+    assert("error" in response);
+    assert.equal(called, false);
+  });
 }
 
 test("AcpClient handlePermissionRequest short-circuits cancels and tracks unavailable prompts", async () => {
@@ -1049,9 +1157,39 @@ for (const scenario of [
     },
   },
   {
+    name: "AcpClient createSession forwards a Claude tool deny list in _meta",
+    options: {
+      agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
+      sessionOptions: { disallowedTools: ["Bash", "WebFetch"] },
+    },
+    meta: {
+      claudeCode: {
+        options: { settingSources: ["project", "local"], disallowedTools: ["Bash", "WebFetch"] },
+      },
+    },
+  },
+  {
+    name: "AcpClient createSession forwards an explicit empty Claude tool deny list in _meta",
+    options: { sessionOptions: { disallowedTools: [] } },
+    meta: { claudeCode: { options: { disallowedTools: [] } } },
+  },
+  {
     name: "AcpClient creates built-in Claude sessions without user settings by default",
     options: { agentCommand: "npx -y @agentclientprotocol/claude-agent-acp" },
     meta: { claudeCode: { options: { settingSources: ["project", "local"] } } },
+  },
+  {
+    name: "AcpClient omits Claude's default model sentinel from session metadata",
+    options: {
+      agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
+      sessionOptions: { model: "default" },
+    },
+    meta: { claudeCode: { options: { settingSources: ["project", "local"] } } },
+  },
+  {
+    name: "AcpClient preserves a non-Claude model named default",
+    options: { sessionOptions: { model: "default" } },
+    meta: { claudeCode: { options: { model: "default" } } },
   },
   {
     name: "AcpClient createSession forwards systemPrompt string in _meta",
@@ -1078,6 +1216,7 @@ for (const scenario of [
   },
 ]) {
   test(scenario.name, async (t) => {
+    pinClaudeUserSettingsOptOut(t);
     const fixture = createClientFixture(t, { client: scenario.options });
     const cwd = path.resolve("/tmp/acpx-client-meta");
     const pending = fixture.track(fixture.client.createSession(cwd));
@@ -1093,10 +1232,17 @@ for (const scenario of [
 
 for (const method of ["load", "resume"] as const) {
   test(`AcpClient ${method} preserves Claude setting isolation and session metadata`, async (t) => {
+    pinClaudeUserSettingsOptOut(t);
     const fixture = createClientFixture(t, {
       client: {
         agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
-        sessionOptions: { allowedTools: ["Read"], maxTurns: 5, systemPrompt: "synthetic" },
+        sessionOptions: {
+          model: "default",
+          allowedTools: ["Read"],
+          disallowedTools: ["Bash"],
+          maxTurns: 5,
+          systemPrompt: "synthetic",
+        },
       },
     });
     const cwd = path.resolve("/tmp/acpx-client-meta");
@@ -1114,13 +1260,156 @@ for (const method of ["load", "resume"] as const) {
       mcpServers: [],
       _meta: {
         claudeCode: {
-          options: { settingSources: ["project", "local"], allowedTools: ["Read"], maxTurns: 5 },
+          options: {
+            settingSources: ["project", "local"],
+            allowedTools: ["Read"],
+            disallowedTools: ["Bash"],
+            maxTurns: 5,
+          },
         },
         systemPrompt: "synthetic",
       },
     });
     await fixture.reply(request, {});
     await pending;
+  });
+}
+
+const antigravityAppendCapability = { _meta: { antigravity: { systemPrompt: { append: true } } } };
+
+for (const scenario of [
+  {
+    name: "adds the Antigravity append when the agent advertises it",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { model: "sonnet", systemPrompt: { append: "synthetic rules" } },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: { append: "synthetic rules" },
+      antigravity: { systemPrompt: { append: "synthetic rules" } },
+    },
+  },
+  {
+    name: "omits the Antigravity append when the agent does not advertise it",
+    agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: false } } } },
+    sessionOptions: { model: "sonnet", systemPrompt: { append: "synthetic rules" } },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: { append: "synthetic rules" },
+    },
+  },
+  {
+    name: "leaves a replacement system prompt out of the Antigravity slot",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { model: "sonnet", systemPrompt: "synthetic replacement" },
+    meta: {
+      claudeCode: { options: { model: "sonnet" } },
+      systemPrompt: "synthetic replacement",
+    },
+  },
+  {
+    name: "sends only the Antigravity append when no other option is set",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { systemPrompt: { append: "synthetic rules" } },
+    meta: {
+      systemPrompt: { append: "synthetic rules" },
+      antigravity: { systemPrompt: { append: "synthetic rules" } },
+    },
+  },
+  {
+    name: "adds no Antigravity slot without a system prompt",
+    agentCapabilities: antigravityAppendCapability,
+    sessionOptions: { model: "sonnet" },
+    meta: { claudeCode: { options: { model: "sonnet" } } },
+  },
+]) {
+  for (const method of ["new", "load", "resume"] as const) {
+    test(`AcpClient session/${method} ${scenario.name}`, async (t) => {
+      const fixture = createClientFixture(t, {
+        client: { sessionOptions: scenario.sessionOptions },
+      });
+      asInternals(fixture.client).initResult = { agentCapabilities: scenario.agentCapabilities };
+      const cwd = path.resolve("/tmp/acpx-client-meta");
+      const pending = fixture.track(
+        method === "new"
+          ? fixture.client.createSession(cwd)
+          : method === "load"
+            ? fixture.client.loadSession("session-meta", cwd)
+            : fixture.client.resumeSession("session-meta", cwd),
+      );
+      const request = await fixture.message(0);
+      assert("method" in request);
+      assert.equal(request.method, `session/${method}`);
+      assert.deepEqual(request.params, {
+        ...(method === "new" ? {} : { sessionId: "session-meta" }),
+        cwd,
+        mcpServers: [],
+        _meta: scenario.meta,
+      });
+      await fixture.reply(request, { sessionId: "session-meta" });
+      await pending;
+    });
+  }
+}
+
+for (const method of ["load", "resume"] as const) {
+  for (const scenario of [
+    {
+      command: "openclaw acp",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: "acp-bridge:12ab3456-7890-1234-abcd-123456789abc",
+    },
+    {
+      command: "openclaw acp --session agent:main:custom",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "openclaw acp --session-label=review",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "custom-launcher",
+      name: "openclaw-acp",
+      id: "agent:main:review",
+      key: "agent:main:review",
+    },
+  ]) {
+    test(`AcpClient OpenClaw ${method} strictly resumes ${scenario.id}`, async (t) => {
+      const fixture = createClientFixture(t, { client: { agentCommand: scenario.command } });
+      asInternals(fixture.client).initResult = {
+        agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+        ...(scenario.name ? { agentInfo: { name: scenario.name, version: "test" } } : {}),
+      };
+      const cwd = path.resolve("/tmp/acpx-openclaw");
+      const pending = fixture.track(
+        method === "load"
+          ? fixture.client.loadSession(scenario.id, cwd)
+          : fixture.client.resumeSession(scenario.id, cwd),
+      );
+      const request = await fixture.message(0);
+      assert("method" in request);
+      assert.equal(request.method, "session/resume");
+      assert.deepEqual(request.params, {
+        sessionId: scenario.id,
+        cwd,
+        mcpServers: [],
+        _meta: { ...(scenario.key ? { sessionKey: scenario.key } : {}), requireExisting: true },
+      });
+      await fixture.reply(request, {});
+      await pending;
+    });
+  }
+  test(`AcpClient OpenClaw ${method} rejects agents without resume support`, async (t) => {
+    const fixture = createClientFixture(t, { client: { agentCommand: "openclaw acp" } });
+    asInternals(fixture.client).initResult = { agentCapabilities: { loadSession: true } };
+    await assert.rejects(
+      method === "load"
+        ? fixture.client.loadSession("existing")
+        : fixture.client.resumeSession("existing"),
+      /OpenClaw.*session\/resume/u,
+    );
+    assert.equal(fixture.messages.length, 0);
   });
 }
 
@@ -1689,6 +1978,66 @@ test(
 );
 
 test(
+  "AcpClient steers with a concurrent prompt without cancelling the first prompt's permission request",
+  { timeout: 5_000 },
+  async (t) => {
+    const hostDecision = createDeferred<{ outcome: "allow_once" }>();
+    const hostCalled = createDeferred<void>();
+    const fixture = createClientFixture(t, {
+      client: {
+        onPermissionRequest: async () => {
+          hostCalled.resolve();
+          return await hostDecision.promise;
+        },
+      },
+      release: () => hostDecision.resolve({ outcome: "allow_once" }),
+    });
+    const { client } = fixture;
+    const first = fixture.prompt("session-steer", "first");
+    const firstRequest = await fixture.message(0);
+    const permission = fixture.permission("session-steer");
+    await hostCalled.promise;
+
+    const second = fixture.track(
+      client.prompt("session-steer", "second", undefined, undefined, undefined, undefined, {
+        steer: true,
+      }),
+    );
+    const secondRequest = await fixture.message(1);
+    assert("method" in secondRequest);
+    assert.equal(secondRequest.method, "session/prompt");
+    await fixture.reply(firstRequest);
+    assert.equal((await first).stopReason, "end_turn");
+    assert.equal(client.hasActivePrompt("session-steer"), true);
+
+    hostDecision.resolve({ outcome: "allow_once" });
+    assert.deepEqual((await permission).outcome, { outcome: "selected", optionId: "allow" });
+    await fixture.reply(secondRequest);
+    assert.equal((await second).stopReason, "end_turn");
+    assert.equal(client.hasActivePrompt(), false);
+  },
+);
+
+test(
+  "AcpClient sends _session/steering with a prompt-required idle fallback",
+  { timeout: 5_000 },
+  async (t) => {
+    const fixture = createClientFixture(t);
+    const steer = fixture.track(fixture.client.steer("session-ext", "use tabs"));
+    const request = await fixture.message(0);
+    assert("method" in request);
+    assert.equal(request.method, "_session/steering");
+    assert.deepEqual(request.params, {
+      sessionId: "session-ext",
+      prompt: [{ type: "text", text: "use tabs" }],
+      _meta: { steering: { idleBehavior: "promptRequired" } },
+    });
+    await fixture.reply(request, { outcome: "injected" });
+    assert.equal(await steer, "injected");
+  },
+);
+
+test(
   "AcpClient shares a failed cancellation attempt but permits an explicit retry",
   { timeout: 5_000 },
   async (t) => {
@@ -2198,6 +2547,46 @@ test("AcpClient rejects rich prompt content not advertised by promptCapabilities
   assert.equal(promptCalled, false);
 });
 
+test("AcpClient omits only optional images unsupported by the current peer", async () => {
+  const client = makeClient();
+  const internals = asInternals(client);
+  const text = { type: "text" as const, text: "Continue from the restored history" };
+  const image = { type: "image" as const, mimeType: "image/png", data: "aW1hZ2U=" };
+  const optionalImage = { ...image, _meta: { "ai.openclaw/optional": true } };
+  let capturedPrompt: unknown;
+  internals.connection = {
+    agent: {
+      request: async (_method: string, params: { prompt: unknown }) => {
+        capturedPrompt = params.prompt;
+        return { stopReason: "end_turn" };
+      },
+    },
+  };
+
+  for (const imageSupport of [undefined, false, true, false]) {
+    internals.initResult = {
+      agentCapabilities: {
+        promptCapabilities: imageSupport === undefined ? {} : { image: imageSupport },
+      },
+    };
+    await client.prompt("restored-session", [text, optionalImage]);
+    assert.deepEqual(capturedPrompt, imageSupport ? [text, optionalImage] : [text]);
+  }
+
+  for (const requiredImage of [
+    image,
+    { ...image, _meta: { "ai.openclaw/optional": false } },
+    { ...image, _meta: { "ai.openclaw/optional": "true" } },
+  ]) {
+    capturedPrompt = undefined;
+    await assert.rejects(
+      client.prompt("restored-session", [text, optionalImage, requiredImage]),
+      UnsupportedPromptContentError,
+    );
+    assert.equal(capturedPrompt, undefined);
+  }
+});
+
 test("AcpClient sends audio prompts when the agent advertises audio support", async () => {
   const client = makeClient();
   const internals = asInternals(client);
@@ -2517,6 +2906,37 @@ test(
         );
         return true;
       });
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "AcpClient launches installed opencode only from an agent PATH",
+  { skip: process.platform === "win32" },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-opencode-path-"));
+    const bin = path.join(cwd, "bin");
+    await fs.mkdir(bin);
+    // A workspace-local executable must never stand in for the installed CLI.
+    for (const dir of [cwd, bin]) {
+      await fs.writeFile(path.join(dir, "opencode"), "#!/bin/sh\n", { mode: 0o755 });
+    }
+    const defaultArgv = ["npx", "-y", "--package=opencode-ai", "--", "opencode", "acp"];
+    const launchFor = async (env: Partial<ConstructorParameters<typeof AcpClient>[0]>) =>
+      await asInternals(
+        makeClient({ agentCommand: defaultArgv.join(" "), agentArgv: defaultArgv, cwd, ...env }),
+      ).resolveAgentLaunchPlan?.(0);
+    try {
+      for (const env of [{ agentProcessEnvBlock: ["PATH"] }, { agentProcessEnv: { PATH: "" } }]) {
+        const plan = await launchFor(env);
+        assert.equal(plan?.spawnCommand, "npx", JSON.stringify(env));
+        assert.deepEqual(plan?.args, defaultArgv.slice(1));
+      }
+      const plan = await launchFor({ agentProcessEnv: { PATH: bin } });
+      assert.equal(plan?.spawnCommand, path.join(bin, "opencode"));
+      assert.deepEqual(plan?.args, ["acp"]);
     } finally {
       await fs.rm(cwd, { recursive: true, force: true });
     }
@@ -3558,6 +3978,19 @@ function makePermissionRequest(
       },
     ],
   };
+}
+
+// Claude session metadata reads ACPX_CLAUDE_INCLUDE_USER_SETTINGS when each request is built.
+function pinClaudeUserSettingsOptOut(t: TestContext): void {
+  const previous = process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+  delete process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+  t.after(() => {
+    if (previous === undefined) {
+      delete process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS;
+    } else {
+      process.env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS = previous;
+    }
+  });
 }
 
 async function withEnv(

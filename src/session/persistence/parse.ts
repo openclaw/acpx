@@ -28,6 +28,18 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
+function parseAgentInfo(value: unknown): SessionRecord["agentInfo"] {
+  const info = asRecord(value);
+  if (typeof info?.name !== "string" || typeof info.version !== "string") {
+    return undefined;
+  }
+  return {
+    name: info.name,
+    version: info.version,
+    ...(typeof info.title === "string" ? { title: info.title } : {}),
+  };
+}
+
 function parseOptionalAgentArgv(value: unknown): string[] | undefined {
   return isStringArray(value) && value.length > 0 && value[0]?.length > 0 ? value : undefined;
 }
@@ -525,6 +537,7 @@ function assignParsedSessionOptions(state: SessionAcpxState, raw: unknown): void
   if (isStringArray(sessionOptions.allowed_tools)) {
     parsedSessionOptions.allowed_tools = [...sessionOptions.allowed_tools];
   }
+  assignSessionOptionDisallowedTools(parsedSessionOptions, sessionOptions.disallowed_tools);
   if (isPositiveInteger(sessionOptions.max_turns)) {
     parsedSessionOptions.max_turns = sessionOptions.max_turns;
   }
@@ -536,6 +549,15 @@ function assignParsedSessionOptions(state: SessionAcpxState, raw: unknown): void
 
   if (Object.keys(parsedSessionOptions).length > 0) {
     state.session_options = parsedSessionOptions;
+  }
+}
+
+function assignSessionOptionDisallowedTools(
+  options: NonNullable<SessionAcpxState["session_options"]>,
+  value: unknown,
+): void {
+  if (isStringArray(value)) {
+    options.disallowed_tools = [...value];
   }
 }
 
@@ -771,6 +793,8 @@ export function parseSessionRecord(raw: unknown): SessionRecord | null {
     protocolVersion:
       typeof record.protocol_version === "number" ? record.protocol_version : undefined,
     agentCapabilities: asRecord(record.agent_capabilities) as SessionRecord["agentCapabilities"],
+    agentInfo: parseAgentInfo(record.agent_info),
+    initializeMeta: asRecord(record.initialize_meta),
     title: conversation.title,
     messages: conversation.messages,
     updated_at: conversation.updated_at,

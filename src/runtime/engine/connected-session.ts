@@ -9,6 +9,7 @@ import { applyConfigOptionsToRecord } from "../../session/config-options.js";
 import { advertisedModelState } from "../../session/model-state.js";
 import { absolutePath, isoNow } from "../../session/persistence.js";
 import type {
+  AgentProcessEnvironment,
   AcpPermissionHandler,
   AcpElicitationMode,
   AuthPolicy,
@@ -19,7 +20,7 @@ import type {
   SessionRecord,
   SessionResumePolicy,
 } from "../../types.js";
-import { applyLifecycleSnapshotToRecord } from "./lifecycle.js";
+import { applyInitializeResultToRecord, applyLifecycleSnapshotToRecord } from "./lifecycle.js";
 import {
   connectAndLoadSession,
   type ConnectAndLoadSessionOptions,
@@ -54,6 +55,7 @@ export type WithConnectedSessionOptions<T> = {
   nonInteractivePermissions?: NonInteractivePermissionPolicy;
   permissionPolicy?: PermissionPolicy;
   onPermissionRequest?: AcpPermissionHandler;
+  agentProcessEnvironment?: AgentProcessEnvironment;
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -70,6 +72,7 @@ export type WithConnectedSessionOptions<T> = {
   onClientClosed?: () => void;
   onConnectedRecord?: (record: SessionRecord) => void;
   onInterrupt?: (params: { client: AcpClient; record: SessionRecord }) => Promise<void>;
+  retainConnection?: () => Promise<boolean>;
   run: (context: ConnectedSessionContext) => Promise<T>;
 };
 
@@ -123,6 +126,7 @@ export async function withConnectedSession<T>(
     nonInteractivePermissions: options.nonInteractivePermissions,
     permissionPolicy: options.permissionPolicy,
     onPermissionRequest: options.onPermissionRequest,
+    ...options.agentProcessEnvironment,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,
@@ -134,6 +138,7 @@ export async function withConnectedSession<T>(
   const client = options.createClient?.(clientOptions) ?? new AcpClient(clientOptions);
   let activeSessionIdForControl = record.acpSessionId;
   let notifiedClientAvailable = false;
+  let retained = false;
   const activeController = createActiveSessionController({
     client,
     record,
@@ -141,7 +146,7 @@ export async function withConnectedSession<T>(
   });
 
   try {
-    return await withInterrupt(
+    const result = await withInterrupt(
       async () => {
         const { sessionId, resumed, loadError } = await connectAndLoadSession({
           client,
@@ -178,11 +183,9 @@ export async function withConnectedSession<T>(
         record.lastUsedAt = now;
         record.closed = false;
         record.closedAt = undefined;
-        record.protocolVersion = client.initializeResult?.protocolVersion;
-        record.agentCapabilities = client.initializeResult?.agentCapabilities;
+        applyInitializeResultToRecord(record, client.initializeResult);
         applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
         await options.saveRecord(record);
-
         return {
           value,
           record,
@@ -204,14 +207,18 @@ export async function withConnectedSession<T>(
         await client.close();
       },
     );
+    retained = (await options.retainConnection?.()) === true;
+    return result;
   } finally {
     if (notifiedClientAvailable) {
       options.onClientClosed?.();
     }
-    await client.close();
-    applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
-    await options.saveRecord(record).catch(() => {
-      // best effort on close
-    });
+    if (!retained) {
+      await client.close();
+      applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
+      await options.saveRecord(record).catch(() => {
+        // best effort on close
+      });
+    }
   }
 }

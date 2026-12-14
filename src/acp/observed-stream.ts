@@ -11,6 +11,7 @@ type PromptOwner = { requestId: JsonRpcId; sessionId: string };
 
 type ObservedStreamOptions<T> = {
   onMessage: (direction: AcpMessageDirection, message: AnyMessage) => void;
+  normalizeInbound?: (message: AnyMessage) => AnyMessage;
   suppressReplaySessionUpdates: () => boolean;
   bindPromptOwner: (owner: PromptOwner) => T | undefined;
   assertPromptActive: (active: T) => void;
@@ -22,13 +23,18 @@ export function observeAcpStream<T>(
   options: ObservedStreamOptions<T>,
 ): MessageStream {
   const elicitationRequestIds = new Set<JsonRpcId>();
+  const inventoryRequestIds = new Set<JsonRpcId>();
   const shouldSuppressInboundReplaySessionUpdate = (message: AnyMessage): boolean => {
     return options.suppressReplaySessionUpdates() && isSessionUpdateNotification(message);
   };
   const observeInbound = (message: AnyMessage): void => {
-    const requestId = elicitationRequestId(message);
+    const requestId = requestIdFor(message, methods.client.elicitation.create);
     if (requestId !== undefined) {
       elicitationRequestIds.add(requestId);
+      return;
+    }
+    const id = responseId(message);
+    if (id !== undefined && inventoryRequestIds.delete(id)) {
       return;
     }
     if (!shouldSuppressInboundReplaySessionUpdate(message)) {
@@ -52,7 +58,7 @@ export function observeAcpStream<T>(
           if (isExtensionNotification(value)) {
             continue;
           }
-          controller.enqueue(value);
+          controller.enqueue(options.normalizeInbound?.(value) ?? value);
         }
       } finally {
         reader.releaseLock();
@@ -63,6 +69,10 @@ export function observeAcpStream<T>(
 
   const writable = new WritableStream<AnyMessage>({
     async write(message) {
+      const inventoryId = requestIdFor(message, methods.agent.session.list);
+      if (inventoryId !== undefined) {
+        inventoryRequestIds.add(inventoryId);
+      }
       const promptOwner = promptRequestOwner(message);
       const activePrompt = promptOwner ? options.bindPromptOwner(promptOwner) : undefined;
       const id = responseId(message);
@@ -99,12 +109,8 @@ function isExtensionNotification(message: AnyMessage): boolean {
   );
 }
 
-function elicitationRequestId(message: AnyMessage): JsonRpcId | undefined {
-  if (
-    !("method" in message) ||
-    message.method !== methods.client.elicitation.create ||
-    !("id" in message)
-  ) {
+function requestIdFor(message: AnyMessage, method: string): JsonRpcId | undefined {
+  if (!("method" in message) || message.method !== method || !("id" in message)) {
     return undefined;
   }
   return message.id;

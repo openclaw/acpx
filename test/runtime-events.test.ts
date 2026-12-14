@@ -73,7 +73,6 @@ test("runtimeEventFromMessage handles text chunks, usage updates, tool updates, 
       tag: "tool_call_update",
       toolCallId: "call_READ",
       status: "in_progress",
-      title: "tool call",
       rawOutput: {
         content: [{ type: "text", text: "partial output" }],
         details: { path: "src/app.ts" },
@@ -138,7 +137,6 @@ test("runtimeEventFromMessage handles text chunks, usage updates, tool updates, 
       tag: "tool_call_update",
       toolCallId: "call_ABC123",
       status: "in_progress",
-      title: "tool call",
     },
   );
 
@@ -327,7 +325,6 @@ test("runtimeEventFromMessage ignores unsupported update content", () => {
       type: "tool_call",
       text: "tool call",
       tag: "tool_call_update",
-      title: "tool call",
       content: [{ type: "__proto__", text: "x" }],
     },
   );
@@ -401,7 +398,6 @@ test("runtimeEventFromMessage covers status and tool summary fallbacks", () => {
     type: "tool_call",
     text: "tool call: true",
     tag: "tool_call_update",
-    title: "tool call",
     rawOutput: true,
   });
   assert.deepEqual(
@@ -410,7 +406,6 @@ test("runtimeEventFromMessage covers status and tool summary fallbacks", () => {
       type: "tool_call",
       text: "tool call: bad",
       tag: "tool_call_update",
-      title: "tool call",
       rawOutput: { stderr: "bad" },
     },
   );
@@ -428,7 +423,6 @@ test("runtimeEventFromMessage covers status and tool summary fallbacks", () => {
       type: "tool_call",
       text: "tool call: file:///fallback\nfile:///resource\n[audio] audio/wav\n[terminal]",
       tag: "tool_call_update",
-      title: "tool call",
       content: [
         { type: "resource_link", uri: "file:///fallback" },
         { type: "resource", resource: { uri: "file:///resource" } },
@@ -826,7 +820,6 @@ test("runtimeEventFromMessage preserves detached tool payloads and JSON field om
     type: "tool_call",
     text: "tool call: result",
     tag: "tool_call_update",
-    title: "tool call",
     rawInput: { nested: { value: "input" } },
     rawOutput: { nested: { value: "output" } },
     locations: [{ path: "source.ts", line: 1 }],
@@ -868,4 +861,260 @@ test("runtimeEventFromMessage preserves detached tool payloads and JSON field om
     }),
     { type: "tool_call", text: "tool call", tag: "tool_call", title: "tool call" },
   );
+});
+
+test("runtimeEventFromMessage handles compaction updates and summary chunks", () => {
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "in_progress",
+      summary: [
+        { type: "text", text: "partial " },
+        { type: "text", text: "summary" },
+      ],
+    }),
+    {
+      type: "status",
+      text: "compaction in_progress",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "in_progress", summary: "partial summary" },
+    },
+  );
+
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "failed",
+      error: "provider timed out",
+    }),
+    {
+      type: "status",
+      text: "compaction failed",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "failed", error: "provider timed out" },
+    },
+  );
+
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c1",
+      content: { type: "text", text: "more" },
+    }),
+    {
+      type: "status",
+      text: "compaction summary",
+      tag: "compaction_summary_chunk",
+      compaction: { compactionId: "c1", summary: "more" },
+    },
+  );
+
+  // A summary chunk never reports a lifecycle status, even with an extra field.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c1",
+      status: "completed",
+      content: { type: "text", text: "more" },
+    }),
+    {
+      type: "status",
+      text: "compaction summary",
+      tag: "compaction_summary_chunk",
+      compaction: { compactionId: "c1", summary: "more" },
+    },
+  );
+
+  // Unknown statuses are preserved for generic display; malformed updates are dropped.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: " paused_for_review ",
+    }),
+    {
+      type: "status",
+      text: "compaction paused_for_review",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: " paused_for_review " },
+    },
+  );
+
+  // An explicit null error clears the previous one; an omitted error is left out.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "in_progress",
+      error: null,
+    }),
+    {
+      type: "status",
+      text: "compaction in_progress",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "in_progress", error: "" },
+    },
+  );
+
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+      error: "",
+    }),
+    {
+      type: "status",
+      text: "compaction completed",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "completed", error: "" },
+    },
+  );
+
+  // A malformed replacement summary is dropped, not treated as a clear.
+  assert.equal(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+      summary: [{ type: "text", text: 42 }],
+    }),
+    null,
+  );
+
+  // A valid summary without text blocks replaces the text with an empty string.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+      summary: [{ type: "image", data: "AAAA", mimeType: "image/png" }],
+    }),
+    {
+      type: "status",
+      text: "compaction completed",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "completed", summary: "" },
+    },
+  );
+
+  // Unknown block types, including inherited property names, are kept opaque.
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+      summary: [{ type: "constructor" }, { type: "text", text: "kept" }],
+    })?.type,
+    "status",
+  );
+
+  // Malformed known block shapes are dropped, not treated as a replacement.
+  for (const block of [
+    { type: "image" },
+    { type: "resource_link", uri: "file:///x" },
+    { type: "resource", resource: {} },
+    { type: "resource", resource: { uri: "file:///x" } },
+  ]) {
+    assert.equal(
+      eventFromSessionUpdate({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+        summary: [block],
+      }),
+      null,
+    );
+  }
+
+  // Malformed chunks are dropped on the runtime path, as on the CLI path.
+  for (const content of [undefined, { type: "text" }, "text", { type: "image" }]) {
+    assert.equal(
+      eventFromSessionUpdate({
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "c1",
+        content,
+      }),
+      null,
+    );
+  }
+
+  // An explicit empty, null or empty-text summary clears the previous one.
+  for (const summary of [[], null, [{ type: "text", text: "" }]]) {
+    assert.deepEqual(
+      eventFromSessionUpdate({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+        summary,
+      }),
+      {
+        type: "status",
+        text: "compaction completed",
+        tag: "compaction_update",
+        compaction: { compactionId: "c1", status: "completed", summary: "" },
+      },
+    );
+  }
+
+  assert.deepEqual(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "paused_for_review",
+    }),
+    {
+      type: "status",
+      text: "compaction paused_for_review",
+      tag: "compaction_update",
+      compaction: { compactionId: "c1", status: "paused_for_review" },
+    },
+  );
+  assert.equal(
+    eventFromSessionUpdate({ sessionUpdate: "compaction_update", status: "completed" }),
+    null,
+  );
+  assert.equal(
+    eventFromSessionUpdate({ sessionUpdate: "compaction_update", compactionId: "c1" }),
+    null,
+  );
+  // Padded IDs stay verbatim; blank IDs are dropped.
+  const padded = eventFromSessionUpdate({
+    sessionUpdate: "compaction_update",
+    compactionId: " c1",
+    status: "completed",
+  });
+  assert.ok(padded?.type === "status");
+  assert.deepEqual(padded.compaction, { compactionId: " c1", status: "completed" });
+  assert.equal(
+    eventFromSessionUpdate({
+      sessionUpdate: "compaction_update",
+      compactionId: "   ",
+      status: "completed",
+    }),
+    null,
+  );
+});
+
+test("runtimeEventFromMessage omits title on tool_call_update when the agent omits it", () => {
+  const withoutTitle = eventFromSessionUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "call_1",
+    status: "completed",
+  });
+  assert.ok(withoutTitle?.type === "tool_call");
+  assert.equal("title" in withoutTitle, false);
+  assert.equal(withoutTitle.text, "tool call (completed)");
+
+  const withTitle = eventFromSessionUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "call_1",
+    title: "Run tests",
+    status: "completed",
+  });
+  assert.ok(withTitle?.type === "tool_call");
+  assert.equal(withTitle.title, "Run tests");
+  assert.equal(withTitle.text, "Run tests (completed)");
 });

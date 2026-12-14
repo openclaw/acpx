@@ -927,30 +927,37 @@ test("integration: flow run preserves approve-all through persistent ACP writes"
           `      prompt: () => ${jsStringLiteral(`write ${writePath} hello`)},`,
           "      parse: (text) => ({ reply: text }),",
           "    }),",
+          "    env_check: acp({",
+          "      session: { isolated: true },",
+          '      prompt: () => "env KEPT DROPPED INJECTED",',
+          "      parse: (text) => JSON.parse(text),",
+          "    }),",
           "  },",
-          "  edges: [],",
+          '  edges: [{ from: "write_file", to: "env_check" }],',
           "});",
           "",
         ].join("\n"),
         "utf8",
       );
+      await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+      await fs.writeFile(
+        path.join(homeDir, ".acpx", "config.json"),
+        JSON.stringify({
+          defaultAgent: "isolated",
+          agents: {
+            isolated: {
+              command: LOAD_CAPABLE_MOCK_AGENT_COMMAND,
+              envAllow: ["KEPT"],
+              env: { INJECTED: "injected", UNPRINTED: "flow-secret-value" },
+            },
+          },
+        }),
+      );
 
       const result = await runCli(
-        [
-          "--agent",
-          LOAD_CAPABLE_MOCK_AGENT_COMMAND,
-          "--approve-all",
-          "--cwd",
-          cwd,
-          "--format",
-          "json",
-          "--ttl",
-          "1",
-          "flow",
-          "run",
-          flowPath,
-        ],
+        ["--approve-all", "--cwd", cwd, "--format", "json", "--ttl", "1", "flow", "run", flowPath],
         homeDir,
+        { env: { KEPT: "kept", DROPPED: "dropped" } },
       );
 
       assert.equal(result.code, 0, result.stderr);
@@ -961,8 +968,17 @@ test("integration: flow run preserves approve-all through persistent ACP writes"
           write_file?: {
             reply?: string;
           };
+          env_check?: unknown;
         };
       };
+      assert.deepEqual(payload.outputs?.env_check, { KEPT: "kept", INJECTED: "injected" });
+      const stored = await fs.readdir(path.join(homeDir, ".acpx"), { recursive: true });
+      for (const entry of stored.filter((name) => name !== "config.json")) {
+        const file = path.join(homeDir, ".acpx", entry);
+        if ((await fs.stat(file)).isFile()) {
+          assert.doesNotMatch(await fs.readFile(file, "utf8"), /flow-secret-value/, entry);
+        }
+      }
 
       assert.equal(payload.action, "flow_run_result");
       assert.equal(payload.status, "completed");
@@ -1270,6 +1286,96 @@ test("integration: built-in goose agent launches its native ACP server", async (
     assert.equal(result.stdout.trim(), "hello");
   });
 });
+
+for (const installed of [true, false]) {
+  const launch = installed ? "the installed CLI" : "npx without an installed CLI";
+  test(`integration: built-in opencode launches ${launch}`, async () => {
+    await withTempHome(async (homeDir) => {
+      const binDir = path.join(homeDir, "opencode bin");
+      await fs.mkdir(binDir);
+      const opencodeLog = path.join(homeDir, "opencode args.jsonl");
+      const npxLog = path.join(homeDir, "npx args.jsonl");
+      if (installed) {
+        await writeFakeHarnessAgent(binDir, "opencode", opencodeLog);
+      }
+      await writeFakeHarnessAgent(binDir, "npx", npxLog);
+      const result = await runCli(
+        ["--approve-all", "--cwd", homeDir, "--format", "quiet", "opencode", "exec", "echo hello"],
+        homeDir,
+        // Only the fixture launchers (they start node by absolute path), so a host-installed
+        // opencode cannot be found.
+        { env: { PATH: binDir } },
+      );
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "hello");
+      const [usedLog, unusedLog, args] = installed
+        ? [opencodeLog, npxLog, ["acp"]]
+        : [npxLog, opencodeLog, ["-y", "--package=opencode-ai", "--", "opencode", "acp"]];
+      assert.deepEqual(
+        (await fs.readFile(usedLog, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line)),
+        [args],
+      );
+      await assert.rejects(fs.access(unusedLog));
+    });
+  });
+}
+
+const EXPLICIT_OPENCODE_NPX_ARGV = [
+  "npx",
+  "-y",
+  "--package=opencode-ai@latest",
+  "--",
+  "opencode",
+  "acp",
+];
+
+for (const via of ["config argv", "--agent"] as const) {
+  test(
+    `integration: explicit opencode npx command from ${via} launches unchanged`,
+    // Raw --agent command strings are not supported on Windows.
+    { skip: via === "--agent" && process.platform === "win32" },
+    async () => {
+      await withTempHome(async (homeDir) => {
+        const binDir = path.join(homeDir, "opencode bin");
+        await fs.mkdir(binDir);
+        const opencodeLog = path.join(homeDir, "opencode args.jsonl");
+        const npxLog = path.join(homeDir, "npx args.jsonl");
+        // Both launchers exist, so only the command choice decides which one runs.
+        await writeFakeHarnessAgent(binDir, "opencode", opencodeLog);
+        await writeFakeHarnessAgent(binDir, "npx", npxLog);
+        let target: string[];
+        if (via === "config argv") {
+          await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+          await fs.writeFile(
+            path.join(homeDir, ".acpx", "config.json"),
+            `${JSON.stringify({ agents: { opencode: { argv: EXPLICIT_OPENCODE_NPX_ARGV } } })}\n`,
+          );
+          target = ["opencode", "exec", "echo hello"];
+        } else {
+          target = ["--agent", EXPLICIT_OPENCODE_NPX_ARGV.join(" "), "exec", "echo hello"];
+        }
+        const result = await runCli(
+          ["--approve-all", "--cwd", homeDir, "--format", "quiet", ...target],
+          homeDir,
+          { env: { PATH: binDir } },
+        );
+        assert.equal(result.code, 0, result.stderr);
+        assert.equal(result.stdout.trim(), "hello");
+        assert.deepEqual(
+          (await fs.readFile(npxLog, "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line)),
+          [EXPLICIT_OPENCODE_NPX_ARGV.slice(1)],
+        );
+        await assert.rejects(fs.access(opencodeLog));
+      });
+    },
+  );
+}
 
 test("integration: built-in droid agent resolves to droid exec --output-format acp", async () => {
   await withTempHome(async (homeDir) => {
@@ -5210,6 +5316,68 @@ test("integration: prompt exits after done while detached owner stays warm", asy
   });
 });
 
+test("integration: prompt --expect-record rejects a replaced named record before submission", async () => {
+  await withTempHome(async (homeDir) => {
+    const harness = await configuredHarnessInvocation(homeDir, [
+      process.execPath,
+      MOCK_AGENT_PATH,
+      "--supports-load-session",
+    ]);
+    const requestLog = path.join(homeDir, "requests.jsonl");
+    const cli = (format: string, ...args: string[]) =>
+      runCli(["--cwd", homeDir, "--format", format, ...harness, ...args], homeDir, {
+        env: { ACPX_TEST_REQUEST_LOG: requestLog },
+      });
+    const create = async () => {
+      const result = await cli("json", "sessions", "new", "--name", "shared");
+      assert.equal(result.code, 0, result.stderr);
+      return JSON.parse(result.stdout) as { acpxRecordId: string; acpxSessionId: string };
+    };
+    const first = await create();
+    const current = await create();
+    assert.notEqual(first.acpxRecordId, current.acpxRecordId);
+    const before = await fs.readFile(requestLog, "utf8");
+    for (const id of [first.acpxRecordId, current.acpxSessionId, current.acpxRecordId.slice(-8)]) {
+      const stale = await cli(
+        "json",
+        "prompt",
+        "-s",
+        "shared",
+        "--expect-record",
+        id,
+        "--no-wait",
+        "stale",
+      );
+      assert.equal(stale.code, 4, stale.stderr);
+      assert.equal(JSON.parse(stale.stdout).error.data.detailCode, "SESSION_RECORD_MISMATCH");
+    }
+    assert.equal(await fs.readFile(requestLog, "utf8"), before);
+    await assert.rejects(fs.stat(queuePaths(homeDir, current.acpxRecordId).lockPath), {
+      code: "ENOENT",
+    });
+    const matched = await cli(
+      "quiet",
+      "prompt",
+      "-s",
+      "shared",
+      "--expect-record",
+      current.acpxRecordId,
+      "say exactly: matched",
+    );
+    assert.equal(matched.code, 0, matched.stderr);
+    assert.match(matched.stdout, /matched/);
+    const prompts = (await fs.readFile(requestLog, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { method?: string; params?: { sessionId?: string } })
+      .filter((entry) => entry.method === "session/prompt");
+    assert.deepEqual(
+      prompts.map((entry) => entry.params?.sessionId),
+      [current.acpxSessionId],
+    );
+  });
+});
+
 test("integration: prompt --no-wait is processed by the detached queue owner", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
@@ -6058,6 +6226,78 @@ for (const connection of ["load", "resume"]) {
   }
 }
 
+for (const connection of ["load", "resume"]) {
+  test(`integration: Claude ${connection} omits a saved default model override after reconnect`, async () => {
+    await withTempHome(async (homeDir) => {
+      // Pin the opt-in so the expected settingSources do not depend on the caller environment.
+      const cliOptions = { env: { ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "0" } };
+      const sessionIdMarker = path.join(homeDir, "claude-session-id");
+      const base = [
+        "--agent",
+        `${MOCK_AGENT_COMMAND} --claude-agent-acp --supports-${connection}-session --advertise-default-model-sentinel --session-id-marker ${JSON.stringify(sessionIdMarker)}`,
+        "--cwd",
+        homeDir,
+        "--ttl",
+        "60",
+        "--format",
+        "json",
+      ];
+      const created = await runCli(
+        [...base, "--model", "fast-model", "sessions", "new"],
+        homeDir,
+        cliOptions,
+      );
+      assert.equal(created.code, 0, JSON.stringify(created));
+      const { acpxRecordId } = JSON.parse(created.stdout) as { acpxRecordId: string };
+      try {
+        const first = await runCli(
+          [...base, "--model", "fast-model", "prompt", "echo first"],
+          homeDir,
+          cliOptions,
+        );
+        assert.equal(first.code, 0, JSON.stringify(first));
+        const concrete = await runCli(
+          [...base, "set", "model", "smart-model"],
+          homeDir,
+          cliOptions,
+        );
+        assert.equal(concrete.code, 0, JSON.stringify(concrete));
+        const restoredDefault = await runCli(
+          [...base, "set", "model", "default"],
+          homeDir,
+          cliOptions,
+        );
+        assert.equal(restoredDefault.code, 0, JSON.stringify(restoredDefault));
+
+        const recordPath = path.join(homeDir, ".acpx", "sessions", `${acpxRecordId}.json`);
+        const record = parseSessionRecord(JSON.parse(await fs.readFile(recordPath, "utf8")));
+        assert.equal(record?.acpx?.session_options?.model, "default");
+        assert.ok(record?.acpSessionId);
+        assert.ok(record?.pid);
+        process.kill(record.pid, "SIGKILL");
+        assert.equal(await waitForPidExit(record.pid, 5_000), true);
+
+        const next = await runCli([...base, "prompt", "echo reconnected"], homeDir, cliOptions);
+        assert.equal(next.code, 0, JSON.stringify(next));
+        const reconnect = parseJsonRpcOutputLines(next.stdout).find(
+          (message) => message.method === `session/${connection}`,
+        );
+        assert.ok(reconnect, next.stdout);
+        assert.equal(
+          (reconnect.params as { sessionId?: string }).sessionId,
+          record.acpSessionId,
+          "reconnect must target the persisted conversation",
+        );
+        assert.deepStrictEqual((reconnect.params as { _meta?: unknown })._meta, {
+          claudeCode: { options: { settingSources: ["project", "local"] } },
+        });
+      } finally {
+        await runCli([...base, "sessions", "close"], homeDir, cliOptions);
+      }
+    });
+  });
+}
+
 function baseAgentArgs(cwd: string): string[] {
   return ["--agent", MOCK_AGENT_COMMAND, "--approve-all", "--cwd", cwd];
 }
@@ -6096,6 +6336,8 @@ async function writeFakeHarnessAgent(
     | "iflow"
     | "qodercli"
     | "goose"
+    | "npx"
+    | "opencode"
     | "qoder",
   argLogPath = "",
 ): Promise<void> {

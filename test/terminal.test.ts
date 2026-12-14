@@ -697,6 +697,75 @@ test("terminal manager runs a no-arg shell command line from command", async (t)
   }
 });
 
+test("terminal manager falls back to shell when a no-arg command exceeds NAME_MAX (ENAMETOOLONG)", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell assertion");
+    return;
+  }
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
+  try {
+    const manager = new TerminalManager({
+      cwd: tmp,
+      permissionMode: "approve-all",
+    });
+
+    // >255 bytes with no '/' causes direct spawn to fail with ENAMETOOLONG on macOS/Linux.
+    const padding = "x".repeat(320);
+    const created = await manager.createTerminal({
+      sessionId: "session-1",
+      command: `printf '%s' 'long_ok_${padding}' | head -c 7`,
+    });
+
+    const waitResult = await manager.waitForTerminalExit({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(waitResult.exitCode, 0);
+
+    const outputResult = await manager.terminalOutput({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(outputResult.output, "long_ok");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("terminal manager falls back to shell when a no-arg command hits a regular file prefix (ENOTDIR)", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shell assertion");
+    return;
+  }
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-test-"));
+  try {
+    await fs.writeFile(path.join(tmp, "dummyfile"), "x", "utf8");
+    const manager = new TerminalManager({
+      cwd: tmp,
+      permissionMode: "approve-all",
+    });
+
+    const created = await manager.createTerminal({
+      sessionId: "session-1",
+      command: "dummyfile/sub 2>/dev/null || printf 'enotdir_ok'",
+    });
+
+    const waitResult = await manager.waitForTerminalExit({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(waitResult.exitCode, 0);
+
+    const outputResult = await manager.terminalOutput({
+      sessionId: "session-1",
+      terminalId: created.terminalId,
+    });
+    assert.equal(outputResult.output, "enotdir_ok");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test("terminal manager runs no-arg command lines with path arguments", async (t) => {
   if (process.platform === "win32") {
     t.skip("POSIX shell assertion");

@@ -19,6 +19,7 @@ import { formatPerfMetric, measurePerf, startPerfTimer } from "../../perf-metric
 import { textPrompt } from "../../prompt-content.js";
 import {
   applyConversation,
+  applyInitializeResultToRecord,
   applyLifecycleSnapshotToRecord,
 } from "../../runtime/engine/lifecycle.js";
 import { runPromptTurn } from "../../runtime/engine/prompt-turn.js";
@@ -29,6 +30,7 @@ import {
   type SessionAgentOptions,
 } from "../../runtime/engine/session-options.js";
 import type {
+  AgentProcessEnvironment,
   AcpJsonRpcMessage,
   AcpMessageDirection,
   AuthPolicy,
@@ -498,6 +500,7 @@ function buildQueuedTaskRunOptions(
     resumePolicy: task.resumePolicy,
     nonInteractivePermissions: task.nonInteractivePermissions ?? options.nonInteractivePermissions,
     permissionPolicy: task.permissionPolicy,
+    agentProcessEnvironment: options.agentProcessEnvironment,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     outputFormatter,
@@ -566,6 +569,7 @@ export async function runQueuedTask(
     mcpServers?: McpServer[];
     nonInteractivePermissions?: NonInteractivePermissionPolicy;
     permissionPolicy?: PermissionPolicy;
+    agentProcessEnvironment?: AgentProcessEnvironment;
     authCredentials?: Record<string, string>;
     authPolicy?: AuthPolicy;
     suppressSdkConsoleErrors?: boolean;
@@ -678,7 +682,12 @@ function preparePromptConversation(record: SessionRecord, options: RunSessionPro
   const conversation = cloneSessionConversation(record);
   record.acpx = cloneSessionAcpxState(record.acpx);
   const promptStartedAt = isoNow();
-  const promptMessageId = recordPromptSubmission(conversation, options.prompt, promptStartedAt);
+  const promptMessageId = recordPromptSubmission(
+    conversation,
+    options.prompt,
+    promptStartedAt,
+    options.requestId,
+  );
   record.lastPromptAt = promptStartedAt;
   record.lastUsedAt = promptStartedAt;
   if (options.requestId !== undefined) {
@@ -862,6 +871,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       permissionMode: options.permissionMode,
       nonInteractivePermissions: options.nonInteractivePermissions,
       permissionPolicy: options.permissionPolicy,
+      ...options.agentProcessEnvironment,
       authCredentials: options.authCredentials,
       authPolicy: options.authPolicy,
       fs: options.fs,
@@ -1095,8 +1105,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     record.closed = false;
     record.closedAt = undefined;
     if (client.initializeResult) {
-      record.protocolVersion = client.initializeResult.protocolVersion;
-      record.agentCapabilities = client.initializeResult.agentCapabilities;
+      applyInitializeResultToRecord(record, client.initializeResult);
     }
     applyConversation(record, conversation);
     applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
@@ -1277,6 +1286,7 @@ export async function runOnce(
     permissionMode: options.permissionMode,
     nonInteractivePermissions: options.nonInteractivePermissions,
     permissionPolicy: options.permissionPolicy,
+    ...options.agentProcessEnvironment,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,
@@ -1483,6 +1493,7 @@ export async function sendSessionDirect(
       resumePolicy: options.resumePolicy,
       nonInteractivePermissions: options.nonInteractivePermissions,
       permissionPolicy: options.permissionPolicy,
+      agentProcessEnvironment: options.agentProcessEnvironment,
       authCredentials: options.authCredentials,
       authPolicy: options.authPolicy,
       fs: options.fs,

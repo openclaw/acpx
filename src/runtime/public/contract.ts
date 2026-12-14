@@ -46,9 +46,9 @@ export type {
 } from "../../types.js";
 
 /**
- * ACP has no mid-turn steering request. In-process runtimes admit a "steer"
- * turn like "prompt": it waits behind any active turn on the same session and
- * does not change that turn. Shared runtimes reject "steer".
+ * A "steer" turn is admitted like "prompt": it waits behind any active turn on
+ * the same session and does not change that turn. Shared runtimes reject
+ * "steer". Use `AcpRuntime.steerTurn` to add input to the active turn instead.
  */
 export type AcpRuntimePromptMode = "prompt" | "steer";
 
@@ -65,6 +65,8 @@ export type AcpSessionUpdateTag =
   | "config_option_update"
   | "session_info_update"
   | "plan"
+  | "compaction_update"
+  | "compaction_summary_chunk"
   | (string & {});
 
 export type AcpRuntimeControl =
@@ -104,6 +106,8 @@ export type AcpRuntimeEnsureInput = {
    * record. Ignored when an existing persistent session is reused — system
    * prompts are fixed at `newSession` time, so changing them requires a
    * different sessionKey or prepareFreshSession on the prior record first.
+   * Saved options, including `disallowedTools`, are reapplied from the
+   * record whenever the reused session reconnects.
    */
   sessionOptions?: SessionAgentOptions;
 };
@@ -115,6 +119,8 @@ export type AcpRuntimeTurnAttachment = {
    */
   mediaType: string;
   data: string;
+  /** Omit this image when the live peer lacks image support. Other media stays required. */
+  optional?: boolean;
 };
 
 /**
@@ -138,10 +144,34 @@ export type AcpRuntimeTurnInput = AcpControlAuthority & {
   onElicitation?: AcpElicitationHandler;
 };
 
+/**
+ * Input added to the turn running on `handle`. The runtime sends it as a
+ * concurrent `session/prompt` to agents that steer with the next prompt, or as
+ * `_session/steering` to agents advertising `InitializeResponse._meta.steering.supported`.
+ */
+export type AcpRuntimeSteerInput = AcpControlAuthority & {
+  handle: AcpRuntimeHandle;
+  text: string;
+  attachments?: AcpRuntimeTurnAttachment[];
+  requestId: string;
+};
+
+/** Agent identity from ACP `initialize`, as last recorded for the session. */
+export type AcpRuntimeAgentInfo = {
+  name: string;
+  version: string;
+  title?: string;
+};
+
 /** Caller-owned snapshot; local mutations do not change runtime capabilities. */
 export type AcpRuntimeCapabilities = {
   controls: AcpRuntimeControl[];
   configOptionKeys?: string[];
+  /** True when `steerTurn` can add input to an active turn on this session. */
+  steer?: boolean;
+  agentInfo?: AcpRuntimeAgentInfo;
+  /** `InitializeResponse._meta` as last recorded for the session. */
+  initializeMeta?: Record<string, unknown>;
 };
 
 export type AcpRuntimeSessionModels = {
@@ -186,6 +216,31 @@ export type AcpRuntimeAvailableCommand = {
   description?: string;
   /** True/false when ACP advertised whether this command has an input schema. */
   hasInput?: boolean;
+};
+
+/**
+ * One ACP session-compaction notification. It mirrors a single wire update;
+ * consumers that track a compaction across updates key on `compactionId`.
+ */
+export type AcpRuntimeCompaction = {
+  compactionId: string;
+  /**
+   * Status from `compaction_update`, verbatim (in_progress, completed, failed,
+   * cancelled, or a future value). Absent on `compaction_summary_chunk`.
+   */
+  status?: string;
+  /**
+   * Summary text in this update. On `compaction_update` it replaces the
+   * summary text; an empty string means the new summary has no text (cleared,
+   * or only non-text blocks). On `compaction_summary_chunk` it is appended to
+   * the summary.
+   */
+  summary?: string;
+  /**
+   * Error details from `compaction_update`, typically on failure. An empty
+   * string means the agent cleared a previous error.
+   */
+  error?: string;
 };
 
 /**
@@ -301,6 +356,8 @@ export type AcpRuntimeEvent =
        * Replace the displayed plan when present, including clearing it for [].
        */
       entries?: AcpRuntimePlanEntry[];
+      /** Present on `compaction_update` and `compaction_summary_chunk` events. */
+      compaction?: AcpRuntimeCompaction;
     }
   | {
       type: "tool_call";
@@ -308,6 +365,10 @@ export type AcpRuntimeEvent =
       tag?: AcpSessionUpdateTag;
       toolCallId?: string;
       status?: string;
+      /**
+       * Omitted on `tool_call_update` events when the agent did not include a
+       * new title, so hosts can preserve the title from the initial `tool_call`.
+       */
       title?: string;
       kind?: ToolKind;
       locations?: ToolCallLocation[];
@@ -387,6 +448,14 @@ export interface AcpRuntime {
   findSession?(input: { sessionKey: string; agent: string }): Promise<AcpRuntimeHandle | undefined>;
   ensureSession(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle>;
   startTurn(input: AcpRuntimeTurnInput): AcpRuntimeTurn;
+  /**
+   * Adds input to the turn active on the handle without cancelling it. Resolves
+   * once the agent accepted the input; its output streams through the active
+   * turn, whose result settles after every steered prompt. Rejects with
+   * `ACP_TURN_NOT_ACTIVE` when no turn is running and with
+   * `ACP_STEERING_UNSUPPORTED`, before anything is sent, when the agent cannot steer.
+   */
+  steerTurn?(input: AcpRuntimeSteerInput): Promise<void>;
   /**
    * Compatibility adapter for consumers that expect terminal status in the
    * event stream. Prefer startTurn(...), which separates live events from the
@@ -485,7 +554,7 @@ export type AcpRuntimeOptions = {
   elicitationModes?: readonly AcpElicitationMode[];
   /**
    * Best-effort wire observation for owned session clients, including setup and
-   * reconnects. Elicitation payloads and suppressed replay updates are omitted.
+   * reconnects. Inventory responses, elicitation payloads and suppressed replay updates are omitted.
    * Outbound observations precede transport writes; they are not delivery receipts.
    * Callback failures are ignored. Treat observed messages as read-only.
    */
