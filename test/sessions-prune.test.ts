@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { createFileSessionStore } from "../src/runtime.js";
+import { createFileSessionStore, isAcpRuntimeError } from "../src/runtime.js";
 import { writeSessionRecord as persistSessionRecord } from "../src/session/persistence.js";
 import {
   fileExists,
@@ -517,5 +517,14 @@ test("createFileSessionStore prunes only old closed records in its own state dir
     assert.ok(await store.load("old-open"));
     assert.ok(await store.load("recent-closed"));
     assert.ok(await fileExists(sessionFilePath(homeDir, "cli-old-closed")));
+
+    for (const options of [
+      { olderThanMs: -1 },
+      { olderThanMs: Number.NaN },
+      { before: new Date("x") },
+    ]) {
+      await assert.rejects(store.prune(options), isAcpRuntimeError);
+    }
+    assert.ok(await store.load("recent-closed"));
   });
 });

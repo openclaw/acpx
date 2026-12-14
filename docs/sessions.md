@@ -366,7 +366,8 @@ const { pruned, bytesFreed } = await store.prune({ olderThanMs: 30 * 24 * 60 * 6
 
 `prune()` deletes only closed records whose close time, or last-used time for
 older records, is before the cutoff. Pass `before: Date` or `olderThanMs`;
-omitting both selects every closed record. Open records are never removed. Pass
+omitting both selects every closed record. An invalid date or a negative or
+non-finite age rejects with `ACP_INVALID_RUNTIME_OPTION`. Open records are never removed. Pass
 `dryRun: true` to preview. It does not touch `~/.acpx/sessions`.
 
 ## See also

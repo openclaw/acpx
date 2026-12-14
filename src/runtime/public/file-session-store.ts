@@ -12,6 +12,7 @@ import type {
   AcpFileSessionStorePruneResult,
   AcpSessionRecord,
 } from "./contract.js";
+import { AcpRuntimeError } from "./errors.js";
 
 function safeSessionId(sessionId: string): string {
   return encodeURIComponent(sessionId);
@@ -63,9 +64,18 @@ class FileSessionStore implements AcpFileSessionStore {
   async prune(
     options: AcpFileSessionStorePruneOptions = {},
   ): Promise<AcpFileSessionStorePruneResult> {
+    const { before, olderThanMs } = options;
+    const invalidAge =
+      olderThanMs !== undefined && !(Number.isFinite(olderThanMs) && olderThanMs >= 0);
+    if (invalidAge || (before !== undefined && Number.isNaN(before.getTime()))) {
+      throw new AcpRuntimeError(
+        "ACP_INVALID_RUNTIME_OPTION",
+        "prune requires a valid before date or a finite, non-negative olderThanMs",
+      );
+    }
     return await pruneSessions({
-      before: options.before,
-      olderThanMs: options.olderThanMs,
+      before,
+      olderThanMs,
       dryRun: options.dryRun,
       sessionDir: this.sessionDir,
     });
