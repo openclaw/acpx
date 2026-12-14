@@ -16,7 +16,7 @@ If you would rather not install globally, every command below works with `npx ac
 
 ## 2. Pick an agent
 
-`acpx` ships with 30 built-in agent profiles. Two starting points:
+`acpx` ships with built-in agent profiles. Two starting points:
 
 ```bash
 # Codex (OpenAI), via @agentclientprotocol/codex-acp

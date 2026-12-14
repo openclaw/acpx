@@ -173,6 +173,12 @@ async function printLocalSessionsList(
   printSessionsByFormat(filtered, format);
 }
 
+// Under --agent, agentName is only the default agent the resolver fell back to.
+// The raw override command can carry credentials, so it is not echoed to stderr.
+function agentLabel(agent: ResolvedAgentInvocation, globalFlags: GlobalFlags): string {
+  return globalFlags.agent ? "custom command (--agent)" : agent.agentName;
+}
+
 function missingScopedSessionMessage(
   agent: ResolvedAgentInvocation,
   sessionName: string | undefined,
@@ -807,7 +813,12 @@ export async function handleSessionsNew(
     }
   }
 
-  printCreatedSessionBanner(created, agent.agentName, globalFlags.format, globalFlags.jsonStrict);
+  printCreatedSessionBanner(
+    created,
+    agentLabel(agent, globalFlags),
+    globalFlags.format,
+    globalFlags.jsonStrict,
+  );
 
   if (globalFlags.verbose) {
     const scope = flags.name ? `named session "${flags.name}"` : "cwd session";
@@ -843,7 +854,7 @@ export async function handleSessionsEnsure(
   if (result.created) {
     printCreatedSessionBanner(
       result.record,
-      agent.agentName,
+      agentLabel(agent, globalFlags),
       globalFlags.format,
       globalFlags.jsonStrict,
     );

@@ -15,7 +15,7 @@ import type {
   AcpRuntimeStatus,
   AcpRuntimeSteerInput,
   AcpRuntimeTurnInput,
-  AcpSessionStore,
+  AcpFileSessionStore,
   AcpSessionRecord,
 } from "./runtime/public/contract.js";
 import { AcpRuntimeError } from "./runtime/public/errors.js";
@@ -65,7 +65,10 @@ export type {
   AcpElicitationMode,
   AcpElicitationRequest,
   AcpElicitationResponse,
+  AcpFileSessionStore,
   AcpFileSessionStoreOptions,
+  AcpFileSessionStorePruneOptions,
+  AcpFileSessionStorePruneResult,
   AcpPermissionDecision,
   AcpPermissionHandler,
   AcpPermissionRequest,
@@ -503,6 +506,6 @@ export function createAcpRuntime(options: AcpRuntimeOptions): AcpxRuntime {
   return new AcpxRuntime(options);
 }
 
-export function createRuntimeStore(options: { stateDir: string }): AcpSessionStore {
+export function createRuntimeStore(options: { stateDir: string }): AcpFileSessionStore {
   return createFileSessionStore(options);
 }

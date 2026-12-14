@@ -583,3 +583,19 @@ export type AcpRuntimeOptions = {
 export type AcpFileSessionStoreOptions = {
   stateDir: string;
 };
+
+export type AcpFileSessionStorePruneOptions = {
+  before?: Date;
+  olderThanMs?: number;
+  dryRun?: boolean;
+};
+
+export type AcpFileSessionStorePruneResult = {
+  pruned: AcpSessionRecord[];
+  bytesFreed: number;
+  dryRun: boolean;
+};
+
+export interface AcpFileSessionStore extends AcpSessionStore {
+  prune(options?: AcpFileSessionStorePruneOptions): Promise<AcpFileSessionStorePruneResult>;
+}
