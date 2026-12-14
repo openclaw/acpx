@@ -295,8 +295,17 @@ function handshakeSnapshot(
   client: AcpClient,
 ): Pick<AcpRuntimeDoctorReport, "agentInfo" | "agentCapabilities"> {
   const result = client.initializeResult;
+  const info = result?.agentInfo;
   return {
-    ...(result?.agentInfo ? { agentInfo: structuredClone(result.agentInfo) } : {}),
+    ...(info
+      ? {
+          agentInfo: {
+            name: info.name,
+            version: info.version,
+            ...(info.title == null ? {} : { title: info.title }),
+          },
+        }
+      : {}),
     ...(result?.agentCapabilities
       ? { agentCapabilities: structuredClone(result.agentCapabilities) }
       : {}),

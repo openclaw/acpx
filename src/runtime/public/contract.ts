@@ -293,8 +293,9 @@ export type AcpRuntimeDoctorReport = {
   message: string;
   installCommand?: string;
   details?: string[];
-  /** Snapshot advertised during the diagnostic handshake, not inferred support. */
-  agentInfo?: InitializeResponse["agentInfo"];
+  /** Agent identity advertised during the diagnostic handshake. */
+  agentInfo?: AcpRuntimeAgentInfo;
+  /** Capabilities advertised during the diagnostic handshake, not verified support. */
   agentCapabilities?: InitializeResponse["agentCapabilities"];
 };
 
