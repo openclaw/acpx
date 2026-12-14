@@ -148,6 +148,13 @@ test("status reports whether a session record was created fresh or attached by r
   assert.equal(attached.backendSessionId, f.original.backendSessionId);
   assert.equal((await f.runtime.getStatus({ handle: attached })).sessionOrigin, "resume");
   assert.equal((await f.runtime.getStatus({ handle: f.original })).sessionOrigin, "new");
+  const reattached = await f.runtime.ensureSession({
+    ...f.input,
+    sessionKey: "attached",
+    resumeSessionId: f.original.backendSessionId,
+  });
+  assert.equal(reattached.acpxRecordId, attached.acpxRecordId);
+  assert.equal((await f.runtime.getStatus({ handle: reattached })).sessionOrigin, "resume");
   const reused = await f.attach();
   assert.equal(reused.acpxRecordId, f.original.acpxRecordId);
   assert.equal((await f.runtime.getStatus({ handle: reused })).sessionOrigin, "new");
