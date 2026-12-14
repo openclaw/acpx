@@ -66,6 +66,8 @@ function mockArguments(): string[] {
       const pkg = args[1] === "--package=opencode-ai@latest" ? args[1] : "--package=opencode-ai";
       return consumePrefix(["-y", pkg, "--", "opencode", "acp"]);
     }
+    case "vibe-acp":
+      return consumePrefix([]);
     case "dsh":
       return consumePrefix(["--profile", "acp"]);
     case "droid":
