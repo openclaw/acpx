@@ -38,33 +38,39 @@ export type LinuxExitClock = { centiseconds: bigint; timeNamespace: string };
 
 const IDENTITY_QUERY_TIMEOUT_MS = 2_000;
 const LINUX_PROCESS_QUERY = `
-  const fs = require('node:fs/promises');
+  const fs = require('node:fs');
   const { parentPort, workerData } = require('node:worker_threads');
-  const [targetPid, observerPid, requiredPids] = workerData;
-  const timeNamespace = (pid) => fs.readlink('/proc/' + pid + '/ns/time').catch((error) => {
-    if (error.code === 'ENOENT') return 'unsupported';
-    throw error;
-  });
-  const prefix = async (name, size) => {
-    const file = await fs.open(name, 'r');
+  const [targetPid, observerPid, requiredPids] = parentPort ? workerData :
+    [process.argv[1], process.argv[2], JSON.parse(process.argv[3] || '[]')];
+  if (!parentPort && process.ppid !== Number(observerPid)) process.exit(1);
+  const timeNamespace = (pid) => {
+    try { return fs.readlinkSync('/proc/' + pid + '/ns/time'); }
+    catch (error) {
+      if (error.code === 'ENOENT') return 'unsupported';
+      throw error;
+    }
+  };
+  const prefix = (name, size) => {
+    const file = fs.openSync(name, 'r');
     try {
       const buffer = Buffer.alloc(size);
-      const { bytesRead } = await file.read(buffer, 0, size, 0);
+      const bytesRead = fs.readSync(file, buffer, 0, size, 0);
       return buffer.subarray(0, bytesRead).toString('base64');
-    } finally { await file.close(); }
+    } finally { fs.closeSync(file); }
   };
-  const targets = async () => {
+  const targets = () => {
     if (targetPid !== 'all') {
-      return { targetStat: await fs.readFile('/proc/' + targetPid + '/stat', 'utf8').catch(() => null) };
+      try { return { targetStat: fs.readFileSync('/proc/' + targetPid + '/stat', 'utf8') }; }
+      catch { return { targetStat: null }; }
     }
     const required = new Set(requiredPids);
-    const pids = new Set((await fs.readdir('/proc')).filter(pid => /^[1-9][0-9]*$/.test(pid)));
+    const pids = new Set(fs.readdirSync('/proc').filter(pid => /^[1-9][0-9]*$/.test(pid)));
     for (const pid of required) pids.add(String(pid));
     const processStats = [];
     let bytes = 0;
     for (const pid of [...pids].sort((a, b) => Number(a) - Number(b))) {
       let stat;
-      try { stat = await fs.readFile('/proc/' + pid + '/stat', 'utf8'); }
+      try { stat = fs.readFileSync('/proc/' + pid + '/stat', 'utf8'); }
       catch (error) {
         if (error.code === 'ENOENT' || error.code === 'ESRCH') continue;
         if (!required.has(Number(pid)) && (error.code === 'EACCES' || error.code === 'EPERM')) continue;
@@ -74,22 +80,20 @@ const LINUX_PROCESS_QUERY = `
       if (bytes > ${PROCESS_HELPER_MAX_BUFFER_BYTES} - 8192) throw new Error('Process table exceeds its byte limit');
       processStats.push(stat);
     }
-    return { processStats, auxv: await prefix('/proc/self/auxv', 4096), elf: await prefix('/proc/self/exe', 6) };
+    return { processStats, auxv: prefix('/proc/self/auxv', 4096), elf: prefix('/proc/self/exe', 6) };
   };
-  Promise.all([
-    fs.readFile('/proc/sys/kernel/random/boot_id', 'utf8'),
-    fs.readlink('/proc/self/ns/pid'),
-    timeNamespace('self'),
-    fs.readlink('/proc/' + observerPid + '/ns/pid'),
-    timeNamespace(observerPid),
-    fs.readFile('/proc/self/stat', 'utf8'),
-    targets(),
-  ]).then(([bootId, pidNamespace, timeNamespace, observerPidNamespace,
-    observerTimeNamespace, selfStat, target]) => {
-    parentPort.postMessage(JSON.stringify({bootId: bootId.trim(), pidNamespace,
-      timeNamespace, observerPidNamespace, observerTimeNamespace,
-      helperPid: process.pid, selfStat, ...target}));
-  }).catch(() => { process.exitCode = 1; });
+  try {
+    const output = JSON.stringify({
+      bootId: fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
+      pidNamespace: fs.readlinkSync('/proc/self/ns/pid'),
+      timeNamespace: timeNamespace('self'),
+      observerPidNamespace: fs.readlinkSync('/proc/' + observerPid + '/ns/pid'),
+      observerTimeNamespace: timeNamespace(observerPid),
+      helperPid: process.pid, selfStat: fs.readFileSync('/proc/self/stat', 'utf8'), ...targets(),
+    });
+    if (parentPort) parentPort.postMessage(output);
+    else process.stdout.write(output);
+  } catch { process.exitCode = 1; }
 `;
 const POSIX_MONTHS = [
   "Jan",
@@ -264,6 +268,25 @@ async function readLinuxQuery(
   timeoutMs: number,
   requiredPids: readonly number[] = [],
 ): Promise<Record<string, unknown>> {
+  if (process.permission) {
+    const output = await runTimedExecFile(
+      process.execPath,
+      [
+        "--input-type=commonjs",
+        "-e",
+        LINUX_PROCESS_QUERY,
+        String(pid),
+        String(process.pid),
+        JSON.stringify(requiredPids),
+      ],
+      {
+        timeoutMs,
+        maxBufferBytes: pid === "all" ? PROCESS_HELPER_MAX_BUFFER_BYTES : 8_192,
+        env: { ...process.env, NODE_OPTIONS: "" },
+      },
+    );
+    return JSON.parse(output) as Record<string, unknown>;
+  }
   const worker = new Worker(LINUX_PROCESS_QUERY, {
     eval: true,
     workerData: [String(pid), String(process.pid), requiredPids],
@@ -288,8 +311,8 @@ async function readLinuxQuery(
     worker.once("exit", () => reject(new Error("Linux process query exited without a result")));
   }).finally(() => {
     clearTimeout(timer);
-    worker.unref();
     void worker.terminate();
+    worker.unref();
   });
   return JSON.parse(output) as Record<string, unknown>;
 }

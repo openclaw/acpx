@@ -117,6 +117,7 @@ function linuxQuery(t: TestContext) {
   };
   const queries: Array<{ source: string; options: WorkerOptions }> = [];
   const terminated: EventEmitter[] = [];
+  const lifecycle: string[] = [];
   t.mock.method(process, "kill", (pid: number, signal?: string | number) => {
     assert.equal(signal, 0, "identity observations must not send termination signals");
     if (pid === fixturePid && state.dead) {
@@ -141,8 +142,11 @@ function linuxQuery(t: TestContext) {
         }
       });
     }
-    unref() {}
+    unref() {
+      lifecycle.push("unref");
+    }
     async terminate() {
+      lifecycle.push("terminate");
       terminated.push(this);
       return 0;
     }
@@ -158,7 +162,7 @@ function linuxQuery(t: TestContext) {
       Object.defineProperty(process, "platform", platform);
     }
   });
-  return { state, queries, terminated };
+  return { state, queries, terminated, lifecycle };
 }
 
 test("Linux persisted identity keeps exact ticks and validates its entire observation scope", () => {
@@ -267,6 +271,10 @@ test("Linux worker timeout, early exit, and oversized replies retain uncertainty
   fixture.state.observation = processTable();
   assert.equal((await readProcessTable(100)).size, 1);
   assert.equal(fixture.terminated.length, 4);
+  assert.deepEqual(
+    fixture.lifecycle,
+    Array.from({ length: 4 }, () => ["terminate", "unref"]).flat(),
+  );
 });
 
 test("Linux observation validates saved scope before accepting local ESRCH", async (t) => {
@@ -334,20 +342,20 @@ test("Linux helper treats only missing time-namespace support as a shared explic
       exitCode: 0,
     };
     const proc = {
-      readFile: async (file: string) => {
+      readFileSync: (file: string) => {
         if (file.endsWith("boot_id")) {
           return identity.bootId;
         }
         return stat(file === "/proc/self/stat" ? helperPid : fixturePid);
       },
-      readlink: async (file: string) => {
+      readlinkSync: (file: string) => {
         if (file.endsWith("/time")) {
           throw Object.assign(new Error(timeError), { code: timeError });
         }
         return identity.pidNamespace;
       },
     };
-    await (runInNewContext(source, {
+    runInNewContext(source, {
       process: helperProcess,
       require: (module: string) => {
         if (module === "node:worker_threads") {
@@ -360,10 +368,10 @@ test("Linux helper treats only missing time-namespace support as a shared explic
             },
           };
         }
-        assert.equal(module, "node:fs/promises");
+        assert.equal(module, "node:fs");
         return proc;
       },
-    }) as Promise<void>);
+    });
     if (timeError === "ENOENT") {
       fixture.state.observation = JSON.parse(output) as Record<string, unknown>;
       assert.deepEqual(await probeProcessIdentity(fixturePid), {
@@ -392,10 +400,10 @@ test("Linux table helper bounds sequential reads and requires access only to wit
       exitCode: 0,
     };
     const proc = {
-      readdir: async () => [String(fixturePid + 1), "self", String(fixturePid)],
-      readlink: async (file: string) =>
+      readdirSync: () => [String(fixturePid + 1), "self", String(fixturePid)],
+      readlinkSync: (file: string) =>
         file.endsWith("/time") ? identity.timeNamespace : identity.pidNamespace,
-      readFile: async (file: string) => {
+      readFileSync: (file: string) => {
         if (file.endsWith("boot_id")) {
           return identity.bootId;
         }
@@ -405,7 +413,6 @@ test("Linux table helper bounds sequential reads and requires access only to wit
         active += 1;
         peak = Math.max(peak, active);
         try {
-          await Promise.resolve();
           if (file === `/proc/${fixturePid + 1}/stat`) {
             throw Object.assign(new Error("foreign access denied"), { code: "EACCES" });
           }
@@ -420,19 +427,18 @@ test("Linux table helper bounds sequential reads and requires access only to wit
           active -= 1;
         }
       },
-      open: async (file: string) => ({
-        read: async (buffer: Buffer, offset: number, length: number) => {
-          assert.equal(length, file.endsWith("auxv") ? 4096 : 6);
-          const clock = processClock();
-          const value = Buffer.from(file.endsWith("auxv") ? clock.auxv : clock.elf, "base64");
-          return { bytesRead: value.copy(buffer, offset) };
-        },
-        close: async () => {
-          closed += 1;
-        },
-      }),
+      openSync: (file: string) => file,
+      readSync: (file: string, buffer: Buffer, offset: number, length: number) => {
+        assert.equal(length, file.endsWith("auxv") ? 4096 : 6);
+        const clock = processClock();
+        const value = Buffer.from(file.endsWith("auxv") ? clock.auxv : clock.elf, "base64");
+        return value.copy(buffer, offset);
+      },
+      closeSync: () => {
+        closed += 1;
+      },
     };
-    await (runInNewContext(source, {
+    runInNewContext(source, {
       process: helperProcess,
       Buffer,
       require: (module: string) => {
@@ -446,10 +452,10 @@ test("Linux table helper bounds sequential reads and requires access only to wit
             },
           };
         }
-        assert.equal(module, "node:fs/promises");
+        assert.equal(module, "node:fs");
         return proc;
       },
-    }) as Promise<void>);
+    });
     assert.equal(peak, 1, "target proc reads must never fan out concurrently");
     if (!failure || failure === "ENOENT") {
       assert.equal(helperProcess.exitCode, 0);
