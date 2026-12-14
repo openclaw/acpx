@@ -84,7 +84,7 @@ If prompt text is omitted and stdin is piped, `acpx` reads prompt text from stdi
 Friendly agent names resolve to commands:
 
 - `pi` -> `npx --package=pi-acp -- pi-acp` (ACPX-owned package range; see `agents/Pi.md`)
-- `openclaw` -> `openclaw acp` (see the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md))
+- `openclaw` -> `openclaw acp`. Existing sessions require advertised `session/resume` support and are restored with `requireExisting`; failed recovery never creates a replacement session. See the [OpenClaw guide](https://github.com/openclaw/acpx/blob/main/agents/OpenClaw.md).
 - `codex` -> `npx -y --package=@agentclientprotocol/codex-acp -- codex-acp` (ACPX-owned package range)
 - `claude` -> `npx -y --package=@agentclientprotocol/claude-agent-acp -- claude-agent-acp` (ACPX-owned package range; see `agents/Claude.md`)
 - `gemini` -> `gemini --acp`
@@ -107,7 +107,7 @@ Friendly agent names resolve to commands:
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
 - `mux` -> `npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `octomind` -> `octomind acp developer:general` (install Octomind and sign in with `octomind login` or provider keys first; see the [Octomind guide](https://github.com/openclaw/acpx/blob/main/agents/Octomind.md))
-- `opencode` -> `npx -y --package=opencode-ai -- opencode acp`
+- `opencode` -> `opencode acp` when `opencode` is on `PATH`, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - `pool` -> `pool acp`
 - `qoder` -> `qodercli --acp`
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.
@@ -226,6 +226,7 @@ Behavior:
 - `set-mode` mode ids are adapter-defined; unsupported values are rejected by the adapter (often `Invalid params`).
 - On allowed fresh fallback, `set-mode` replaces the old saved mode without replaying it. Other saved settings restore first; the new mode preference is saved only after acceptance.
 - Prompt reconnect uses model metadata received while restoring a saved mode before replaying the selected model, and retains changed or removed model support in the final session metadata.
+- A loaded or resumed session that reports a different current mode gets the `set-mode` choice back before prompting; a mode the agent switched to itself is kept.
 - `set`: calls ACP `session/set_config_option`.
 - A config key named `mode` keeps config-option transport; explicit `set-mode` uses the separate `session/set_mode` control.
 - Current codex-acp releases expose `model` and `reasoning_effort` as separate config options.
@@ -400,7 +401,7 @@ Supported keys:
 - `ttl` (seconds)
 - `timeout` (seconds or `null`)
 - `format` (`text`, `json`, `quiet`)
-- `agents` map (`name -> { argv: [executable, ...args] }`); structured argv is required on Windows, and legacy `{ command, args }` entries migrate automatically
+- `agents` map (`name -> { argv: [executable, ...args] }`); structured argv is required on Windows, and legacy `{ command, args }` entries migrate automatically; optional `envAllow`, `envBlock`, and `env` control the agent's environment
 - `auth` map (`authMethodId -> credential`)
 
 Use `acpx config show` to inspect the resolved config and `acpx config init` to create the global template.
@@ -411,13 +412,18 @@ Ambient provider env vars such as `OPENAI_API_KEY` are still passed through to
 child agents by default, but they do not trigger ACP auth-method selection on
 their own.
 
+Grok Build’s `grok agent --no-leader stdio` variant uses the same `cached_token`
+and `XAI_API_KEY` authentication handling as `grok agent stdio`; the launch flag
+is preserved.
+
 ## Embedded environment inheritance
 
 Embedding hosts can set `agentProcessEnvAllow` or `agentProcessEnvBlock` on
 `createAcpRuntime()` to keep parent variables, such as the host's own service
 credentials, out of agents, command probes, and ACP terminals. Both are off by
-default and the CLI does not set them, so without them children inherit the
-whole environment as before.
+default, so without them children inherit the whole environment as before. CLI
+users set the same lists for a configured agent with its `envAllow` and
+`envBlock` config keys.
 
 - `agentProcessEnvAllow` keeps only process essentials (`PATH`, `HOME`, locale,
   temp and similar names) plus the listed names. An empty list keeps only the
@@ -434,6 +440,12 @@ listing it in the allowlist and leaving it off the blocklist, or pass it as an
 `ACPX_AUTH_*` grant (for Grok Build, `ACPX_AUTH_XAI_API_KEY`). See
 [`docs/runtime-environment.md`](https://github.com/openclaw/acpx/blob/main/docs/runtime-environment.md)
 and [`agents/GrokBuild.md`](https://github.com/openclaw/acpx/blob/main/agents/GrokBuild.md).
+
+## CodeBuddy permission compatibility
+
+For custom `codebuddy --acp` commands, ACPX normalizes known legacy permission
+kinds while preserving the agent’s option IDs. Unknown kinds are not guessed;
+see [the CodeBuddy guide](https://github.com/openclaw/acpx/blob/main/agents/CodeBuddy.md).
 
 ## Devin ACP compatibility
 

@@ -1772,6 +1772,7 @@ export class AcpRuntimeManager {
         await turn.client.setSessionMode(turn.activeSessionId, modeId, authority);
         const nextState = cloneSessionAcpxState(turn.acpxState) ?? {};
         nextState.desired_mode_id = modeId;
+        nextState.current_mode_id = modeId;
         turn.acpxState = nextState;
         await turn.owner.checkpoint.checkpoint();
       },

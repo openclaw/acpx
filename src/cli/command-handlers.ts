@@ -30,6 +30,7 @@ import {
   resolveOutputPolicy,
   resolvePermissionMode,
   resolvePromptFlags,
+  resolveSessionAgentInvocation,
   resolveSessionNameFromFlags,
   resolveSessionsListFlags,
   type ExecFlags,
@@ -136,7 +137,7 @@ function buildSessionStartOptions(params: {
   permissionPolicy?: PermissionPolicy;
 }): Parameters<SessionModule["createSession"]>[0] {
   return {
-    ...sessionConnectionOptions(params.globalFlags, params.config),
+    ...sessionConnectionOptions(params.globalFlags, params.config, params.agent),
     agentCommand: params.agent.agentCommand,
     agentArgv: params.agent.agentArgv,
     cwd: params.agent.cwd,
@@ -274,7 +275,7 @@ export async function handlePrompt(
   const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
   const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const prompt = await readPromptInput(promptFlags.file, promptParts.join(" "), globalFlags.cwd);
-  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
   const [
     { createOutputFormatter },
     { printPromptSessionBanner, printQueuedPromptByFormat },
@@ -308,7 +309,7 @@ export async function handlePrompt(
   await printPromptSessionBanner(record, agent.cwd, outputPolicy.format, outputPolicy.jsonStrict);
   const send = (submission: ForegroundSubmission | undefined) =>
     sendSession({
-      ...sessionConnectionOptions(globalFlags, config),
+      ...sessionConnectionOptions(globalFlags, config, agent),
       sessionId: record.acpxRecordId,
       prompt,
       mcpConfigPath: config.mcpConfigPath,
@@ -385,7 +386,7 @@ export async function handleExec(
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
 
   const result = await runOnce({
-    ...sessionConnectionOptions(globalFlags, config),
+    ...sessionConnectionOptions(globalFlags, config, agent),
     agentCommand: agent.agentCommand,
     agentArgv: agent.agentArgv,
     cwd: agent.cwd,
@@ -536,7 +537,7 @@ export async function handleSetMode(
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
-  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
   const { setSessionMode } = await loadSessionModule();
   const record = await findRoutedSessionOrThrow(
     agent.agentCommand,
@@ -546,7 +547,7 @@ export async function handleSetMode(
     resolveSessionNameFromFlags(flags, command),
   );
   const result = await setSessionMode({
-    ...sessionConnectionOptions(globalFlags, config),
+    ...sessionConnectionOptions(globalFlags, config, agent),
     sessionId: record.acpxRecordId,
     modeId,
   });
@@ -568,7 +569,7 @@ export async function handleSetModel(
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
-  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
   const { setSessionModel } = await loadSessionModule();
   const record = await findRoutedSessionOrThrow(
     agent.agentCommand,
@@ -578,7 +579,7 @@ export async function handleSetModel(
     resolveSessionNameFromFlags(flags, command),
   );
   const result = await setSessionModel({
-    ...sessionConnectionOptions(globalFlags, config),
+    ...sessionConnectionOptions(globalFlags, config, agent),
     sessionId: record.acpxRecordId,
     modelId,
   });
@@ -632,7 +633,7 @@ export async function handleSetConfigOption(
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
-  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
   if (configId === "model") {
     // The shorthand is a model selector, not an opaque config value, so it keeps
     // the trimming model selection has always tolerated.
@@ -655,7 +656,7 @@ export async function handleSetConfigOption(
   // exactly. An id the catalog does not name travels exactly as typed.
   const dispatch = (candidate: string) =>
     setSessionConfigOption({
-      ...sessionConnectionOptions(globalFlags, config),
+      ...sessionConnectionOptions(globalFlags, config, agent),
       sessionId: record.acpxRecordId,
       configId: resolvedConfigId,
       value: candidate,
@@ -684,7 +685,7 @@ async function tryListAgentSessions(
   const { listAgentSessions } = await loadSessionModule();
   try {
     return await listAgentSessions({
-      ...sessionConnectionOptions(globalFlags, config),
+      ...sessionConnectionOptions(globalFlags, config, agent),
       agentCommand: agent.agentCommand,
       agentArgv: agent.agentArgv,
       cwd: agent.cwd,
@@ -774,7 +775,7 @@ export async function handleSessionsNew(
   const globalFlags = resolveGlobalFlags(command, config);
   const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
   const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
-  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
   const [{ createSession, closeSession }, { printCreatedSessionBanner, printNewSessionByFormat }] =
     await Promise.all([loadSessionModule(), loadOutputRenderModule()]);
 
@@ -825,7 +826,7 @@ export async function handleSessionsEnsure(
   const globalFlags = resolveGlobalFlags(command, config);
   const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
   const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
-  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
   const [{ ensureSession }, { printCreatedSessionBanner, printEnsuredSessionByFormat }] =
     await Promise.all([loadSessionModule(), loadOutputRenderModule()]);
   const result = await ensureSession(

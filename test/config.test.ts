@@ -4,7 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { resolveAgentCommandParts, splitCommandLine } from "../src/acp/client-process.js";
-import { initGlobalConfigFile, loadResolvedConfig, toConfigDisplay } from "../src/cli/config.js";
+import { AGENT_ARGV_REGISTRY } from "../src/agent-registry.js";
+import {
+  assertSessionEnvironmentIsolated,
+  initGlobalConfigFile,
+  loadResolvedConfig,
+  toConfigDisplay,
+} from "../src/cli/config.js";
 
 test("config preserves prototype property names through loading and display", async () => {
   await withTempEnv(async ({ homeDir }) => {
@@ -85,7 +91,12 @@ test("loadResolvedConfig merges global and project config with project priority"
           format: "quiet",
           agents: {
             custom: { command: "project-custom" },
-            extra: { command: "./bin/extra" },
+            extra: {
+              command: "./bin/extra",
+              envAllow: [],
+              envBlock: ["GH_TOKEN"],
+              env: { INJECTED: "from-config" },
+            },
           },
           auth: {
             global_method: "project-override",
@@ -118,7 +129,12 @@ test("loadResolvedConfig merges global and project config with project priority"
     assert.equal(config.format, "quiet");
     assert.deepEqual(config.agents, {
       custom: { command: "project-custom" },
-      extra: { command: "./bin/extra" },
+      extra: {
+        command: "./bin/extra",
+        envAllow: [],
+        envBlock: ["GH_TOKEN"],
+        env: { INJECTED: "from-config" },
+      },
     });
     assert.deepEqual(config.auth, {
       global_method: "project-override",
@@ -135,6 +151,139 @@ test("loadResolvedConfig merges global and project config with project priority"
     ]);
     assert.equal(config.hasGlobalConfig, true);
     assert.equal(config.hasProjectConfig, true);
+  });
+});
+
+test("non-string agent environment entries are reported by field and position", async () => {
+  await withTempEnv(async ({ homeDir }) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    for (const [agent, reason] of [
+      [{ envAllow: ["KEPT", 42] }, /agents\.work\.envAllow\[1\] in .*: expected a string$/u],
+      [{ envBlock: [null] }, /agents\.work\.envBlock\[0\] in .*: expected a string$/u],
+      [
+        { env: { MODE: "ci", COUNT: 2 } },
+        /agents\.work\.env in .*: entry 1 \(zero-based, in parsed object order\) is not a string$/u,
+      ],
+      // Integer-like names come first in parsed object order.
+      [
+        { env: { MODE: "ci", "2": false } },
+        /agents\.work\.env in .*: entry 0 \(zero-based, in parsed object order\) is not a string$/u,
+      ],
+      [
+        { env: { SECRET_NAME: { nested: "secret" } } },
+        /agents\.work\.env in .*: entry 0 \(zero-based, in parsed object order\) is not a string$/u,
+      ],
+    ] as const) {
+      await fs.writeFile(
+        path.join(cwd, ".acpxrc.json"),
+        JSON.stringify({ agents: { work: { command: "my-agent", ...agent } } }),
+      );
+      await assert.rejects(loadResolvedConfig(cwd), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, reason);
+        // The reason after the source path never includes entry names or values.
+        const detail = error.message.slice(error.message.lastIndexOf(": "));
+        assert.doesNotMatch(detail, /42|null|COUNT|MODE|secret/iu);
+        return true;
+      });
+    }
+  });
+});
+
+test("agents sharing a session command need equivalent environment policies", async () => {
+  await withTempEnv(async ({ homeDir }) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    const load = async (agents: Record<string, unknown>) => {
+      await fs.writeFile(path.join(cwd, ".acpxrc.json"), JSON.stringify({ agents }));
+      // Loading never rejects; only session use of an affected agent does.
+      return (await loadResolvedConfig(cwd)).agents;
+    };
+    // Configured and built-in names resolve by name; other names run as raw commands.
+    const check =
+      (agents: Awaited<ReturnType<typeof load>>, name: string, command = name) =>
+      () =>
+        assertSessionEnvironmentIsolated(agents, name, command);
+    const isolated = { argv: ["./bin/agent"], env: { TOKEN: "work" } };
+
+    let agents = await load({
+      work: isolated,
+      personal: { argv: ["./bin/agent"], env: { TOKEN: "home" } },
+      other: { argv: ["./bin/other"] },
+    });
+    assert.throws(check(agents, "work"), /Agents "work" and "personal" .*agents\.work sets/u);
+    assert.throws(check(agents, "personal"), /Agents "personal" and "work"/u);
+    // Unrelated agents keep working.
+    assert.doesNotThrow(check(agents, "other"));
+    assert.doesNotThrow(check(agents, "codex"));
+
+    // Both directions: the agent without its own environment is rejected too.
+    agents = await load({ work: isolated, plain: { argv: ["./bin/agent"] } });
+    assert.throws(check(agents, "work"), /Agents "work" and "plain"/u);
+    assert.throws(check(agents, "plain"), /Agents "work" and "plain" .*agents\.work sets/u);
+
+    // A built-in agent with the same command would share the session too.
+    const claude = AGENT_ARGV_REGISTRY.claude;
+    agents = await load({ "claude-work": { argv: claude, envAllow: [] } });
+    assert.throws(check(agents, "claude-work"), /Agents "claude-work" and "claude"/u);
+    assert.throws(check(agents, "claude"), /agents\.claude-work sets/u);
+
+    // An earlier built-in default command is filed under the current one.
+    agents = await load({ "gemini-work": { command: "gemini", envAllow: [] } });
+    assert.throws(check(agents, "gemini-work"), /Agents "gemini-work" and "gemini"/u);
+
+    // An alias does not replace the built-in it names.
+    agents = await load({ "factory-droid": { argv: AGENT_ARGV_REGISTRY.droid, envAllow: [] } });
+    assert.throws(check(agents, "factory-droid"), /Agents "factory-droid" and "droid"/u);
+
+    // A positional raw command that a configured agent with an environment uses.
+    agents = await load({ work: { command: "my-agent", envAllow: [] } });
+    assert.throws(check(agents, "my-agent"), /Agents "work" and "my-agent"/u);
+    assert.doesNotThrow(check(agents, "other-agent"));
+
+    // Equivalent policies may share: allow and block lists compare as sets, an
+    // empty block list equals none, and a later overlay entry wins.
+    const command = { argv: ["./bin/agent"] };
+    agents = await load({
+      work: { ...command, envAllow: ["B", "A"], env: { TOKEN: "x" } },
+      review: { ...command, envAllow: ["A", "B", "A"], envBlock: [], env: { TOKEN: "x" } },
+    });
+    assert.doesNotThrow(check(agents, "work"));
+    assert.doesNotThrow(check(agents, "review"));
+    agents = await load({ work: { ...command, envBlock: [] }, plain: command });
+    assert.doesNotThrow(check(agents, "work"));
+    assert.doesNotThrow(check(agents, "plain"));
+    // A raw command inherits everything, which equals an empty block list.
+    agents = await load({ work: { command: "my-agent", envBlock: [] } });
+    assert.doesNotThrow(check(agents, "my-agent"));
+
+    // Policies compare as configured: an empty allow list (essentials only)
+    // differs from an omitted one (everything), and overlay values count.
+    agents = await load({ work: { ...command, envAllow: [] }, plain: command });
+    assert.throws(check(agents, "plain"), /Agents "work" and "plain" .*agents\.work sets/u);
+    agents = await load({
+      work: { ...command, env: { TOKEN: "a" } },
+      review: { ...command, env: { TOKEN: "b" } },
+    });
+    assert.throws(check(agents, "work"), /Agents "work" and "review" use the same command/u);
+    agents = await load({
+      work: { ...command, envAllow: ["A"] },
+      review: { ...command, envAllow: ["A"], envBlock: ["A"] },
+    });
+    assert.throws(check(agents, "review"), /Agents "review" and "work"/u);
+
+    // A raw command that agents with different policies use stays ambiguous.
+    agents = await load({
+      plain: { command: "my-agent", envBlock: [] },
+      work: { command: "my-agent", envAllow: [] },
+    });
+    assert.throws(check(agents, "my-agent"), /Agents "work" and "my-agent"/u);
+
+    // Replacing the built-in under its own name, or using a distinct command, is fine.
+    agents = await load({ claude: { argv: claude, envAllow: [] }, work: isolated });
+    assert.doesNotThrow(check(agents, "claude"));
+    assert.doesNotThrow(check(agents, "work"));
   });
 });
 

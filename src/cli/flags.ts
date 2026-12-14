@@ -21,7 +21,11 @@ import {
   type OutputPolicy,
   type PermissionMode,
 } from "../types.js";
-import type { ResolvedAcpxConfig } from "./config.js";
+import {
+  assertSessionEnvironmentIsolated,
+  type AgentEnvConfig,
+  type ResolvedAcpxConfig,
+} from "./config.js";
 import { toTimerMilliseconds } from "./timer-duration.js";
 
 export type PermissionFlags = {
@@ -626,6 +630,7 @@ export function resolveAgentInvocation(
   agentName: string;
   agentCommand: string;
   agentArgv?: string[];
+  agentEnv?: AgentEnvConfig;
   cwd: string;
 } {
   const override = resolveAgentOverride(globalFlags.agent);
@@ -643,25 +648,51 @@ export function resolveAgentInvocation(
   };
 }
 
+/**
+ * Resolve an agent for a command that starts or joins a persistent session.
+ * Rejects a named agent that shares its session command with another agent
+ * when either one sets its own environment. One-shot commands use
+ * `resolveAgentInvocation` directly.
+ */
+export function resolveSessionAgentInvocation(
+  explicitAgentName: string | undefined,
+  globalFlags: GlobalFlags,
+  config: ResolvedAcpxConfig,
+): ReturnType<typeof resolveAgentInvocation> {
+  const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  // An --agent override is a raw command: it matches no configured name, but it
+  // can still share a session with a configured agent that uses that command.
+  const name =
+    resolveAgentOverride(globalFlags.agent) === undefined
+      ? (configuredAgentName(agent.agentName, config) ?? resolveCanonicalAgentName(agent.agentName))
+      : `--agent ${agent.agentCommand}`;
+  assertSessionEnvironmentIsolated(config.agents, name, agent.agentCommand);
+  return agent;
+}
+
+/** The `agents` config key an agent name resolves to, if any. */
+function configuredAgentName(agentName: string, config: ResolvedAcpxConfig): string | undefined {
+  return [normalizeAgentName(agentName), resolveCanonicalAgentName(agentName)].find((name) =>
+    Object.hasOwn(config.agents, name),
+  );
+}
+
 function resolveInvocationCommand(
   agentName: string,
   override: string | undefined,
   config: ResolvedAcpxConfig,
-): { agentCommand: string; agentArgv?: string[] } {
+): { agentCommand: string; agentArgv?: string[]; agentEnv?: AgentEnvConfig } {
   if (override !== undefined) {
     return { agentCommand: override };
   }
-  const normalizedAgentName = normalizeAgentName(agentName);
-  const canonicalAgentName = resolveCanonicalAgentName(agentName);
-  const configuredAgent = Object.hasOwn(config.agents, normalizedAgentName)
-    ? config.agents[normalizedAgentName]
-    : Object.hasOwn(config.agents, canonicalAgentName)
-      ? config.agents[canonicalAgentName]
-      : undefined;
+  const configuredName = configuredAgentName(agentName, config);
+  const configuredAgent = configuredName === undefined ? undefined : config.agents[configuredName];
   if (configuredAgent) {
+    const { command, argv, ...agentEnv } = configuredAgent;
     return {
-      agentCommand: configuredAgent.command,
-      ...(configuredAgent.argv ? { agentArgv: [...configuredAgent.argv] } : {}),
+      agentCommand: command,
+      ...(argv ? { agentArgv: [...argv] } : {}),
+      ...(Object.keys(agentEnv).length > 0 ? { agentEnv } : {}),
     };
   }
   const agentArgv = resolveAgentArgv(agentName);

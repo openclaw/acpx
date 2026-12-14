@@ -8,9 +8,26 @@ Repo: https://github.com/openclaw/acpx
 
 ### Changes
 
+- ACP: advertise `clientCapabilities.session.compaction`, so agents report context compaction as `compaction_update` and `compaction_summary_chunk`. Embedded runtimes receive them as `status` events with a `compaction` field (progress and summary text), and text output prints `[compaction]` lines. Thanks @szavadsky.
+- Config: let a configured agent run with its own environment through optional `envAllow`, `envBlock`, and `env` keys in its `agents` entry, so it can be limited to listed inherited variables, drop specific ones, and receive its own values without putting credentials in its command. Thanks @hudson-ai.
+
+### Fixes
+
+- Session controls: restore a mode chosen with `set-mode` when a loaded or resumed session reports a different mode, before the saved model and configuration, while keeping a mode the agent switched to on its own.
+- Linux: read process identities and descendant tables in an isolated worker instead of forking Node from an embedded host, avoiding resident-memory-scaled event-loop stalls while retaining deadlines and ownership checks. Keep the existing child-process path when Node's Permission Model is active. Thanks @VACInc.
+- ACP: skip MCP transports the agent did not advertise and warn on stderr so unsupported servers no longer prevent sessions from starting or reconnecting.
+- CLI: send `set <key> <value>` values for non-model controls exactly as typed, including surrounding whitespace; model selectors are still trimmed. Thanks @marcus-beauregard.
+
+## 0.25.0 - 2026-12-12
+
+**Highlights:** List and fork native agent sessions, restrict tools in embedded Claude sessions, and recover more reliably when a turn stalls or a session reconnects.
+
+### Changes
+
 - Antigravity: send `--append-system-prompt` and embedded `systemPrompt: { append }` text to Antigravity's own system-prompt slot when the server advertises it, on new, loaded and resumed sessions. Thanks @stealthybear.
 - Embedded runtime: add `listAgentSessions()` and `forkAgentSession()` to list an agent's own native sessions for a workspace (`session/list`) and fork one (`session/fork`) without a runtime store. Agents that do not advertise the capability reject with `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request. Attach the result with `ensureSession({ resumeSessionId })`.
 - Embedded runtime: forward `sessionOptions.disallowedTools` to the Claude adapter as its native tool deny list on new, loaded and resumed sessions, and keep it with the session so reconnects reapply it. Thanks @taras.
+- Embedded runtime: pass `retainConnection: true` to `setConfigOption()` to keep a reopened session connected and receive options that arrive after a model change, such as thinking effort. Thanks @sahilsatralkar.
 
 ### Fixes
 
@@ -27,7 +44,10 @@ Repo: https://github.com/openclaw/acpx
 
 - Terminals: run valid long shell commands and commands with a regular-file prefix through the existing shell fallback when direct launch reports an invalid executable path. Thanks @o98k-ok.
 - Claude: resume persistent sessions after the model is switched back to the adapter's `default` entry by no longer sending `default` as a native Claude model override. Thanks @goutamadwant.
-- CLI: send `set <key> <value>` values for non-model controls exactly as typed, including surrounding whitespace; model selectors are still trimmed. Thanks @marcus-beauregard.
+- Grok Build: retain cached-token authentication for the `grok agent --no-leader stdio` command without removing its launch flag. Thanks @MaktubCN.
+- CodeBuddy: normalize known legacy permission kinds before ACP validation while preserving exact option IDs and rejecting unknown combinations. Thanks @MaktubCN.
+- OpenClaw: require strict `session/resume` for existing sessions, preserve explicit gateway routing, and reject failed recovery instead of silently creating a replacement. Thanks @MaktubCN.
+- OpenCode: launch the installed `opencode acp` when `opencode` is on `PATH`, and fall back to `npx` only when it is not installed.
 
 ## 0.24.0 - 2026-12-10
 

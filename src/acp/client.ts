@@ -22,6 +22,7 @@ import {
   type ListSessionsRequest,
   type ListSessionsResponse,
   type LoadSessionResponse,
+  type McpServer,
   type NewSessionResponse,
   type PromptResponse,
   type ReadTextFileRequest,
@@ -36,7 +37,10 @@ import {
   type SessionConfigOption,
 } from "@agentclientprotocol/sdk";
 import { FsSafeError } from "@openclaw/fs-safe/errors";
-import { resolveBuiltInAgentLaunch } from "../agent-registry.js";
+import {
+  resolveBuiltInAgentLaunch,
+  resolvePreferredInstalledAgentCommand,
+} from "../agent-registry.js";
 import {
   assertControlAuthority,
   TimeoutError,
@@ -63,7 +67,12 @@ import {
   withPermissionMetadata,
 } from "../permissions.js";
 import { getUnsupportedPromptContentMessage, textPrompt } from "../prompt-content.js";
-import { buildAgentSpawnCommand, buildSpawnCommandOptions } from "../spawn-command-options.js";
+import {
+  buildAgentSpawnCommand,
+  buildSpawnCommandOptions,
+  readWindowsEnvValue,
+  resolveInstalledExecutable,
+} from "../spawn-command-options.js";
 import type {
   AcpClientOptions,
   AcpElicitationHandler,
@@ -115,6 +124,7 @@ import {
   waitForSpawn,
 } from "./client-process.js";
 import { resolveClientCapabilities, resolveClientInfo } from "./client-protocol.js";
+import { normalizeCodeBuddyPermissionRequest } from "./codebuddy-compat.js";
 import { codexPermissionNotice, preferCodexPermissionRefusal } from "./codex-compat.js";
 import {
   admitCommandProbe,
@@ -136,6 +146,7 @@ import {
   readMaxAcpMessageBytes,
 } from "./ndjson-stream.js";
 import { observeAcpStream } from "./observed-stream.js";
+import { isOpenClawAcpAgent, openClawResumeMeta } from "./openclaw-session.js";
 import { ProcessDescendants } from "./process-descendants.js";
 import {
   formatSessionControlAcpSummary,
@@ -239,6 +250,8 @@ export type SessionLoadResult = {
   models?: SessionModelState;
   configOptionsPresent: boolean;
   legacyModelMetadataPresent: boolean;
+  /** Legacy mode the agent reports for the reconnected session, when it reports one. */
+  currentModeId?: string;
 };
 
 export type SessionResumeResult = SessionLoadResult;
@@ -282,7 +295,13 @@ function toReconnectedSessionResult(
     models: modelStateFromSessionResponse({ configOptions, response }),
     configOptionsPresent: configOptions !== undefined,
     legacyModelMetadataPresent: hasResponseField(response, "models"),
+    currentModeId: readReportedModeId(response),
   };
+}
+
+function readReportedModeId(response: ReconnectedSessionResponse | undefined): string | undefined {
+  const modeId = response?.modes?.currentModeId;
+  return typeof modeId === "string" && modeId.trim() ? modeId.trim() : undefined;
 }
 
 type AgentDisconnectReason = "process_exit" | "process_close" | "pipe_close" | "connection_close";
@@ -348,6 +367,13 @@ type AuthSelection = {
   source: "env" | "config" | "agent";
 };
 
+// Without a search path the installed lookup would resolve against the working
+// directory, so a workspace file could replace the configured launch.
+function hasCommandSearchPath(env: NodeJS.ProcessEnv): boolean {
+  const searchPath = process.platform === "win32" ? readWindowsEnvValue(env, "PATH") : env.PATH;
+  return Boolean(searchPath);
+}
+
 type AgentLaunchPlan = {
   spawnCommand: string;
   args: string[];
@@ -406,6 +432,7 @@ export class AcpClient {
   private readonly agentCleanups = new WeakMap<ChildProcess, Promise<void>>();
   private readonly commandProbes = new Set<ChildProcess>();
   private initResult?: InitializeResponse;
+  private mcpSkipWarnedFor?: InitializeResponse;
   private loadedSessionId?: string;
   private eventHandlers: Pick<
     AcpClientOptions,
@@ -746,7 +773,6 @@ export class AcpClient {
       this.options.agentArgv,
     );
     const resolvedBuiltInLaunch = resolveBuiltInAgentLaunch(this.options.agentCommand);
-    const spawnCommand = resolvedBuiltInLaunch?.command ?? configuredCommand.command;
     const spawnOptions = buildAgentSpawnOptions(
       this.options.cwd,
       this.options.authCredentials,
@@ -754,6 +780,15 @@ export class AcpClient {
       this.options.agentProcessEnv,
       this.inheritedEnvPolicy(),
     );
+    const launchCommand =
+      resolvedBuiltInLaunch ??
+      resolvePreferredInstalledAgentCommand(configuredCommand, (command) =>
+        hasCommandSearchPath(spawnOptions.env)
+          ? resolveInstalledExecutable(command, spawnOptions)
+          : undefined,
+      ) ??
+      configuredCommand;
+    const spawnCommand = launchCommand.command;
     const commandContext: AgentLaunchPlan["commandContext"] = {
       env: spawnOptions.env,
       readOutput: async (command, args, timeoutMs, diagnostic = false) => {
@@ -780,7 +815,7 @@ export class AcpClient {
         }
       },
     };
-    let args = resolvedBuiltInLaunch?.args ?? configuredCommand.args;
+    let args = [...launchCommand.args];
     args = await resolveGeminiCommandArgs(spawnCommand, args, commandContext);
     if (isQoderAcpCommand(spawnCommand, args)) {
       args = buildQoderAcpCommandArgs(args, this.options);
@@ -1179,7 +1214,10 @@ export class AcpClient {
     readable: ReadableStream<AnyMessage>;
     writable: WritableStream<AnyMessage>;
   }): ReturnType<typeof observeAcpStream> {
+    const { command } = resolveAgentCommandParts(this.options.agentCommand, this.options.agentArgv);
     return observeAcpStream(base, {
+      normalizeInbound: (message) =>
+        normalizeCodeBuddyPermissionRequest(message, command, this.initResult?.agentInfo?.name),
       onMessage: (direction, message) => {
         this.eventHandlers.onAcpOutputMessage?.(direction, message);
         this.eventHandlers.onAcpMessage?.(direction, message);
@@ -1189,6 +1227,34 @@ export class AcpClient {
       assertPromptActive: (active) => this.assertPromptActive(active),
       onPromptRequestWritten: (active, owner) => this.onPromptRequestWritten(active, owner),
     });
+  }
+
+  private isOpenClawAgent(): boolean {
+    return isOpenClawAcpAgent(
+      this.options.agentCommand,
+      this.options.agentArgv,
+      this.initResult?.agentInfo?.name,
+    );
+  }
+
+  private sessionMcpServers(): McpServer[] {
+    const capabilities = this.initResult?.agentCapabilities?.mcpCapabilities;
+    const servers = this.options.mcpServers ?? [];
+    const supported = servers.filter(
+      (server) => !("type" in server) || capabilities?.[server.type] === true,
+    );
+    const skipped = servers.flatMap((server) =>
+      "type" in server && !supported.includes(server) ? [`${server.name} (${server.type})`] : [],
+    );
+    if (skipped.length > 0 && this.mcpSkipWarnedFor !== this.initResult) {
+      this.mcpSkipWarnedFor = this.initResult;
+      if (!this.options.suppressSdkConsoleErrors) {
+        process.stderr.write(
+          `[acpx] Skipped MCP servers whose transport the agent did not advertise: ${skipped.join(", ")}\n`,
+        );
+      }
+    }
+    return supported;
   }
 
   private sessionMeta(): Record<string, unknown> | undefined {
@@ -1224,7 +1290,7 @@ export class AcpClient {
         () =>
           connection.agent.request(methods.agent.session.new, {
             cwd: sessionCwd,
-            mcpServers: this.options.mcpServers ?? [],
+            mcpServers: this.sessionMcpServers(),
             _meta: this.sessionMeta(),
           }),
         authority,
@@ -1267,6 +1333,9 @@ export class AcpClient {
     cwd = this.options.cwd,
     options: LoadSessionOptions = {},
   ): Promise<SessionLoadResult> {
+    if (this.isOpenClawAgent()) {
+      return await this.resumeSession(sessionId, cwd, options.authority);
+    }
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
     assertControlAuthority(options.authority);
@@ -1281,7 +1350,7 @@ export class AcpClient {
           connection.agent.request(methods.agent.session.load, {
             sessionId,
             cwd: sessionCwd,
-            mcpServers: this.options.mcpServers ?? [],
+            mcpServers: this.sessionMcpServers(),
             _meta: this.sessionMeta(),
           }),
         options.authority,
@@ -1307,6 +1376,12 @@ export class AcpClient {
     authority?: AcpControlAuthority,
   ): Promise<SessionResumeResult> {
     assertControlAuthority(authority);
+    const openClaw = this.isOpenClawAgent();
+    if (openClaw && !this.supportsResumeSession()) {
+      throw new Error(
+        "OpenClaw recovery requires session/resume support; update OpenClaw before resuming this session.",
+      );
+    }
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
     const response = await this.runConnectionRequest(
@@ -1314,8 +1389,13 @@ export class AcpClient {
         connection.agent.request(methods.agent.session.resume, {
           sessionId,
           cwd: sessionCwd,
-          mcpServers: this.options.mcpServers ?? [],
-          _meta: this.sessionMeta(),
+          mcpServers: this.sessionMcpServers(),
+          _meta: openClaw
+            ? {
+                ...this.sessionMeta(),
+                ...openClawResumeMeta(sessionId, this.options.agentCommand, this.options.agentArgv),
+              }
+            : this.sessionMeta(),
         }),
       authority,
     );
@@ -1738,7 +1818,7 @@ export class AcpClient {
       connection.agent.request(methods.agent.session.fork, {
         sessionId,
         cwd: sessionCwd,
-        mcpServers: this.options.mcpServers ?? [],
+        mcpServers: this.sessionMcpServers(),
         _meta: this.sessionMeta(),
       }),
     );
@@ -2226,7 +2306,8 @@ export class AcpClient {
       .pop()
       ?.replace(/\.(cmd|exe|ps1)$/iu, "")
       .toLowerCase();
-    return executable === "grok" && args[0] === "agent" && args[1] === "stdio";
+    const transport = args[1] === "--no-leader" ? args[2] : args[1];
+    return executable === "grok" && args[0] === "agent" && transport === "stdio";
   }
 
   private async authenticateIfRequired(

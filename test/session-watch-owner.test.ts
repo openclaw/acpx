@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import childProcess, { ChildProcess, type ExecFileOptions } from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import workerThreads from "node:worker_threads";
 import type { ProcessBirthIdentity } from "../src/process-identity.js";
 import { SessionJournalReader, type SessionWatchEvent } from "../src/session/journal.js";
 import { serializeSessionRecordForDisk } from "../src/session/persistence.js";
@@ -114,6 +116,27 @@ function watchFixture(t: TestContext, platform: NodeJS.Platform = "darwin") {
     });
     return child;
   }) as typeof childProcess.execFile);
+  t.mock.method(workerThreads, "Worker", function () {
+    const worker = new EventEmitter();
+    state.queries += 1;
+    const output = state.output;
+    void state.onQuery().then(() => {
+      if (state.queryError) {
+        worker.emit("error", state.queryError);
+      } else {
+        worker.emit("message", output);
+      }
+    });
+    return Object.assign(worker, {
+      unref() {
+        state.queryUnrefs += 1;
+      },
+      async terminate() {
+        state.queryKills += 1;
+        return 0;
+      },
+    });
+  });
   syncBuiltinESMExports();
   t.after(async () => {
     controller.abort();

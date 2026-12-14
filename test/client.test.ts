@@ -52,6 +52,7 @@ test("parseAcpJsonMessageLine preserves object-shaped protocol values", () => {
 });
 
 type ClientInternals = {
+  resolveAgentLaunchPlan?: (epoch: number) => Promise<{ spawnCommand: string; args: string[] }>;
   createTappedStream?: (base: {
     readable: ReadableStream<AnyMessage>;
     writable: WritableStream<AnyMessage>;
@@ -424,38 +425,65 @@ test("AcpClient keeps XAI_API_KEY scoped to Grok Build auth", async () => {
   );
 });
 
-test("AcpClient selects Grok Build cached_token as agent-managed auth", async () => {
-  await withEnv(
-    {
-      XAI_API_KEY: undefined,
-      ACPX_AUTH_CACHED_TOKEN: undefined,
-    },
+for (const launch of [
+  { agentCommand: "grok agent stdio" },
+  { agentCommand: "grok agent --no-leader stdio" },
+  { agentCommand: "grok", agentArgv: ["/opt/bin/grok", "agent", "--no-leader", "stdio"] },
+  { agentCommand: "grok", agentArgv: ["C:\\tools\\grok.exe", "agent", "--no-leader", "stdio"] },
+]) {
+  // Raw command strings are rejected on Windows; the argv rows cover that platform.
+  const rawCommandOnWindows = !("agentArgv" in launch) && process.platform === "win32";
+  test(
+    `AcpClient selects Grok Build cached_token for ${JSON.stringify(launch)}`,
+    { skip: rawCommandOnWindows },
     async () => {
-      const client = makeClient({ agentCommand: "grok agent stdio" });
-      const internals = asInternals(client);
-
-      const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
-      assert.deepEqual(selection, {
-        methodId: "cached_token",
-        source: "agent",
-      });
-
-      let authenticatedMethod: string | undefined;
-      await internals.authenticateIfRequired?.(
+      await withEnv(
         {
-          agent: {
-            request: async (method: string, { methodId }: { methodId: string }) => {
-              assert.equal(method, "authenticate");
-              authenticatedMethod = methodId;
-            },
-          },
+          XAI_API_KEY: undefined,
+          ACPX_AUTH_CACHED_TOKEN: undefined,
         },
-        [{ id: "cached_token" }],
-      );
+        async () => {
+          const client = makeClient(launch);
+          const internals = asInternals(client);
 
-      assert.equal(authenticatedMethod, "cached_token");
+          const selection = internals.selectAuthMethod?.([{ id: "cached_token" }]);
+          assert.deepEqual(selection, {
+            methodId: "cached_token",
+            source: "agent",
+          });
+
+          let authenticatedMethod: string | undefined;
+          await internals.authenticateIfRequired?.(
+            {
+              agent: {
+                request: async (method: string, { methodId }: { methodId: string }) => {
+                  assert.equal(method, "authenticate");
+                  authenticatedMethod = methodId;
+                },
+              },
+            },
+            [{ id: "cached_token" }],
+          );
+
+          assert.equal(authenticatedMethod, "cached_token");
+        },
+      );
     },
   );
+}
+
+test("Grok cached-token authentication remains scoped to supported ACP commands", async () => {
+  await withEnv({ ACPX_AUTH_CACHED_TOKEN: undefined }, async () => {
+    for (const agentArgv of [
+      ["custom-agent", "agent", "--no-leader", "stdio"],
+      ["grok", "agent", "--no-leader", "chat"],
+      ["grok", "agent", "--unknown", "stdio"],
+      ["grok", "agent", "--model", "stdio"],
+    ]) {
+      const client = makeClient({ agentCommand: agentArgv.join(" "), agentArgv });
+      assert.equal(asInternals(client).selectAuthMethod?.([{ id: "cached_token" }]), undefined);
+    }
+  });
 });
 
 test("AcpClient authenticateIfRequired throws when auth policy is fail and credentials are missing", async () => {
@@ -523,6 +551,86 @@ for (const agentName of ["antigravity-acp", "Antigravity ACP Server"]) {
       }
     });
   }
+}
+
+for (const identity of [
+  { agentCommand: "codebuddy --acp" },
+  {
+    agentCommand: "C:\\tools\\codebuddy.cmd --acp",
+    agentArgv: ["C:\\tools\\codebuddy.cmd", "--acp"],
+  },
+  { agentName: "CodeBuddy" },
+]) {
+  for (const selected of ["allow_once", "allow_session", "deny"]) {
+    test(`CodeBuddy legacy permission kinds preserve ${selected} for ${JSON.stringify(identity)}`, async (t) => {
+      let received: RequestPermissionRequest["options"] | undefined;
+      const fixture = createClientFixture(t, {
+        client: {
+          ...identity,
+          onPermissionRequest: async (request) => {
+            received = request.raw.options;
+            return { outcome: "selected", optionId: selected };
+          },
+        },
+      });
+      if (identity.agentName) {
+        asInternals(fixture.client).initResult = {
+          agentInfo: { name: identity.agentName, version: "1.0.0" },
+        };
+      }
+      const options = [
+        { optionId: "allow_once", kind: "allow", name: "Once" },
+        { optionId: "allow_session", kind: "allow", name: "Session" },
+        { optionId: "deny", kind: "reject", name: "Deny" },
+      ];
+      await fixture.send({
+        jsonrpc: "2.0",
+        id: "legacy-permission",
+        method: "session/request_permission",
+        params: { ...makePermissionRequest("legacy", "edit"), options },
+      });
+      const response = await fixture.response("legacy-permission");
+      assert("result" in response);
+      assert.deepEqual(response.result, { outcome: { outcome: "selected", optionId: selected } });
+      assert.deepEqual(received, [
+        { ...options[0], kind: "allow_once" },
+        { ...options[1], kind: "allow_always" },
+        { ...options[2], kind: "reject_once" },
+      ]);
+      assert.equal(options[0].kind, "allow");
+    });
+  }
+}
+
+for (const scenario of [
+  { command: "some-codebuddy-wrapper --acp", optionId: "allow_once", kind: "allow" },
+  { command: "codebuddy --acp", optionId: "unknown", kind: "allow" },
+  { command: "codebuddy --acp", optionId: "deny", kind: "allow" },
+]) {
+  test(`CodeBuddy compatibility rejects unrecognized legacy permission ${JSON.stringify(scenario)}`, async (t) => {
+    let called = false;
+    const fixture = createClientFixture(t, {
+      client: {
+        agentCommand: scenario.command,
+        onPermissionRequest: async () => {
+          called = true;
+          return { outcome: "allow_once" };
+        },
+      },
+    });
+    await fixture.send({
+      jsonrpc: "2.0",
+      id: "invalid-permission",
+      method: "session/request_permission",
+      params: {
+        ...makePermissionRequest("legacy", "edit"),
+        options: [{ optionId: scenario.optionId, kind: scenario.kind, name: "Unknown" }],
+      },
+    });
+    const response = await fixture.response("invalid-permission");
+    assert("error" in response);
+    assert.equal(called, false);
+  });
 }
 
 test("AcpClient handlePermissionRequest short-circuits cancels and tracks unavailable prompts", async () => {
@@ -1122,6 +1230,90 @@ for (const scenario of [
   });
 }
 
+test("AcpClient negotiates MCP transports again on each connection", async (t) => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-mcp-"));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const peer = `
+    const fs = require('node:fs');
+    const mcpCapabilities = JSON.parse(fs.readFileSync('capabilities.json', 'utf8'));
+    const agentCapabilities = { loadSession: true, sessionCapabilities: { resume: {}, fork: {} } };
+    if (mcpCapabilities) agentCapabilities.mcpCapabilities = mcpCapabilities;
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method, params } = JSON.parse(line);
+      if (id == null) return;
+      let result = {};
+      if (method === 'initialize') result = { protocolVersion: 1, agentCapabilities };
+      else if (method === 'session/prompt') result = { stopReason: 'end_turn' };
+      else {
+        const servers = params.mcpServers;
+        const unsupported = servers.find(s => s.type && !mcpCapabilities?.[s.type]);
+        if (unsupported) {
+          const error = { code: -32602, message: 'Unsupported MCP transport: ' + unsupported.type };
+          console.log(JSON.stringify({ jsonrpc: '2.0', id, error }));
+          return;
+        }
+        fs.appendFileSync('wire', JSON.stringify([method, servers]) + '\\n');
+        if (method === 'session/new' || method === 'session/fork') result.sessionId = 'test';
+      }
+      console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+    });`;
+  const stdio = { name: "local", command: "tool", args: [], env: [] };
+  const http = {
+    type: "http" as const,
+    name: "remote",
+    url: "https://example.invalid/mcp",
+    headers: [{ name: "X-Fixture", value: "synthetic" }],
+  };
+  const sse = { ...http, type: "sse" as const, name: "events" };
+  const client = makeClient({
+    cwd,
+    agentCommand: process.execPath,
+    agentArgv: [process.execPath, "-e", peer],
+    mcpServers: [http, stdio, sse],
+  });
+  t.after(() => client.close());
+  const warnings: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (chunk: string | Uint8Array, ...rest: unknown[]) => {
+    if (String(chunk).includes("MCP servers")) {
+      warnings.push(String(chunk));
+      return true;
+    }
+    return (write as (...args: unknown[]) => boolean)(chunk, ...rest);
+  });
+  for (const [caps, expected, warning] of [
+    [null, [stdio], "remote (http), events (sse)"],
+    [{ http: true, sse: true }, [http, stdio, sse], undefined],
+    [{ http: false, sse: true }, [stdio, sse], "remote (http)"],
+    [{ http: true }, [http, stdio], "events (sse)"],
+  ] as const) {
+    warnings.length = 0;
+    await fs.writeFile(path.join(cwd, "capabilities.json"), JSON.stringify(caps));
+    await fs.writeFile(path.join(cwd, "wire"), "");
+    await client.start();
+    const { sessionId } = await client.createSession();
+    assert.equal((await client.prompt(sessionId, "hello")).stopReason, "end_turn");
+    await client.loadSession(sessionId);
+    await client.resumeSession(sessionId);
+    await client.forkSession(sessionId);
+    await client.close();
+    const wire = await fs.readFile(path.join(cwd, "wire"), "utf8");
+    assert.deepEqual(
+      wire
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+      ["new", "load", "resume", "fork"].map((method) => [`session/${method}`, expected]),
+    );
+    assert.deepEqual(
+      warnings,
+      warning
+        ? [`[acpx] Skipped MCP servers whose transport the agent did not advertise: ${warning}\n`]
+        : [],
+    );
+  }
+});
+
 for (const method of ["load", "resume"] as const) {
   test(`AcpClient ${method} preserves Claude setting isolation and session metadata`, async (t) => {
     pinClaudeUserSettingsOptOut(t);
@@ -1221,7 +1413,7 @@ for (const scenario of [
       });
       asInternals(fixture.client).initResult = { agentCapabilities: scenario.agentCapabilities };
       const cwd = path.resolve("/tmp/acpx-client-meta");
-      const pending = fixture.track(
+      const pending = fixture.track<unknown>(
         method === "new"
           ? fixture.client.createSession(cwd)
           : method === "load"
@@ -1241,6 +1433,68 @@ for (const scenario of [
       await pending;
     });
   }
+}
+
+for (const method of ["load", "resume"] as const) {
+  for (const scenario of [
+    {
+      command: "openclaw acp",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: "acp-bridge:12ab3456-7890-1234-abcd-123456789abc",
+    },
+    {
+      command: "openclaw acp --session agent:main:custom",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "openclaw acp --session-label=review",
+      id: "12ab3456-7890-1234-abcd-123456789abc",
+      key: undefined,
+    },
+    {
+      command: "custom-launcher",
+      name: "openclaw-acp",
+      id: "agent:main:review",
+      key: "agent:main:review",
+    },
+  ]) {
+    test(`AcpClient OpenClaw ${method} strictly resumes ${scenario.id}`, async (t) => {
+      const fixture = createClientFixture(t, { client: { agentCommand: scenario.command } });
+      asInternals(fixture.client).initResult = {
+        agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+        ...(scenario.name ? { agentInfo: { name: scenario.name, version: "test" } } : {}),
+      };
+      const cwd = path.resolve("/tmp/acpx-openclaw");
+      const pending = fixture.track(
+        method === "load"
+          ? fixture.client.loadSession(scenario.id, cwd)
+          : fixture.client.resumeSession(scenario.id, cwd),
+      );
+      const request = await fixture.message(0);
+      assert("method" in request);
+      assert.equal(request.method, "session/resume");
+      assert.deepEqual(request.params, {
+        sessionId: scenario.id,
+        cwd,
+        mcpServers: [],
+        _meta: { ...(scenario.key ? { sessionKey: scenario.key } : {}), requireExisting: true },
+      });
+      await fixture.reply(request, {});
+      await pending;
+    });
+  }
+  test(`AcpClient OpenClaw ${method} rejects agents without resume support`, async (t) => {
+    const fixture = createClientFixture(t, { client: { agentCommand: "openclaw acp" } });
+    asInternals(fixture.client).initResult = { agentCapabilities: { loadSession: true } };
+    await assert.rejects(
+      method === "load"
+        ? fixture.client.loadSession("existing")
+        : fixture.client.resumeSession("existing"),
+      /OpenClaw.*session\/resume/u,
+    );
+    assert.equal(fixture.messages.length, 0);
+  });
 }
 
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {
@@ -2736,6 +2990,37 @@ test(
         );
         return true;
       });
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "AcpClient launches installed opencode only from an agent PATH",
+  { skip: process.platform === "win32" },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-opencode-path-"));
+    const bin = path.join(cwd, "bin");
+    await fs.mkdir(bin);
+    // A workspace-local executable must never stand in for the installed CLI.
+    for (const dir of [cwd, bin]) {
+      await fs.writeFile(path.join(dir, "opencode"), "#!/bin/sh\n", { mode: 0o755 });
+    }
+    const defaultArgv = ["npx", "-y", "--package=opencode-ai", "--", "opencode", "acp"];
+    const launchFor = async (env: Partial<ConstructorParameters<typeof AcpClient>[0]>) =>
+      await asInternals(
+        makeClient({ agentCommand: defaultArgv.join(" "), agentArgv: defaultArgv, cwd, ...env }),
+      ).resolveAgentLaunchPlan?.(0);
+    try {
+      for (const env of [{ agentProcessEnvBlock: ["PATH"] }, { agentProcessEnv: { PATH: "" } }]) {
+        const plan = await launchFor(env);
+        assert.equal(plan?.spawnCommand, "npx", JSON.stringify(env));
+        assert.deepEqual(plan?.args, defaultArgv.slice(1));
+      }
+      const plan = await launchFor({ agentProcessEnv: { PATH: bin } });
+      assert.equal(plan?.spawnCommand, path.join(bin, "opencode"));
+      assert.deepEqual(plan?.args, ["acp"]);
     } finally {
       await fs.rm(cwd, { recursive: true, force: true });
     }

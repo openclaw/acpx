@@ -927,30 +927,37 @@ test("integration: flow run preserves approve-all through persistent ACP writes"
           `      prompt: () => ${jsStringLiteral(`write ${writePath} hello`)},`,
           "      parse: (text) => ({ reply: text }),",
           "    }),",
+          "    env_check: acp({",
+          "      session: { isolated: true },",
+          '      prompt: () => "env KEPT DROPPED INJECTED",',
+          "      parse: (text) => JSON.parse(text),",
+          "    }),",
           "  },",
-          "  edges: [],",
+          '  edges: [{ from: "write_file", to: "env_check" }],',
           "});",
           "",
         ].join("\n"),
         "utf8",
       );
+      await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+      await fs.writeFile(
+        path.join(homeDir, ".acpx", "config.json"),
+        JSON.stringify({
+          defaultAgent: "isolated",
+          agents: {
+            isolated: {
+              command: LOAD_CAPABLE_MOCK_AGENT_COMMAND,
+              envAllow: ["KEPT"],
+              env: { INJECTED: "injected", UNPRINTED: "flow-secret-value" },
+            },
+          },
+        }),
+      );
 
       const result = await runCli(
-        [
-          "--agent",
-          LOAD_CAPABLE_MOCK_AGENT_COMMAND,
-          "--approve-all",
-          "--cwd",
-          cwd,
-          "--format",
-          "json",
-          "--ttl",
-          "1",
-          "flow",
-          "run",
-          flowPath,
-        ],
+        ["--approve-all", "--cwd", cwd, "--format", "json", "--ttl", "1", "flow", "run", flowPath],
         homeDir,
+        { env: { KEPT: "kept", DROPPED: "dropped" } },
       );
 
       assert.equal(result.code, 0, result.stderr);
@@ -961,8 +968,17 @@ test("integration: flow run preserves approve-all through persistent ACP writes"
           write_file?: {
             reply?: string;
           };
+          env_check?: unknown;
         };
       };
+      assert.deepEqual(payload.outputs?.env_check, { KEPT: "kept", INJECTED: "injected" });
+      const stored = await fs.readdir(path.join(homeDir, ".acpx"), { recursive: true });
+      for (const entry of stored.filter((name) => name !== "config.json")) {
+        const file = path.join(homeDir, ".acpx", entry);
+        if ((await fs.stat(file)).isFile()) {
+          assert.doesNotMatch(await fs.readFile(file, "utf8"), /flow-secret-value/, entry);
+        }
+      }
 
       assert.equal(payload.action, "flow_run_result");
       assert.equal(payload.status, "completed");
@@ -1270,6 +1286,96 @@ test("integration: built-in goose agent launches its native ACP server", async (
     assert.equal(result.stdout.trim(), "hello");
   });
 });
+
+for (const installed of [true, false]) {
+  const launch = installed ? "the installed CLI" : "npx without an installed CLI";
+  test(`integration: built-in opencode launches ${launch}`, async () => {
+    await withTempHome(async (homeDir) => {
+      const binDir = path.join(homeDir, "opencode bin");
+      await fs.mkdir(binDir);
+      const opencodeLog = path.join(homeDir, "opencode args.jsonl");
+      const npxLog = path.join(homeDir, "npx args.jsonl");
+      if (installed) {
+        await writeFakeHarnessAgent(binDir, "opencode", opencodeLog);
+      }
+      await writeFakeHarnessAgent(binDir, "npx", npxLog);
+      const result = await runCli(
+        ["--approve-all", "--cwd", homeDir, "--format", "quiet", "opencode", "exec", "echo hello"],
+        homeDir,
+        // Only the fixture launchers (they start node by absolute path), so a host-installed
+        // opencode cannot be found.
+        { env: { PATH: binDir } },
+      );
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "hello");
+      const [usedLog, unusedLog, args] = installed
+        ? [opencodeLog, npxLog, ["acp"]]
+        : [npxLog, opencodeLog, ["-y", "--package=opencode-ai", "--", "opencode", "acp"]];
+      assert.deepEqual(
+        (await fs.readFile(usedLog, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line)),
+        [args],
+      );
+      await assert.rejects(fs.access(unusedLog));
+    });
+  });
+}
+
+const EXPLICIT_OPENCODE_NPX_ARGV = [
+  "npx",
+  "-y",
+  "--package=opencode-ai@latest",
+  "--",
+  "opencode",
+  "acp",
+];
+
+for (const via of ["config argv", "--agent"] as const) {
+  test(
+    `integration: explicit opencode npx command from ${via} launches unchanged`,
+    // Raw --agent command strings are not supported on Windows.
+    { skip: via === "--agent" && process.platform === "win32" },
+    async () => {
+      await withTempHome(async (homeDir) => {
+        const binDir = path.join(homeDir, "opencode bin");
+        await fs.mkdir(binDir);
+        const opencodeLog = path.join(homeDir, "opencode args.jsonl");
+        const npxLog = path.join(homeDir, "npx args.jsonl");
+        // Both launchers exist, so only the command choice decides which one runs.
+        await writeFakeHarnessAgent(binDir, "opencode", opencodeLog);
+        await writeFakeHarnessAgent(binDir, "npx", npxLog);
+        let target: string[];
+        if (via === "config argv") {
+          await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+          await fs.writeFile(
+            path.join(homeDir, ".acpx", "config.json"),
+            `${JSON.stringify({ agents: { opencode: { argv: EXPLICIT_OPENCODE_NPX_ARGV } } })}\n`,
+          );
+          target = ["opencode", "exec", "echo hello"];
+        } else {
+          target = ["--agent", EXPLICIT_OPENCODE_NPX_ARGV.join(" "), "exec", "echo hello"];
+        }
+        const result = await runCli(
+          ["--approve-all", "--cwd", homeDir, "--format", "quiet", ...target],
+          homeDir,
+          { env: { PATH: binDir } },
+        );
+        assert.equal(result.code, 0, result.stderr);
+        assert.equal(result.stdout.trim(), "hello");
+        assert.deepEqual(
+          (await fs.readFile(npxLog, "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line)),
+          [EXPLICIT_OPENCODE_NPX_ARGV.slice(1)],
+        );
+        await assert.rejects(fs.access(opencodeLog));
+      });
+    },
+  );
+}
 
 test("integration: built-in droid agent resolves to droid exec --output-format acp", async () => {
   await withTempHome(async (homeDir) => {
@@ -6230,6 +6336,8 @@ async function writeFakeHarnessAgent(
     | "iflow"
     | "qodercli"
     | "goose"
+    | "npx"
+    | "opencode"
     | "qoder",
   argLogPath = "",
 ): Promise<void> {

@@ -1,3 +1,5 @@
+import type { AgentProcessEnvironment } from "../types.js";
+
 /**
  * Which parent environment names agent children, command probes and ACP terminals inherit.
  * Both lists are opt-in; with neither set, children inherit the whole parent environment.
@@ -64,7 +66,8 @@ function essentialNames(): string[] {
     : POSIX_ESSENTIAL_NAMES;
 }
 
-function isEnvName(name: unknown): name is string {
+/** Whether a name is accepted in an allow or block list: non-empty, without NUL or '='. */
+export function isEnvName(name: unknown): name is string {
   return (
     typeof name === "string" && name.length > 0 && !name.includes("=") && !name.includes("\u0000")
   );
@@ -124,4 +127,27 @@ export function inheritParentEnvironment(policy?: InheritedEnvPolicy): NodeJS.Pr
     }
   }
   return env;
+}
+
+/**
+ * Comparable identity of an agent environment policy as configured, not of the
+ * values it takes from the current process: the allow and block lists as sets
+ * of names, and the overlay as the environment it produces (a later entry wins).
+ * An omitted allow list (inherit everything) differs from an empty one (inherit
+ * only essentials); an empty block list removes nothing, like an omitted one.
+ */
+export function agentEnvironmentIdentity(environment: AgentProcessEnvironment | undefined): string {
+  const names = (list: readonly string[] | undefined) =>
+    list === undefined ? null : [...new Set(list.map(envNameKey))].toSorted();
+  const blocked = environment?.agentProcessEnvBlock;
+  const overlay = new Map<string, string>();
+  for (const [key, value] of Object.entries(environment?.agentProcessEnv ?? {})) {
+    overlay.set(envNameKey(key), value);
+  }
+  return JSON.stringify([
+    names(environment?.agentProcessEnvAllow),
+    names(blocked?.length ? blocked : undefined),
+    // Code-unit order: distinct names never compare equal, unlike localeCompare.
+    [...overlay].toSorted(([a], [b]) => (a < b ? -1 : 1)),
+  ]);
 }

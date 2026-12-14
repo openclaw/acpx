@@ -15,6 +15,7 @@ import {
 } from "../cli/flags.js";
 import { readCliInputFile } from "../cli/input-file.js";
 import {
+  agentProcessEnvironment,
   resolvePermissionPolicyFromFlags,
   sessionOptionsFromGlobalFlags,
 } from "../cli/invocation-options.js";
@@ -47,10 +48,16 @@ export async function handleFlowRun(
   const flowPath = path.resolve(flowFile);
   const flow = await loadFlowModule(flowPath);
   assertFlowPermissionRequirements(flow, permissionMode, globalFlags);
-
   const runner = new FlowRunner({
+    // Flow sessions are bound per run and never join CLI queue owners; the
+    // runner checks environment isolation between its own bindings.
     resolveAgent: (profile?: string) => {
-      return resolveAgentInvocation(profile ?? flags.defaultAgent, globalFlags, config);
+      const { agentEnv, ...agent } = resolveAgentInvocation(
+        profile ?? flags.defaultAgent,
+        globalFlags,
+        config,
+      );
+      return { ...agent, agentProcessEnvironment: agentProcessEnvironment(agentEnv) };
     },
     permissionMode,
     mcpServers: config.mcpServers,

@@ -878,6 +878,7 @@ class MockAgent implements Agent {
       protocolVersion: PROTOCOL_VERSION,
       authMethods: [],
       agentCapabilities: {
+        mcpCapabilities: { http: true, sse: true },
         ...(this.options.supportsLoadSession ? { loadSession: true } : {}),
         promptCapabilities: {
           image: true,
@@ -1433,6 +1434,10 @@ class MockAgent implements Agent {
     if (text === "echo") {
       return "";
     }
+    if (text.startsWith("env ")) {
+      const names = text.slice("env ".length).split(" ");
+      return JSON.stringify(Object.fromEntries(names.map((name) => [name, process.env[name]])));
+    }
     if (text === "retryable-error-once") {
       return "recovered after retry";
     }
@@ -1727,6 +1732,37 @@ class MockAgent implements Agent {
       }
 
       return await this.runKillTerminalCommand(sessionId, rawCommand, signal);
+    }
+
+    if (text === "compaction-demo") {
+      await this.sendAssistantMessage(sessionId, "before");
+      if (!this.clientCapabilities?.session?.compaction) {
+        // Like real adapters, fall back to a tool call for clients without the capability.
+        await this.connection.sessionUpdate({
+          sessionId,
+          update: { sessionUpdate: "tool_call", toolCallId: "demo", title: "Compacting" },
+        });
+        await this.sendAssistantMessage(sessionId, "after");
+        return "compaction-demo done";
+      }
+      await this.connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "compaction_update", compactionId: "demo", status: "in_progress" },
+      });
+      await this.connection.sessionUpdate({
+        sessionId,
+        update: {
+          sessionUpdate: "compaction_summary_chunk",
+          compactionId: "demo",
+          content: { type: "text", text: "Retained context" },
+        },
+      });
+      await this.connection.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "compaction_update", compactionId: "demo", status: "completed" },
+      });
+      await this.sendAssistantMessage(sessionId, "after");
+      return "compaction-demo done";
     }
 
     return `unrecognized prompt: ${text}`;
