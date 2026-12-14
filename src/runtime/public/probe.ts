@@ -2,10 +2,17 @@ import { normalizeAgentCommandInput, resolveAgentSessionCwd } from "../../acp/cl
 import { AcpClient } from "../../acp/client.js";
 import { DEFAULT_AGENT_NAME } from "../../agent-registry.js";
 import { TimeoutError } from "../../async-control.js";
-import type { AcpRuntimeOptions, AcpRuntimeSessionModels } from "./contract.js";
+import type {
+  AcpRuntimeDoctorReport,
+  AcpRuntimeOptions,
+  AcpRuntimeSessionModels,
+} from "./contract.js";
 import { AcpRuntimeError } from "./errors.js";
 
-export type RuntimeHealthReport = {
+export type RuntimeHealthReport = Pick<
+  AcpRuntimeDoctorReport,
+  "agentInfo" | "agentCapabilities"
+> & {
   ok: boolean;
   message: string;
   details?: string[];
@@ -258,6 +265,7 @@ export async function probeRuntime(
     return {
       ok: true,
       message: "embedded ACP runtime ready",
+      ...handshakeSnapshot(client),
       details: [
         `agent=${agentName}`,
         `command=${agentCommand.agentCommand}`,
@@ -281,6 +289,27 @@ export async function probeRuntime(
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+function handshakeSnapshot(
+  client: AcpClient,
+): Pick<AcpRuntimeDoctorReport, "agentInfo" | "agentCapabilities"> {
+  const result = client.initializeResult;
+  const info = result?.agentInfo;
+  return {
+    ...(info
+      ? {
+          agentInfo: {
+            name: info.name,
+            version: info.version,
+            ...(info.title == null ? {} : { title: info.title }),
+          },
+        }
+      : {}),
+    ...(result?.agentCapabilities
+      ? { agentCapabilities: structuredClone(result.agentCapabilities) }
+      : {}),
+  };
 }
 
 function createProbeClient(

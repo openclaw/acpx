@@ -2,6 +2,7 @@ import type { AcpAgentRegistry } from "../../agent-registry.js";
 import type { AcpControlAuthority } from "../../async-control.js";
 export type { AcpAgentRegistry } from "../../agent-registry.js";
 import type {
+  InitializeResponse,
   SetSessionConfigOptionResponse,
   ToolCallContent,
   ToolCallLocation,
@@ -292,6 +293,10 @@ export type AcpRuntimeDoctorReport = {
   message: string;
   installCommand?: string;
   details?: string[];
+  /** Agent identity advertised during the diagnostic handshake. */
+  agentInfo?: AcpRuntimeAgentInfo;
+  /** Capabilities advertised during the diagnostic handshake, not verified support. */
+  agentCapabilities?: InitializeResponse["agentCapabilities"];
 };
 
 /**

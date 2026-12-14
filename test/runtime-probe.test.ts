@@ -10,6 +10,8 @@ import { createRuntimeOptions, InMemorySessionStore } from "./runtime-test-helpe
 
 test("probeRuntime uses the default agent override and reports protocol details", async () => {
   const store = new InMemorySessionStore();
+  const agentInfo = { name: "fixture", version: "1.0", title: null, _meta: { build: "x" } };
+  const agentCapabilities = { loadSession: true, promptCapabilities: { image: true } };
   const constructed: Array<Record<string, unknown>> = [];
   const agentProcessEnv = { ACPX_TEST_RUNTIME_OVERLAY: "probe-only" };
   const permissionPolicy = {
@@ -40,7 +42,7 @@ test("probeRuntime uses the default agent override and reports protocol details"
       clientFactory: (options) => {
         constructed.push(options);
         return {
-          initializeResult: { protocolVersion: 1 },
+          initializeResult: { protocolVersion: 1, agentInfo, agentCapabilities },
           start: async () => {},
           close: async () => {},
         } as never;
@@ -49,6 +51,9 @@ test("probeRuntime uses the default agent override and reports protocol details"
   );
 
   assert.equal(report.ok, true);
+  assert.deepEqual(report.agentInfo, { name: "fixture", version: "1.0" });
+  assert.deepEqual(report.agentCapabilities, agentCapabilities);
+  assert.notEqual(report.agentCapabilities, agentCapabilities);
   assert.equal(constructed[0]?.agentCommand, "codex-override --acp");
   assert.deepEqual(constructed[0]?.permissionPolicy, permissionPolicy);
   assert.deepEqual(constructed[0]?.agentProcessEnv, agentProcessEnv);
@@ -79,6 +84,11 @@ test("probeRuntime reports failures and still closes the client", async () => {
     {
       clientFactory: () =>
         ({
+          initializeResult: {
+            protocolVersion: 1,
+            agentInfo: { name: "fixture", version: "1.0" },
+            agentCapabilities: { loadSession: true },
+          },
           start: async () => {
             throw new Error("spawn failed");
           },
@@ -91,6 +101,8 @@ test("probeRuntime reports failures and still closes the client", async () => {
 
   assert.equal(report.ok, false);
   assert.equal(report.message, "embedded ACP runtime probe failed");
+  assert.equal(report.agentInfo, undefined);
+  assert.equal(report.agentCapabilities, undefined);
   assert.deepEqual(report.details, [
     "agent=codex",
     "command=codex --acp",
