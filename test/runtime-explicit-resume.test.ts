@@ -137,6 +137,19 @@ for (const operation of ["control", "prompt"] as const) {
   });
 }
 
+test("status reports whether a session record was created fresh or attached by resume", async (t) => {
+  const f = await fixture(t);
+  const attached = await f.runtime.ensureSession({
+    ...f.input,
+    sessionKey: "attached",
+    resumeSessionId: f.original.backendSessionId,
+  });
+  const status = await f.runtime.getStatus({ handle: attached });
+  assert.equal(status.sessionOrigin, "resume");
+  assert.equal(status.lastRequestId, undefined);
+  assert.equal((await f.runtime.getStatus({ handle: f.original })).sessionOrigin, "new");
+});
+
 test("explicit reconnect replays omitted model and effort without replacing projection", async (t) => {
   const f = await fixture(t);
   await f.restart();

@@ -270,6 +270,12 @@ export type AcpRuntimeSessionUsage = {
 export type AcpRuntimeStatus = {
   /** Most recent host request id admitted for a prompt on this session. */
   lastRequestId?: string;
+  /**
+   * How acpx created this session record: `resume` when `ensureSession` attached an
+   * existing agent session through `resumeSessionId`, `new` when it created one.
+   * Absent for records written before acpx recorded the origin.
+   */
+  sessionOrigin?: "new" | "resume";
   summary?: string;
   acpxRecordId?: string;
   backendSessionId?: string;

@@ -12,6 +12,7 @@ import { asOptionalString } from "../public/shared.js";
 export function runtimeStatusFromRecord(record: SessionRecord): AcpRuntimeStatus {
   return {
     ...(record.lastRequestId ? { lastRequestId: record.lastRequestId } : {}),
+    ...(record.acpx?.session_origin ? { sessionOrigin: record.acpx.session_origin } : {}),
     summary: statusSummary(record),
     acpxRecordId: record.acpxRecordId,
     backendSessionId: record.acpSessionId,
