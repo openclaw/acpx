@@ -145,8 +145,12 @@ test("status reports whether a session record was created fresh or attached by r
     sessionKey: "attached",
     resumeSessionId: f.original.backendSessionId,
   });
+  assert.equal(attached.backendSessionId, f.original.backendSessionId);
   assert.equal((await f.runtime.getStatus({ handle: attached })).sessionOrigin, "resume");
   assert.equal((await f.runtime.getStatus({ handle: f.original })).sessionOrigin, "new");
+  const reused = await f.attach();
+  assert.equal(reused.acpxRecordId, f.original.acpxRecordId);
+  assert.equal((await f.runtime.getStatus({ handle: reused })).sessionOrigin, "new");
   await f.restart();
   assert.equal((await f.runtime.getStatus({ handle: attached })).sessionOrigin, "resume");
   const legacy = runtimeStatusFromRecord({ ...f.before, acpx: {} });
