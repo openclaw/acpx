@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ChildProcess, execFile } from "node:child_process";
+import { ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -213,8 +213,8 @@ async function fixture(
     options,
     config,
     configPath,
-    client: (processLifecycle: AcpProcessLifecycle) => {
-      const client = new AcpClient({ ...options, processLifecycle });
+    client: (processLifecycle: AcpProcessLifecycle, extra: Partial<AcpClientOptions> = {}) => {
+      const client = new AcpClient({ ...options, ...extra, processLifecycle });
       clients.push(client);
       return client;
     },
@@ -605,5 +605,104 @@ test(
         "owned probe or inherited-pipe descendant survived",
       );
     }
+  },
+);
+
+// Publishes the version probe's PID, pipes and lifecycle events only after both the
+// probe deadline has passed and the real probe root has exited.
+function lateVersionProbeLauncher(minimumDelayMs: number): AcpClientOptions["launchProcess"] {
+  return (command, args, options) => {
+    const child = spawn(command, args, options);
+    if (!args.includes("--version")) {
+      return child;
+    }
+    const { pid, stdout, stderr } = child;
+    const emit = child.emit.bind(child);
+    const held: Array<[string | symbol, unknown[]]> = [];
+    let elapsed = false;
+    let holding = true;
+    const release = () => {
+      if (!holding || !elapsed || !held.some(([event]) => event === "close")) {
+        return;
+      }
+      holding = false;
+      Object.assign(child, { pid, stdout, stderr });
+      for (const [event, rest] of held) {
+        emit(event, ...rest);
+      }
+    };
+    Object.assign(child, {
+      pid: undefined,
+      stdout: null,
+      stderr: null,
+      emit: (event: string | symbol, ...rest: unknown[]) => {
+        if (holding && (event === "spawn" || event === "exit" || event === "close")) {
+          held.push([event, rest]);
+          setImmediate(release);
+          return true;
+        }
+        return emit(event, ...rest);
+      },
+    });
+    setTimeout(() => {
+      elapsed = true;
+      release();
+    }, minimumDelayMs);
+    return child;
+  };
+}
+
+test(
+  "late launcher PID after the probe deadline still retires a descendant that outlived its root",
+  native,
+  async (t) => {
+    const f = await fixture(t, { ...modern, probeBehavior: "orphan-descendant" });
+    const stopMain = new Error("synthetic main admission denied after late probe");
+    const client = f.client(
+      {
+        onBeforeSpawn: (launch) => {
+          if (!launch.args.includes("--version")) {
+            throw stopMain;
+          }
+        },
+      },
+      { launchProcess: lateVersionProbeLauncher(2_500) },
+    );
+    await assert.rejects(client.start(), (error) => error === stopMain);
+    const trace = await f.trace();
+    assert.equal(trace.filter((entry) => entry.event === "invocation").length, 1);
+    assert.equal(trace.filter((entry) => entry.event === "descendant").length, 1);
+    for (const entry of trace) {
+      await waitUntil(
+        () => !isRunning(entry.pid),
+        "late-published probe root or its descendant survived",
+      );
+    }
+  },
+);
+
+test(
+  "close is bounded when a launcher never reports the probe spawn",
+  { ...native, timeout: 30_000 },
+  async (t) => {
+    const f = await fixture(t);
+    const launched = deferred<void>();
+    const client = f.client(
+      {},
+      {
+        launchProcess(command, args, options) {
+          if (!args.includes("--version")) {
+            return spawn(command, args, options);
+          }
+          launched.resolve(undefined);
+          return new ChildProcess();
+        },
+      },
+    );
+    void client.start().catch(() => {});
+    await launched.promise;
+    const started = performance.now();
+    await client.close();
+    assert.ok(performance.now() - started < 12_000, "close waited on an unreported spawn");
   },
 );

@@ -1,6 +1,7 @@
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { Readable, Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
   PROTOCOL_VERSION,
@@ -433,6 +434,7 @@ export class AcpClient {
   private agent?: ChildProcessByStdio<Writable, Readable, Readable>;
   private readonly agentDescendants = new WeakMap<ChildProcess, ProcessDescendants>();
   private readonly agentCleanups = new WeakMap<ChildProcess, Promise<void>>();
+  private readonly pendingSpawns = new WeakMap<ChildProcess, Promise<void>>();
   private readonly commandProbes = new Set<ChildProcess>();
   private initResult?: InitializeResponse;
   private mcpSkipWarnedFor?: InitializeResponse;
@@ -993,12 +995,17 @@ export class AcpClient {
     }
     this.commandProbes.add(child);
     this.agentDescendants.set(child, new ProcessDescendants(child, { ownProcessGroup: true }));
+    const spawned = waitForSpawn(child);
+    this.pendingSpawns.set(
+      child,
+      spawned.catch(() => {}),
+    );
     const capture = captureCommandProbeOutput(child, timeoutMs, () =>
       this.terminateAgentProcess(child),
     );
     try {
       try {
-        await waitForSpawn(child);
+        await spawned;
       } catch (error) {
         this.notifyProcessSpawnFailure(
           launch,
@@ -1936,8 +1943,17 @@ export class AcpClient {
     } catch (error) {
       failures.push(error);
     }
+    // A launcher that never reports its spawn keeps custody for a late child but
+    // cannot hold teardown past the cleanup budget.
     const retired = await Promise.allSettled(
-      owned.map((child) => this.terminateAgentProcess(child)),
+      owned.map((child) =>
+        child.pid === undefined
+          ? Promise.race([
+              this.terminateAgentProcess(child),
+              delay(AGENT_CLEANUP_BUDGET_MS, undefined, { ref: false }),
+            ])
+          : this.terminateAgentProcess(child),
+      ),
     );
     for (const result of retired) {
       if (result.status === "rejected") {
@@ -2000,14 +2016,18 @@ export class AcpClient {
   }
 
   private terminateAgentProcess(child: ChildProcess): Promise<void> {
-    if (child.pid === undefined) {
-      this.agentDescendants.get(child)?.retire();
-      this.detachAgentHandles(child, true);
-      return Promise.resolve();
-    }
     let cleanup = this.agentCleanups.get(child);
     if (!cleanup) {
-      cleanup = Promise.resolve().then(() => this.cleanupAgentProcess(child));
+      // A host launcher can publish the PID after a probe deadline or close; retire
+      // descendant custody only once the spawn outcome is known.
+      cleanup = (this.pendingSpawns.get(child) ?? Promise.resolve()).then(async () => {
+        if (child.pid === undefined) {
+          this.agentDescendants.get(child)?.retire();
+          this.detachAgentHandles(child, true);
+          return;
+        }
+        await this.cleanupAgentProcess(child);
+      });
       this.agentCleanups.set(child, cleanup);
     }
     return cleanup;

@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   CreateTerminalRequest,
   CreateTerminalResponse,
@@ -67,6 +68,7 @@ type ManagedTerminal = {
 
 type TerminalCreation = {
   cleanupFailure?: { error: unknown };
+  abandoned?: boolean;
 };
 
 export type TerminalManagerOptions = {
@@ -212,6 +214,12 @@ function attachTerminalOutput(
   }
   proc.stdout.on("data", appendOutput).on("error", onStreamError);
   proc.stderr.on("data", appendOutput).on("error", onStreamError);
+}
+
+function assertCreationActive(creation: TerminalCreation): void {
+  if (creation.abandoned) {
+    throw new Error("ACP terminal shutdown finished before this terminal started");
+  }
 }
 
 function onStreamError(): void {
@@ -366,6 +374,7 @@ export class TerminalManager {
         attachTerminalOutput(proc, appendOutput);
         await terminal.descendants?.capture(terminal.processHelperTimeoutMs);
         assertControlAuthority(authority);
+        assertCreationActive(creation);
       } catch (error) {
         try {
           await this.releaseTerminal({ terminalId, sessionId: params.sessionId });
@@ -533,7 +542,17 @@ export class TerminalManager {
 
   async shutdown(): Promise<void> {
     const creations = [...this.creations];
-    await Promise.allSettled(creations.map(([pending]) => pending));
+    // A host launcher that never reports its spawn cannot hold shutdown; a late
+    // child is released by its own creation.
+    const settled = await Promise.race([
+      Promise.allSettled(creations.map(([pending]) => pending)).then(() => true),
+      delay(PROCESS_HELPER_TIMEOUT_MS, undefined, { ref: false }).then(() => false),
+    ]);
+    if (!settled) {
+      for (const [, creation] of creations) {
+        creation.abandoned = true;
+      }
+    }
     const results = await Promise.allSettled(
       Array.from(this.terminals.keys(), (terminalId) =>
         this.releaseTerminal({ terminalId, sessionId: "shutdown" }),

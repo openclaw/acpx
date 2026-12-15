@@ -8,7 +8,7 @@ export type PeerProfile = {
   version: string;
   flag: "--acp" | "--experimental-acp" | null;
   silentInitialize?: boolean;
-  probeBehavior?: "hold" | "inherited-pipes";
+  probeBehavior?: "hold" | "inherited-pipes" | "orphan-descendant";
 };
 export type FixtureConfig = {
   root: string;
@@ -115,6 +115,13 @@ function runPeer(config: FixtureConfig, source: Source, args: string[]): void {
   };
   trace("invocation");
   if ((args[0] === "--version" || args[0] === "--help") && profile.probeBehavior) {
+    if (profile.probeBehavior === "orphan-descendant") {
+      // The probe root exits once its descendant is running; only group custody can find it.
+      spawn(process.execPath, [process.argv[1], "probe-descendant", configPath, source], {
+        stdio: ["ignore", "pipe", "ignore"],
+      }).stdout.once("data", () => process.exit(0));
+      return;
+    }
     if (profile.probeBehavior === "inherited-pipes") {
       spawn(process.execPath, [process.argv[1], "probe-descendant", configPath, source], {
         stdio: ["ignore", "inherit", "inherit"],
@@ -208,6 +215,9 @@ function runProbeDescendant(config: FixtureConfig, source: Source): void {
     );
   trace("descendant");
   keepProbeFixtureAlive(config, trace);
+  if (config.profiles[source]?.probeBehavior === "orphan-descendant") {
+    process.stdout.write("ready\n");
+  }
 }
 
 const [mode, configPath, source, ...args] = process.argv.slice(2);
