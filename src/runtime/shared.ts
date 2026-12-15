@@ -139,6 +139,7 @@ export class SharedAcpRuntime {
       "mcpServers",
       "sessionPermissions",
       "processLifecycle",
+      "launchProcess",
       "onPermissionRequest",
       "onAcpMessage",
       "elicitationModes",

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
+import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { Readable, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
@@ -118,6 +118,7 @@ import {
   asAbsoluteCwd,
   isoNow,
   isChildProcessRunning,
+  launchLocalProcess,
   requireAgentStdio,
   resolveAgentCommandParts,
   resolveAgentSessionCwd,
@@ -426,6 +427,7 @@ function cancelledPermissionResponse(): RequestPermissionResponse {
 }
 
 export class AcpClient {
+  private readonly launchProcess: NonNullable<AcpClientOptions["launchProcess"]>;
   private options: AcpClientOptions & { elicitationModes: readonly AcpElicitationMode[] };
   private connection?: ClientConnection;
   private agent?: ChildProcessByStdio<Writable, Readable, Readable>;
@@ -470,6 +472,7 @@ export class AcpClient {
   private readonly pendingConnectionRequests = new Set<PendingConnectionRequest>();
 
   constructor(options: AcpClientOptions) {
+    this.launchProcess = options.launchProcess ?? launchLocalProcess;
     this.options = {
       ...options,
       cwd: asAbsoluteCwd(options.cwd),
@@ -496,15 +499,18 @@ export class AcpClient {
         this.eventHandlers.onClientOperation?.(operation);
       },
     });
-    this.terminalManager = new TerminalManager({
-      cwd: this.options.cwd,
-      inheritedEnv: this.inheritedEnvPolicy(),
-      permissionMode: this.options.permissionMode,
-      nonInteractivePermissions: this.options.nonInteractivePermissions,
-      onOperation: (operation) => {
-        this.eventHandlers.onClientOperation?.(operation);
+    this.terminalManager = new TerminalManager(
+      {
+        cwd: this.options.cwd,
+        inheritedEnv: this.inheritedEnvPolicy(),
+        permissionMode: this.options.permissionMode,
+        nonInteractivePermissions: this.options.nonInteractivePermissions,
+        onOperation: (operation) => {
+          this.eventHandlers.onClientOperation?.(operation);
+        },
       },
-    });
+      this.launchProcess,
+    );
   }
 
   get initializeResult(): InitializeResponse | undefined {
@@ -696,7 +702,7 @@ export class AcpClient {
     });
     const startupFailure = this.createStartupFailureWatcher(child, startupStderr);
     try {
-      await this.admitAndObserveSpawnedProcess(child, startedProcess);
+      await this.admitAndObserveSpawnedProcess(child, startedProcess, authority);
       const admissionExit = startupFailure.getError();
       if (admissionExit) {
         throw admissionExit;
@@ -909,13 +915,19 @@ export class AcpClient {
     await this.options.processLifecycle?.onBeforeSpawn?.(launch);
     assertControlAuthority(authority);
 
-    let spawnedChild: ChildProcessByStdio<Writable, Readable, Readable>;
+    let spawnedChild: ChildProcess | undefined;
     try {
-      spawnedChild = spawn(launch.command, [...launch.args], {
+      spawnedChild = this.launchProcess(launch.command, [...launch.args], {
         ...plan.spawnOptions,
         windowsVerbatimArguments: prepared.windowsVerbatimArguments,
       });
       await waitForSpawn(spawnedChild);
+      this.agentDescendants.set(spawnedChild, new ProcessDescendants(spawnedChild));
+      const child = requireAgentStdio(spawnedChild);
+      if (child.pid === undefined) {
+        throw new Error("spawned agent process did not expose a PID");
+      }
+      return { child, process: this.startedProcess(launch, child.pid) };
     } catch (error) {
       const spawnError = new AgentSpawnError(this.options.agentCommand, error, {
         command: launch.command,
@@ -923,22 +935,11 @@ export class AcpClient {
         env: plan.spawnOptions.env,
       });
       this.notifyProcessSpawnFailure(launch, spawnError);
+      if (spawnedChild) {
+        await this.terminateAgentProcess(spawnedChild);
+      }
       throw spawnError;
     }
-
-    const child = requireAgentStdio(spawnedChild);
-    this.agentDescendants.set(child, new ProcessDescendants(child));
-    const pid = child.pid;
-    if (pid === undefined) {
-      const spawnError = new AgentSpawnError(
-        this.options.agentCommand,
-        new Error("spawned agent process did not expose a PID"),
-      );
-      this.notifyProcessSpawnFailure(launch, spawnError);
-      await this.terminateAgentProcess(child);
-      throw spawnError;
-    }
-    return { child, process: this.startedProcess(launch, pid) };
   }
 
   private assertCommandProbeActive(epoch: number, authority?: AcpControlAuthority): void {
@@ -971,7 +972,7 @@ export class AcpClient {
 
     let child: ChildProcess;
     try {
-      child = spawn(launch.command, [...launch.args], {
+      child = this.launchProcess(launch.command, [...launch.args], {
         cwd: options.cwd,
         env: options.env,
         stdio: ["ignore", "pipe", "pipe"],
@@ -1042,12 +1043,14 @@ export class AcpClient {
   private async admitAndObserveSpawnedProcess(
     child: ChildProcessByStdio<Writable, Readable, Readable>,
     process: AcpProcessStarted,
+    authority?: AcpControlAuthority,
   ): Promise<void> {
     await this.admitSpawnedProcess(
       child,
       (barrier) => this.attachAgentLifecycleObservers(child, process, barrier),
       async () => {
         await this.options.processLifecycle?.onSpawned?.(process);
+        assertControlAuthority(authority);
       },
     );
   }

@@ -33,6 +33,38 @@ const modern: PeerProfile = { version: "0.33.0", flag: "--acp" };
 const old: PeerProfile = { version: "0.32.9", flag: "--experimental-acp" };
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
+test("probe captures pipes supplied at spawn by a host launcher", async () => {
+  const child = new ChildProcess();
+  const capture = captureCommandProbeOutput(child, 1_000, async () => {});
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  try {
+    Object.assign(child, { stdout, stderr });
+    child.emit("spawn");
+    stdout.end("version");
+    stderr.end("warning");
+    child.emit("close", 0, null);
+    assert.equal(await capture.result, "version\nwarning");
+  } finally {
+    capture.dispose();
+    stdout.destroy();
+    stderr.destroy();
+  }
+});
+
+test("a probe pipe available before spawn handles errors even when launch fails", async () => {
+  const child = Object.assign(new ChildProcess(), { stdout: new PassThrough() });
+  const capture = captureCommandProbeOutput(child, 1_000, async () => {});
+  try {
+    child.emit("error", new Error("launch failed"));
+    assert.doesNotThrow(() => child.stdout.emit("error", new Error("pipe failed")));
+    assert.equal(await capture.result, undefined);
+  } finally {
+    capture.dispose();
+    child.stdout.destroy();
+  }
+});
+
 test("settled probe streams keep late destruction errors handled", async () => {
   const child = Object.assign(new ChildProcess(), {
     stdout: new PassThrough(),

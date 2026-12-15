@@ -162,6 +162,7 @@ export function createRuntimeOptions(params: {
   agentProcessEnvAllow?: AcpRuntimeOptions["agentProcessEnvAllow"];
   agentProcessEnvBlock?: AcpRuntimeOptions["agentProcessEnvBlock"];
   processLifecycle?: AcpRuntimeOptions["processLifecycle"];
+  launchProcess?: AcpRuntimeOptions["launchProcess"];
   fs?: AcpRuntimeOptions["fs"];
   terminal?: AcpRuntimeOptions["terminal"];
   timeoutMs?: number;
@@ -188,6 +189,7 @@ export function createRuntimeOptions(params: {
       ? {}
       : { agentProcessEnvBlock: params.agentProcessEnvBlock }),
     processLifecycle: params.processLifecycle,
+    launchProcess: params.launchProcess,
     ...(params.fs === undefined ? {} : { fs: params.fs }),
     ...(params.terminal === undefined ? {} : { terminal: params.terminal }),
   };

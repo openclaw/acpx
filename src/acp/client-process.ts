@@ -1,7 +1,11 @@
-import { execFile, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
+import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
+import type { AcpClientOptions } from "../types.js";
+
+export const launchLocalProcess: NonNullable<AcpClientOptions["launchProcess"]> = (...args) =>
+  spawn(...args);
 
 export const PROCESS_HELPER_TIMEOUT_MS = 8_000;
 export const PROCESS_HELPER_MAX_BUFFER_BYTES = 32 * 1024 * 1024;

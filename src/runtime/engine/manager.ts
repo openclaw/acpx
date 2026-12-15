@@ -398,6 +398,7 @@ export class AcpRuntimeManager {
       ...options,
       onAcpMessage:
         options.processLaunchScope?.kind === "runtime-session" ? this.observeAcpMessage : undefined,
+      launchProcess: this.options.launchProcess,
       agentProcessEnv: this.options.agentProcessEnv,
       agentProcessEnvAllow: this.options.agentProcessEnvAllow,
       agentProcessEnvBlock: this.options.agentProcessEnvBlock,
