@@ -544,10 +544,11 @@ export class TerminalManager {
     const creations = [...this.creations];
     // A host launcher that never reports its spawn cannot hold shutdown; a late
     // child is released by its own creation.
+    const budget = new AbortController();
     const settled = await Promise.race([
       Promise.allSettled(creations.map(([pending]) => pending)).then(() => true),
-      delay(PROCESS_HELPER_TIMEOUT_MS, undefined, { ref: false }).then(() => false),
-    ]);
+      delay(PROCESS_HELPER_TIMEOUT_MS, false, { signal: budget.signal }),
+    ]).finally(() => budget.abort());
     if (!settled) {
       for (const [, creation] of creations) {
         creation.abandoned = true;

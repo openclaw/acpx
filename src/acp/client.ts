@@ -1945,16 +1945,17 @@ export class AcpClient {
     }
     // A launcher that never reports its spawn keeps custody for a late child but
     // cannot hold teardown past the cleanup budget.
+    const budget = new AbortController();
     const retired = await Promise.allSettled(
       owned.map((child) =>
         child.pid === undefined
           ? Promise.race([
               this.terminateAgentProcess(child),
-              delay(AGENT_CLEANUP_BUDGET_MS, undefined, { ref: false }),
+              delay(AGENT_CLEANUP_BUDGET_MS, undefined, { signal: budget.signal }),
             ])
           : this.terminateAgentProcess(child),
       ),
-    );
+    ).finally(() => budget.abort());
     for (const result of retired) {
       if (result.status === "rejected") {
         failures.push(result.reason);
