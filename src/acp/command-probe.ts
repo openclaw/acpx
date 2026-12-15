@@ -59,13 +59,22 @@ export function captureCommandProbeOutput(
   };
   const onClose = () => finish(`${stdout}\n${stderr}`);
 
-  child.stdout?.setEncoding("utf8");
-  child.stderr?.setEncoding("utf8");
-  child.stdout?.on("data", onStdout);
-  child.stderr?.on("data", onStderr);
+  const attach = (pipe: ChildProcess["stdout"], onData: (chunk: string) => void) => {
+    pipe?.setEncoding("utf8").on("data", onData).on("error", fail);
+  };
+  const { stdout: initialOut, stderr: initialErr } = child;
+  attach(initialOut, onStdout);
+  attach(initialErr, onStderr);
+  const onSpawn = () => {
+    if (child.stdout !== initialOut) {
+      attach(child.stdout, onStdout);
+    }
+    if (child.stderr !== initialErr) {
+      attach(child.stderr, onStderr);
+    }
+  };
+  child.once("spawn", onSpawn);
   child.on("error", fail);
-  child.stdout?.on("error", fail);
-  child.stderr?.on("error", fail);
   child.once("close", onClose);
   timer = setTimeout(fail, timeoutMs);
 
@@ -77,6 +86,7 @@ export function captureCommandProbeOutput(
       clearTimeout(timer);
       child.stdout?.off("data", onStdout);
       child.stderr?.off("data", onStderr);
+      child.off("spawn", onSpawn);
       child.off("close", onClose);
       // Keep benign error listeners through late stream destruction; remove no
       // lifecycle or descendant listener owned by the client.

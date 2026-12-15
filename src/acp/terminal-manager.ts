@@ -1,8 +1,8 @@
-import { spawn, type ChildProcessByStdio } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   CreateTerminalRequest,
   CreateTerminalResponse,
@@ -28,8 +28,18 @@ import {
   buildTerminalSpawnCommand,
   type TerminalSpawnCommand,
 } from "../spawn-command-options.js";
-import type { ClientOperation, NonInteractivePermissionPolicy, PermissionMode } from "../types.js";
-import { PROCESS_HELPER_TIMEOUT_MS, runTimedExecFile, waitForSpawn } from "./client-process.js";
+import type {
+  AcpClientOptions,
+  ClientOperation,
+  NonInteractivePermissionPolicy,
+  PermissionMode,
+} from "../types.js";
+import {
+  launchLocalProcess,
+  PROCESS_HELPER_TIMEOUT_MS,
+  runTimedExecFile,
+  waitForSpawn,
+} from "./client-process.js";
 import {
   hasInheritedEnvPolicy,
   inheritParentEnvironment,
@@ -41,7 +51,7 @@ const DEFAULT_TERMINAL_OUTPUT_LIMIT_BYTES = 64 * 1024;
 const DEFAULT_KILL_GRACE_MS = 1_500;
 
 type ManagedTerminal = {
-  process: ChildProcessByStdio<null, Readable, Readable>;
+  process: ChildProcess;
   killProcessGroup: boolean;
   descendantPids: Set<number>;
   descendants?: ProcessDescendants;
@@ -58,6 +68,7 @@ type ManagedTerminal = {
 
 type TerminalCreation = {
   cleanupFailure?: { error: unknown };
+  abandoned?: boolean;
 };
 
 export type TerminalManagerOptions = {
@@ -194,6 +205,23 @@ function waitMs(ms: number): Promise<void> {
   });
 }
 
+function attachTerminalOutput(
+  proc: ChildProcess,
+  appendOutput: (chunk: Buffer | string) => void,
+): void {
+  if (!proc.stdout || !proc.stderr) {
+    throw new Error("ACP terminal must be spawned with piped stdout/stderr");
+  }
+  proc.stdout.on("data", appendOutput).on("error", onStreamError);
+  proc.stderr.on("data", appendOutput).on("error", onStreamError);
+}
+
+function assertCreationActive(creation: TerminalCreation): void {
+  if (creation.abandoned) {
+    throw new Error("ACP terminal shutdown finished before this terminal started");
+  }
+}
+
 function onStreamError(): void {
   // Child pipe failures must not terminate the ACP host; process exit owns status.
 }
@@ -212,7 +240,12 @@ export class TerminalManager {
   private readonly terminals = new Map<string, ManagedTerminal>();
   private readonly creations = new Map<Promise<CreateTerminalResponse>, TerminalCreation>();
 
-  constructor(options: TerminalManagerOptions) {
+  constructor(
+    options: TerminalManagerOptions,
+    private readonly launchProcess: NonNullable<
+      AcpClientOptions["launchProcess"]
+    > = launchLocalProcess,
+  ) {
     this.outputCeilingBytes = readTerminalOutputCeiling();
     this.cwd = options.cwd;
     this.inheritedEnv = options.inheritedEnv;
@@ -281,7 +314,7 @@ export class TerminalManager {
       );
       const { proc, spawnCommand } = await spawnTerminalProcess(
         params,
-        { cwd: this.cwd, inheritedEnv: this.inheritedEnv },
+        { cwd: this.cwd, inheritedEnv: this.inheritedEnv, launchProcess: this.launchProcess },
         authority,
       );
 
@@ -319,10 +352,6 @@ export class TerminalManager {
         }
       };
 
-      proc.stdout.on("data", appendOutput);
-      proc.stderr.on("data", appendOutput);
-      proc.stdout.on("error", onStreamError);
-      proc.stderr.on("error", onStreamError);
       proc.once("exit", (exitCode, signal) => {
         terminal.exitCode = exitCode;
         terminal.signal = signal;
@@ -342,8 +371,10 @@ export class TerminalManager {
       const terminalId = randomUUID();
       this.terminals.set(terminalId, terminal);
       try {
+        attachTerminalOutput(proc, appendOutput);
         await terminal.descendants?.capture(terminal.processHelperTimeoutMs);
         assertControlAuthority(authority);
+        assertCreationActive(creation);
       } catch (error) {
         try {
           await this.releaseTerminal({ terminalId, sessionId: params.sessionId });
@@ -484,8 +515,8 @@ export class TerminalManager {
         // ignore best-effort wait failures
       });
       terminal.descendants?.retire();
-      terminal.process.stdout.destroy();
-      terminal.process.stderr.destroy();
+      terminal.process.stdout?.destroy();
+      terminal.process.stderr?.destroy();
       terminal.output = Buffer.alloc(0);
       this.terminals.delete(params.terminalId);
 
@@ -511,7 +542,18 @@ export class TerminalManager {
 
   async shutdown(): Promise<void> {
     const creations = [...this.creations];
-    await Promise.allSettled(creations.map(([pending]) => pending));
+    // A host launcher that never reports its spawn cannot hold shutdown; a late
+    // child is released by its own creation.
+    const budget = new AbortController();
+    const settled = await Promise.race([
+      Promise.allSettled(creations.map(([pending]) => pending)).then(() => true),
+      delay(PROCESS_HELPER_TIMEOUT_MS, false, { signal: budget.signal }),
+    ]).finally(() => budget.abort());
+    if (!settled) {
+      for (const [, creation] of creations) {
+        creation.abandoned = true;
+      }
+    }
     const results = await Promise.allSettled(
       Array.from(this.terminals.keys(), (terminalId) =>
         this.releaseTerminal({ terminalId, sessionId: "shutdown" }),
@@ -653,6 +695,7 @@ export class TerminalManager {
 }
 
 type TerminalSpawnContext = {
+  launchProcess: NonNullable<AcpClientOptions["launchProcess"]>;
   cwd: string;
   inheritedEnv: InheritedEnvPolicy | undefined;
 };
@@ -662,7 +705,7 @@ async function spawnTerminalProcess(
   context: TerminalSpawnContext,
   authority?: AcpControlAuthority,
 ): Promise<{
-  proc: ChildProcessByStdio<null, Readable, Readable>;
+  proc: ChildProcess;
   spawnCommand: TerminalSpawnCommand;
 }> {
   const directCommand = buildTerminalSpawnCommand(params.command, params.args);
@@ -691,7 +734,7 @@ async function spawnAndWait(
   params: CreateTerminalRequest,
   context: TerminalSpawnContext,
   authority?: AcpControlAuthority,
-): Promise<ChildProcessByStdio<null, Readable, Readable>> {
+): Promise<ChildProcess> {
   const spawnOptions = buildTerminalSpawnOptions(
     spawnCommand.command,
     params.cwd ?? context.cwd,
@@ -710,7 +753,7 @@ async function spawnAndWait(
   try {
     // codeql[js/shell-command-injection-from-environment]
     // lgtm[js/shell-command-injection-from-environment]
-    proc = spawn(spawnCommand.command, spawnCommand.args, spawnOptions);
+    proc = context.launchProcess(spawnCommand.command, spawnCommand.args, spawnOptions);
     await waitForSpawn(proc);
   } catch (error) {
     throw describeSpawnEnoent(error, "", {

@@ -10,6 +10,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 import type { SessionWatchEvent } from "../../session/journal.js";
 import type {
+  AcpClientOptions,
   AcpJsonRpcMessage,
   AcpMessageDirection,
   AcpElicitationHandler,
@@ -576,6 +577,13 @@ export type AcpRuntimeOptions = {
   onAcpMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
   /** Optional lifecycle observer for ACP agent processes owned by this runtime. */
   processLifecycle?: AcpProcessLifecycle;
+  /**
+   * Trusted in-process launcher. Return before emitting spawn or error and bound any
+   * preparation: even on cancellation, acpx awaits that event to retire a late child.
+   * The PID and requested pipes must be available at spawn. Apply the spawn options as given
+   * (including `detached` and `stdio`) and report the host-visible PID of the launched process.
+   */
+  launchProcess?: AcpClientOptions["launchProcess"];
   onPermissionRequest?: AcpPermissionHandler;
   /**
    * ACP filesystem callback capability for new and reconnected session clients.

@@ -1696,3 +1696,70 @@ test(
     }
   },
 );
+
+test(
+  "shutdown is bounded when a launcher reports a terminal spawn late",
+  { skip: process.platform === "win32", timeout: 30_000 },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-terminal-late-launch-"));
+    let child: ChildProcess | undefined;
+    let release = () => {};
+    let launched = () => {};
+    const launch = new Promise<void>((resolve) => {
+      launched = resolve;
+    });
+    const manager = new TerminalManager(
+      { cwd, permissionMode: "approve-all" },
+      (command, args, options) => {
+        const proc = childProcess.spawn(command, args, options);
+        child = proc;
+        const { pid, stdout, stderr } = proc;
+        const emit = proc.emit.bind(proc);
+        const held: Array<[string | symbol, unknown[]]> = [];
+        let holding = true;
+        release = () => {
+          holding = false;
+          Object.assign(proc, { pid, stdout, stderr });
+          for (const [event, rest] of held) {
+            emit(event, ...rest);
+          }
+        };
+        Object.assign(proc, {
+          pid: undefined,
+          stdout: null,
+          stderr: null,
+          emit: (event: string | symbol, ...rest: unknown[]) => {
+            if (holding && (event === "spawn" || event === "exit" || event === "close")) {
+              held.push([event, rest]);
+              return true;
+            }
+            return emit(event, ...rest);
+          },
+        });
+        launched();
+        return proc;
+      },
+    );
+    try {
+      const creating = manager.createTerminal({
+        sessionId: "synthetic",
+        command: process.execPath,
+        args: ["-e", "setInterval(() => {}, 1000)"],
+      });
+      await launch;
+      await manager.shutdown();
+      release();
+      await assert.rejects(creating, /shutdown finished before this terminal started/u);
+      const pid = child?.pid;
+      assert.ok(pid);
+      const deadline = Date.now() + 5_000;
+      while (isPidAlive(pid)) {
+        assert.ok(Date.now() < deadline, "late terminal child survived shutdown");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } finally {
+      child?.kill("SIGKILL");
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  },
+);

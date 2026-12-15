@@ -1,3 +1,4 @@
+import type { ChildProcess, SpawnOptions } from "node:child_process";
 import type {
   AgentCapabilities,
   AnyMessage,
@@ -292,6 +293,7 @@ export type AcpClientOptions = {
   fs?: boolean;
   terminal?: boolean;
   elicitationModes?: readonly AcpElicitationMode[];
+  launchProcess?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
   processLifecycle?: AcpProcessLifecycle;
   processLaunchScope?: AcpProcessLaunchScope;
   suppressSdkConsoleErrors?: boolean;

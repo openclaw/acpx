@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Embedded runtime: hosts can supply a local process launcher for ACP agents, compatibility probes, and terminals without changing standalone launches. Thanks @alexph-dev.
+
 ## 0.26.0 - 2026-12-14
 
 **Highlights:** Run Mistral Vibe with `acpx vibe`, configure per-agent environments, receive session compaction updates, and give embedded hosts more control over session storage and recovery.

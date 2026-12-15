@@ -2925,6 +2925,32 @@ test("AcpClient aborts before spawn when lifecycle admission fails", async () =>
   assert.equal(spawned, false);
 });
 
+test("AcpClient retires a launcher child cancelled during spawn adoption", async () => {
+  const controller = new AbortController();
+  const reason = new Error("cancelled during adoption");
+  let child: ReturnType<typeof spawn> | undefined;
+  const client = makeClient({
+    agentCommand: process.execPath,
+    agentArgv: [process.execPath, path.join(process.cwd(), "dist-test", "test", "mock-agent.js")],
+    launchProcess(command, args, options) {
+      const pending = spawn(command, args, options);
+      child = pending;
+      const { pid, stdin, stdout, stderr } = pending;
+      Object.assign(pending, { pid: undefined, stdin: null, stdout: null, stderr: null });
+      pending.once("spawn", () => Object.assign(pending, { pid, stdin, stdout, stderr }));
+      queueMicrotask(() => controller.abort(reason));
+      return pending;
+    },
+  });
+  try {
+    await assert.rejects(client.start({ signal: controller.signal }), (error) => error === reason);
+    assert.ok(child?.pid);
+    assert.ok(child.signalCode || child.exitCode !== null);
+  } finally {
+    await client.close();
+  }
+});
+
 test("AcpClient correlates spawn failures with the prepared launch", async () => {
   let launchId: string | undefined;
   let failureLaunchId: string | undefined;

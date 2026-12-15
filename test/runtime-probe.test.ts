@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import test from "node:test";
 import { createAgentRegistry } from "../src/runtime.js";
 import {
@@ -29,6 +30,7 @@ test("probeRuntime uses the default agent override and reports protocol details"
       agentProcessEnvAllow: ["ACPX_TEST_ALLOWED"],
       agentProcessEnvBlock: ["ACPX_TEST_HOST_TOKEN"],
       processLifecycle,
+      launchProcess: spawn,
       fs: true,
       terminal: true,
       agentRegistry: createAgentRegistry({
@@ -60,6 +62,7 @@ test("probeRuntime uses the default agent override and reports protocol details"
   assert.deepEqual(constructed[0]?.agentProcessEnvAllow, ["ACPX_TEST_ALLOWED"]);
   assert.deepEqual(constructed[0]?.agentProcessEnvBlock, ["ACPX_TEST_HOST_TOKEN"]);
   assert.equal(constructed[0]?.processLifecycle, processLifecycle);
+  assert.equal(constructed[0]?.launchProcess, spawn);
   assert.equal(constructed[0]?.fs, false);
   assert.equal(constructed[0]?.terminal, false);
   assert.deepEqual(constructed[0]?.processLaunchScope, {
