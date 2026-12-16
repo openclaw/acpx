@@ -108,3 +108,76 @@ test(
     );
   },
 );
+
+for (const operation of ["prompt", "control"] as const) {
+  test(`an unprompted missing session recovers its first ${operation} with saved settings`, async () => {
+    await withTempHome("acpx-missing-first-turn-", async (home) => {
+      const store = createFileSessionStore({ stateDir: `${home}/.acpx` });
+      const options = {
+        cwd: home,
+        sessionStore: store,
+        agentRegistry: createAgentRegistry({
+          overrides: {
+            mock: [
+              process.execPath,
+              AGENT,
+              "--supports-load-session",
+              "--load-session-not-found",
+              "--advertise-config-options",
+            ],
+          },
+        }),
+        permissionMode: "deny-all" as const,
+      };
+      const first = createAcpRuntime(options);
+      const restarted = createAcpRuntime(options);
+      try {
+        const handle = await first.ensureSession({
+          sessionKey: "missing-first-turn",
+          agent: "mock",
+          mode: "persistent",
+        });
+        await first.setMode({ handle, mode: "plan" });
+        await first.setModel({ handle, model: "fast-model" });
+        await first.setConfigOption({ handle, key: "reasoning_effort", value: "high" });
+        await first.shutdown();
+        const recordId = handle.acpxRecordId ?? handle.sessionKey;
+        const before = await store.load(recordId);
+        assert.ok(before);
+        assert.deepEqual(before.messages, []);
+
+        if (operation === "control") {
+          await restarted.setConfigOption({ handle, key: "reasoning_effort", value: "low" });
+        } else {
+          const turn = restarted.startTurn({
+            handle,
+            text: "echo recovered-first-turn",
+            requestId: "first",
+            mode: "prompt",
+          });
+          let output = "";
+          for await (const event of turn.events) {
+            if (event.type === "text_delta") {
+              output += event.text;
+            }
+          }
+          assert.equal((await turn.result).status, "completed");
+          assert.equal(output, "recovered-first-turn");
+        }
+        const after = await store.load(recordId);
+        assert.ok(after);
+        assert.notEqual(after.acpSessionId, before.acpSessionId);
+        assert.equal(after.createdAt, before.createdAt);
+        assert.equal(after.acpx?.current_mode_id, "plan");
+        assert.equal(after.acpx?.current_model_id, "fast-model");
+        assert.equal(
+          after.acpx?.config_options?.find((option) => option.id === "reasoning_effort")
+            ?.currentValue,
+          operation === "control" ? "low" : "high",
+        );
+      } finally {
+        await Promise.all([first.shutdown(), restarted.shutdown()]);
+      }
+    });
+  });
+}

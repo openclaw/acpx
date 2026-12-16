@@ -91,6 +91,11 @@ async function fixture(
   }
   await seed.shutdown();
   const before = await disk.load(recordId);
+  if (fresh) {
+    assert.ok(before);
+    before.agentSessionId = "prior-native";
+    await disk.save(before);
+  }
   assert.equal(before?.acpx?.session_options?.model, "first-model");
   assert.equal(before?.acpx?.desired_config_options?.effort, "high");
   await fs.writeFile(path.join(root, "received.jsonl"), "");
@@ -252,7 +257,10 @@ test(
     t.diagnostic(JSON.stringify({ originalAuthorityError: failure === error }));
     await context.controls([]);
     assert.equal(failure, error);
-    assert.deepEqual((await context.record())?.acpx, context.before?.acpx);
+    const record = await context.record();
+    assert.deepEqual(record?.acpx, context.before?.acpx);
+    assert.equal(record?.acpSessionId, context.before?.acpSessionId);
+    assert.equal(record?.agentSessionId, "prior-native");
   },
 );
 
@@ -332,6 +340,8 @@ test("mode replacement preserves admitted model replay when authority is later r
   assert.equal(await pending, revoked);
   await context.controls([{ method: "session/set_config_option", value: "first-model" }]);
   const record = await context.record();
+  assert.equal(record?.acpSessionId, "authority-session");
+  assert.equal(record?.agentSessionId, undefined);
   assert.equal(record?.acpx?.desired_mode_id, "plan");
   assert.equal(record?.acpx?.session_options?.model, "first-model");
   assert.equal(record?.acpx?.desired_config_options?.effort, "low");

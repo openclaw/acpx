@@ -803,7 +803,7 @@ async function replaySessionPreferences(
   }
 
   params.record.acpSessionId = params.sessionId;
-  reconcileAgentSessionId(params.record, params.pendingAgentSessionId);
+  params.record.agentSessionId = params.pendingAgentSessionId;
   return { modelReplay, configReplay, modeMetadata };
 }
 
@@ -815,7 +815,7 @@ function settleFailedReplay(
   if (replay.isAuthorityFailure(error) && replay.acknowledged) {
     // Earlier replies already changed the agent; retain their accepted state.
     params.record.acpSessionId = params.sessionId;
-    reconcileAgentSessionId(params.record, params.pendingAgentSessionId);
+    params.record.agentSessionId = params.pendingAgentSessionId;
   } else {
     restoreOriginalSessionState({
       record: params.record,
@@ -994,10 +994,11 @@ function canRecoverLoadWithFreshSession(
   if (!params.sameSessionOnly) {
     return shouldFallbackToNewSession(error, params.record);
   }
-  // An internal load error alone cannot prove that earlier remote context is empty.
+  // A load error alone cannot prove that earlier remote context is empty.
+  const code = extractAcpError(error)?.code;
   return (
     isUnpromptedNewSession(params.record, params.promptRecorded) &&
-    extractAcpError(error)?.code === -32603
+    (code === -32603 || code === -32002)
   );
 }
 

@@ -103,6 +103,7 @@ test("connectAndLoadSession prefers session/resume for resume-capable sessions",
     const record = makeSessionRecord({
       acpxRecordId: "resume-record",
       acpSessionId: "resume-session",
+      agentSessionId: "runtime-session",
       agentCommand: "agent",
       cwd,
     });
@@ -118,7 +119,7 @@ test("connectAndLoadSession prefers session/resume for resume-capable sessions",
       resumeSession: async (sessionId, resumeCwd) => {
         assert.equal(sessionId, "resume-session");
         assert.equal(resumeCwd, cwd);
-        return { agentSessionId: "runtime-session" };
+        return {};
       },
       loadSessionWithOptions: async () => {
         throw new Error("loadSessionWithOptions should not be called");
@@ -660,6 +661,7 @@ test("connectAndLoadSession recovers a control connection on a truly new session
       acpxRecordId: "control-new-record",
       acpx: { session_origin: "new" },
       acpSessionId: "control-new-session",
+      agentSessionId: "stale-control-runtime",
       agentCommand: "agent",
       cwd,
       messages: [],
@@ -702,8 +704,22 @@ test("connectAndLoadSession recovers a control connection on a truly new session
   });
 });
 
-for (const history of ["prompt", "resume", "unknown-origin", "resumed-origin"] as const) {
-  test(`connectAndLoadSession refuses a same-session control with prior ${history} history`, async () => {
+for (const { history, code } of [
+  ...["prompt", "resume", "unknown-origin", "resumed-origin"].map((history) => ({
+    history,
+    code: -32603,
+  })),
+  ...["agent", "imported", "explicit-resume"].map((history) => ({ history, code: -32002 })),
+  ...[undefined, -32601, -32602, -32000].map((code) => ({
+    history: "unrecognized-error",
+    code,
+  })),
+]) {
+  const unrecognizedError = history === "unrecognized-error";
+  const name = unrecognizedError
+    ? `connectAndLoadSession refuses unprompted recovery for an unrecognized missing-session error (${code})`
+    : `connectAndLoadSession refuses a same-session control with prior ${history} history (${code})`;
+  test(name, async () => {
     await withTempHome(async (homeDir) => {
       const cwd = path.join(homeDir, "workspace");
       await fs.mkdir(cwd, { recursive: true });
@@ -722,7 +738,19 @@ for (const history of ["prompt", "resume", "unknown-origin", "resumed-origin"] a
             ? ["Resume"]
             : history === "prompt"
               ? [{ User: { id: "prior-prompt", content: [{ Text: "prior prompt" }] } }]
-              : [],
+              : history === "agent"
+                ? [{ Agent: { content: [{ Text: "prior output" }], tool_results: {} } }]
+                : [],
+        ...(history === "imported"
+          ? {
+              importedFrom: {
+                recordId: "source-record",
+                cwdOriginal: "/source/workspace",
+                exportedBy: "source-user",
+                exportedAt: "2026-01-01T00:00:00.000Z",
+              },
+            }
+          : {}),
       });
 
       const client: FakeClient = {
@@ -732,12 +760,9 @@ for (const history of ["prompt", "resume", "unknown-origin", "resumed-origin"] a
         supportsLoadSession: () => true,
         supportsResumeSession: () => false,
         loadSessionWithOptions: async () => {
-          throw {
-            error: {
-              code: -32603,
-              message: "backend temporarily unavailable",
-            },
-          };
+          throw unrecognizedError
+            ? { code, message: "Resource not found" }
+            : { error: { code, message: "backend temporarily unavailable" } };
         },
         createSession: async () => {
           throw new Error("createSession should not be called");
@@ -752,10 +777,13 @@ for (const history of ["prompt", "resume", "unknown-origin", "resumed-origin"] a
             client: client as never,
             record,
             resumePolicy: "same-session-only",
+            strictResume: history === "explicit-resume",
             timeoutMs: 1_000,
             activeController: ACTIVE_CONTROLLER,
           }),
-        /Persistent ACP session control-prior-prompt-session could not be resumed: .*backend temporarily unavailable/i,
+        unrecognizedError
+          ? /Persistent ACP session control-prior-prompt-session could not be resumed/
+          : /Persistent ACP session control-prior-prompt-session could not be resumed: .*backend temporarily unavailable/i,
       );
 
       assert.equal(record.acpSessionId, "control-prior-prompt-session");
@@ -1220,6 +1248,7 @@ test("connectAndLoadSession replays desired model on a fresh session", async () 
     const record = makeSessionRecord({
       acpxRecordId: "model-replay-record",
       acpSessionId: "stale-session",
+      agentSessionId: "stale-runtime",
       agentCommand: "agent",
       cwd,
       acpx: {
@@ -1248,7 +1277,6 @@ test("connectAndLoadSession replays desired model on a fresh session", async () 
       },
       createSession: async () => ({
         sessionId: "fresh-session",
-        agentSessionId: "fresh-runtime",
         models: buildModelsState("default-model"),
       }),
       setSessionMode: async () => {},
@@ -1281,6 +1309,8 @@ test("connectAndLoadSession replays desired model on a fresh session", async () 
     assert.equal(result.resumed, false);
     assert.equal(setModelCalls, 1);
     assert.equal(record.acpSessionId, "fresh-session");
+    assert.equal(record.agentSessionId, undefined);
+    assert.equal(result.agentSessionId, undefined);
     assert.equal(record.acpx?.current_model_id, "gpt-5.4");
     assert.deepEqual(record.acpx?.available_models, ["gpt-5.4"]);
   });
