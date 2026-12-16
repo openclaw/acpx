@@ -10,7 +10,7 @@ const ACP_ADAPTER_PACKAGE_RANGES = {
   pi: "^0.0.36",
   codex: "^1.1.5",
   claude: "^0.95.0",
-  mux: "^0.28.0",
+  mux: "^0.32.5",
 } as const;
 
 type BuiltInAgentPackageSpec = {

@@ -196,6 +196,11 @@ test("parseSessionRecord migrates records saved under earlier built-in commands"
     ["npx -y @agentclientprotocol/claude-agent-acp@^0.95.0", undefined, "claude"],
     ["npx -y @kilocode/cli acp", ["npx", "-y", "@kilocode/cli", "acp"], "kilocode"],
     ["npx -y mux@^0.28.0 acp", undefined, "mux"],
+    [
+      "npx -y --package=mux@^0.28.0 -- mux acp",
+      ["npx", "-y", "--package=mux@^0.28.0", "--", "mux", "acp"],
+      "mux",
+    ],
     ["npx -y opencode-ai acp", ["npx", "-y", "opencode-ai", "acp"], "opencode"],
   ] as const) {
     const parsed = parseSessionRecord(

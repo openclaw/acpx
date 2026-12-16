@@ -693,6 +693,7 @@ test("importSession accepts archives saved under previous npx built-in defaults"
   for (const [agentName, archivedCommand] of [
     ["kilocode", "npx -y @kilocode/cli acp"],
     ["mux", "npx -y mux@^0.28.0 acp"],
+    ["mux", "npx -y --package=mux@^0.28.0 -- mux acp"],
     ["mux", "npx -y mux@^0.27.0 acp"],
     ["opencode", "npx -y opencode-ai acp"],
     ["opencode", "npx opencode-ai"],

@@ -132,8 +132,8 @@ test("grok-build built-in runs the Grok Build ACP entrypoint", () => {
 });
 
 test("mux built-in runs the coder/mux ACP stdio bridge through npx", () => {
-  assert.equal(AGENT_REGISTRY.mux, "npx -y --package=mux@^0.28.0 -- mux acp");
-  assert.equal(resolveAgentCommand("mux"), "npx -y --package=mux@^0.28.0 -- mux acp");
+  assert.equal(AGENT_REGISTRY.mux, "npx -y --package=mux@^0.32.5 -- mux acp");
+  assert.equal(resolveAgentCommand("mux"), "npx -y --package=mux@^0.32.5 -- mux acp");
 });
 
 test("octomind built-in launches the coding specialist over ACP", () => {
@@ -329,7 +329,7 @@ test("built-in npx fallbacks name the adapter package and binary when the npm br
       "claude-agent-acp",
     ],
     kilocode: ["npx", "-y", "--package=@kilocode/cli", "--", "kilo", "acp"],
-    mux: ["npx", "-y", "--package=mux@^0.28.0", "--", "mux", "acp"],
+    mux: ["npx", "-y", "--package=mux@^0.32.5", "--", "mux", "acp"],
     opencode: ["npx", "-y", "--package=opencode-ai", "--", "opencode", "acp"],
   });
 });
