@@ -36,7 +36,7 @@ import {
   type WriteTextFileRequest,
   type WriteTextFileResponse,
   type SessionConfigOption,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import { FsSafeError } from "@openclaw/fs-safe/errors";
 import {
   resolveBuiltInAgentLaunch,

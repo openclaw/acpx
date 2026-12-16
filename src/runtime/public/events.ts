@@ -1,4 +1,8 @@
-import type { ToolCallContent, ToolCallLocation, ToolKind } from "@agentclientprotocol/sdk";
+import type {
+  ToolCallContent,
+  ToolCallLocation,
+  ToolKind,
+} from "@agentclientprotocol/sdk/unstable";
 import { sessionUpdateHasRequiredFields } from "../../acp/jsonrpc.js";
 import { compactionSummaryText } from "../../prompt-content.js";
 import type {

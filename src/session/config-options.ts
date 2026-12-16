@@ -1,4 +1,7 @@
-import type { SessionConfigOption, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type {
+  SessionConfigOption,
+  SetSessionConfigOptionResponse,
+} from "@agentclientprotocol/sdk/unstable";
 import type { SessionCreateResult, SessionLoadResult } from "../acp/client.js";
 import { modelStateFromConfigOptions } from "../acp/model-support.js";
 import type { SessionAcpxState, SessionRecord } from "../types.js";

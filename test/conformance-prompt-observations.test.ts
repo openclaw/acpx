@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
-  ClientSideConnection,
   PromptRequest,
   PromptResponse,
   SessionNotification,
-} from "@agentclientprotocol/sdk";
-import { PromptObservations } from "../conformance/runner/prompt-observations.js";
+} from "@agentclientprotocol/sdk/unstable";
+import {
+  PromptObservations,
+  type PromptSender,
+} from "../conformance/runner/prompt-observations.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -52,7 +54,7 @@ function harness(holdFirst?: Promise<void>) {
     }),
   });
   const writer = stream.writable.getWriter();
-  const connection: Pick<ClientSideConnection, "prompt"> = {
+  const connection: PromptSender = {
     prompt(request) {
       const completion = deferred<PromptResponse>();
       completions.push(completion);

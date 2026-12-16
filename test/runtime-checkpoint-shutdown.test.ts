@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import type { SessionNotification } from "@agentclientprotocol/sdk";
+import type { SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import { AcpRuntimeManager } from "../src/runtime/engine/manager.js";
 import type { SessionRecord } from "../src/types.js";
 import { createRuntimeOptions, InMemorySessionStore } from "./runtime-test-helpers.js";

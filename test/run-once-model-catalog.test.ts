@@ -7,7 +7,7 @@ import type {
   NewSessionResponse,
   SessionConfigOption,
   SessionNotification,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import { normalizeAgentCommandInput } from "../src/acp/client-process.js";
 import { AcpClient, type SessionCreateResult } from "../src/acp/client.js";
 import { extractAcpError } from "../src/acp/error-normalization.js";

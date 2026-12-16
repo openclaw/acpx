@@ -4,7 +4,7 @@ import type {
   ReadTextFileResponse,
   WriteTextFileRequest,
   WriteTextFileResponse,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import { isPathInside } from "@openclaw/fs-safe/path";
 import { root, type Root } from "@openclaw/fs-safe/root";
 import { assertControlAuthority, type AcpControlAuthority } from "./async-control.js";

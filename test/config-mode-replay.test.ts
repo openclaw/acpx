@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import type { SessionConfigOption, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type {
+  SessionConfigOption,
+  SetSessionConfigOptionResponse,
+} from "@agentclientprotocol/sdk/unstable";
 import { AcpClient } from "../src/acp/client.js";
 import { connectAndLoadSession } from "../src/runtime/engine/reconnect.js";
 import { applyConfigOptionSelection } from "../src/session/config-options.js";

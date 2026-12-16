@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { modelStateFromConfigOptions, type SessionModelState } from "../src/acp/model-support.js";
 import { assertControlAuthority, type AcpControlAuthority } from "../src/async-control.js";
 import {

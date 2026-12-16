@@ -1,4 +1,4 @@
-import type { AnyMessage, SessionNotification } from "@agentclientprotocol/sdk";
+import type { AnyMessage, SessionNotification } from "@agentclientprotocol/sdk/unstable";
 
 type JsonRpcId = string | number | null;
 

@@ -5,7 +5,7 @@ import type {
   ToolCall,
   ToolCallUpdate,
   UsageUpdate,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import { textPrompt } from "../prompt-content.js";
 import type {
   PromptInput,

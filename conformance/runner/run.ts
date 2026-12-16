@@ -7,25 +7,27 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  ClientSideConnection,
+  client as acpClient,
+  methods,
   PROTOCOL_VERSION,
   type ReadTextFileRequest,
   type ReadTextFileResponse,
   RequestError,
   ndJsonStream,
-  type Client,
+  type ClientConnection,
   type InitializeResponse,
   type SessionId,
   type SessionNotification,
   type WriteTextFileRequest,
   type WriteTextFileResponse,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import { FsSafeError } from "@openclaw/fs-safe/errors";
 import { root, type Root } from "@openclaw/fs-safe/root";
 import { sliceReadWindow } from "../../src/file-read-window.js";
 import { AdapterLifetime, AdapterRetirementError } from "./adapter-lifetime.js";
 import {
   PromptObservations,
+  type PromptSender,
   type ObservedPrompt,
   type PromptObservation,
 } from "./prompt-observations.js";
@@ -86,7 +88,8 @@ type RunReport = {
 };
 
 type Harness = {
-  connection: ClientSideConnection;
+  connection: ClientConnection;
+  promptSender: PromptSender;
   client: RunnerClient;
   prompts: PromptObservations;
   initializeResult: InitializeResponse;
@@ -122,7 +125,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_UPDATE_TIMEOUT_MS = 30_000;
 const DEFAULT_INITIALIZE_TIMEOUT_MS = 10_000;
 
-class RunnerClient implements Client {
+class RunnerClient {
   readonly updates: SessionNotification[] = [];
   readonly filesystemOperations: FilesystemOperation[] = [];
   private readonly permissionMode: PermissionMode;
@@ -602,7 +605,14 @@ async function createHarness(options: CliOptions, signal: AbortSignal): Promise<
     defaultSessionCwd: options.cwd,
   });
   const prompts = new PromptObservations(client.updates);
-  const connection = new ClientSideConnection(() => client, prompts.observeStream(stream));
+  const connection = acpClient()
+    .onRequest(methods.client.session.requestPermission, ({ params }) =>
+      client.requestPermission(params),
+    )
+    .onNotification(methods.client.session.update, ({ params }) => client.sessionUpdate(params))
+    .onRequest(methods.client.fs.readTextFile, ({ params }) => client.readTextFile(params))
+    .onRequest(methods.client.fs.writeTextFile, ({ params }) => client.writeTextFile(params))
+    .connect(prompts.observeStream(stream));
   let initializeResult: InitializeResponse;
   let shutdownPromise: Promise<void> | undefined;
   const waitForSpawn = new Promise<void>((resolve, reject) => {
@@ -647,7 +657,7 @@ async function createHarness(options: CliOptions, signal: AbortSignal): Promise<
     await lifetime.capture();
     signal.throwIfAborted();
     initializeResult = await withTimeout(
-      connection.initialize({
+      connection.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {
           fs: {
@@ -690,6 +700,9 @@ async function createHarness(options: CliOptions, signal: AbortSignal): Promise<
 
   return {
     connection,
+    promptSender: {
+      prompt: (params) => connection.agent.request(methods.agent.session.prompt, params),
+    },
     client,
     prompts,
     initializeResult: initializeResult!,
@@ -843,7 +856,7 @@ async function executeCaseStep(params: {
         timeoutMs: requestTimeoutMs,
         expectError: step.expect_error,
         operation: async () => {
-          return await harness.connection.newSession({
+          return await harness.connection.agent.request(methods.agent.session.new, {
             cwd: cwdCandidate as string,
             mcpServers: [],
           });
@@ -876,7 +889,7 @@ async function executeCaseStep(params: {
       const sessionId = resolveMaybeSavedRef(step.session, context.saved);
       let observation: PromptObservation | undefined;
       const runPrompt = () => {
-        const dispatched = harness.prompts.dispatch(harness.connection, {
+        const dispatched = harness.prompts.dispatch(harness.promptSender, {
           sessionId: sessionId as SessionId,
           prompt: step.prompt,
         });
@@ -905,7 +918,7 @@ async function executeCaseStep(params: {
 
     case "prompt_background": {
       const sessionId = resolveMaybeSavedRef(step.session, context.saved);
-      const dispatched = harness.prompts.dispatch(harness.connection, {
+      const dispatched = harness.prompts.dispatch(harness.promptSender, {
         sessionId: sessionId as SessionId,
         prompt: step.prompt,
       });
@@ -947,7 +960,9 @@ async function executeCaseStep(params: {
         timeoutMs: requestTimeoutMs,
         expectError: step.expect_error,
         operation: async () => {
-          return await harness.connection.cancel({ sessionId: sessionId as SessionId });
+          return await harness.connection.agent.notify(methods.agent.session.cancel, {
+            sessionId: sessionId as SessionId,
+          });
         },
       });
       return;

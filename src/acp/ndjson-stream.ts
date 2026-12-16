@@ -1,4 +1,4 @@
-import type { AnyMessage } from "@agentclientprotocol/sdk";
+import type { AnyMessage } from "@agentclientprotocol/sdk/unstable";
 import { AcpxOperationalError } from "../errors.js";
 import { shouldIgnoreNonJsonAgentOutputLine } from "./agent-command.js";
 import { isAcpMessageObject } from "./jsonrpc.js";

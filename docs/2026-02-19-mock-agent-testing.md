@@ -44,8 +44,8 @@ mock agent at `dist-test/test/mock-agent.js`.
 
 ## Architecture
 
-The mock agent uses `AgentSideConnection` + `ndJsonStream` from
-`@agentclientprotocol/sdk`:
+The mock agent uses the `agent()` app API + `ndJsonStream` from
+`@agentclientprotocol/sdk/unstable`:
 
 1. `acpx` starts the mock agent process via `--agent`.
 2. `acpx` sends ACP requests (`initialize`, `session/new`, `session/prompt`).

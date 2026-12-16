@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { QueueConnectionError, QueueProtocolError } from "../../errors.js";
 import type {
   AcpClientOptions,

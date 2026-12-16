@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionConfigOption, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type {
+  SessionConfigOption,
+  SetSessionConfigOptionResponse,
+} from "@agentclientprotocol/sdk/unstable";
 import { assertPersistedKeyPolicy } from "../src/persisted-key-policy.js";
 import {
   applyConfigOptionSelection,
@@ -16,7 +19,7 @@ import type { SessionAcpxState } from "../src/types.js";
 import { makeSessionRecord } from "./runtime-test-helpers.js";
 
 const sdk = (await import(
-  new URL("./schema/zod.gen.js", import.meta.resolve("@agentclientprotocol/sdk")).href
+  new URL("./schema/zod.gen.js", import.meta.resolve("@agentclientprotocol/sdk/unstable")).href
 )) as {
   zSessionConfigId: { parse(value: unknown): string };
   zSessionConfigValueId: { parse(value: unknown): string };

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import type { AnyMessage, JsonRpcId } from "@agentclientprotocol/sdk";
+import type { AnyMessage, JsonRpcId } from "@agentclientprotocol/sdk/unstable";
 import { AcpClient } from "../src/acp/client.js";
 import {
   createAcpRuntime,

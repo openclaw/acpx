@@ -3,7 +3,7 @@ import {
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type ToolKind,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import { PermissionPromptUnavailableError } from "./errors.js";
 import { promptForPermission } from "./permission-prompt.js";
 import type {

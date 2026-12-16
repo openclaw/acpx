@@ -3,13 +3,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
-  AgentSideConnection,
+  agent,
+  methods,
   ndJsonStream,
   PROTOCOL_VERSION,
   RequestError,
-  type Agent,
   type SessionConfigOption,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 
 const [directory, route] = process.argv.slice(2);
 if (!directory || !route) {
@@ -118,8 +118,8 @@ async function control(method: string, value: string, apply: () => void) {
   await fs.appendFile(path.join(directory, "effects.jsonl"), entry);
 }
 
-const agent: Agent = {
-  async initialize() {
+const app = agent()
+  .onRequest(methods.agent.initialize, async () => {
     return {
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: {
@@ -128,9 +128,9 @@ const agent: Agent = {
       },
       authMethods: [],
     };
-  },
-  async authenticate() {},
-  async newSession() {
+  })
+  .onRequest(methods.agent.authenticate, async () => {})
+  .onRequest(methods.agent.session.new, async () => {
     await fs.appendFile(path.join(directory, "sessions.jsonl"), '"new"\n');
     if (existsSync(path.join(directory, "hold-new"))) {
       await fs.writeFile(path.join(directory, "new-started"), "started");
@@ -139,8 +139,8 @@ const agent: Agent = {
       }
     }
     return { sessionId: "authority-session", ...sessionState() };
-  },
-  async loadSession() {
+  })
+  .onRequest(methods.agent.session.load, async () => {
     await fs.appendFile(path.join(directory, "sessions.jsonl"), '"load"\n');
     if (existsSync(path.join(directory, "hold-load"))) {
       await fs.writeFile(path.join(directory, "load-started"), "started");
@@ -152,36 +152,36 @@ const agent: Agent = {
       throw RequestError.internalError(undefined, "Controlled cold load failure");
     }
     return sessionState();
-  },
-  async prompt({ sessionId, prompt }) {
+  })
+  .onRequest(methods.agent.session.prompt, async ({ params: { sessionId, prompt }, client }) => {
     const switched = prompt.find(
       (part) => part.type === "text" && part.text.startsWith("switch-mode "),
     );
     if (switched?.type === "text") {
       // The agent changes its own mode, as when it leaves plan mode, and reports it.
       setMode(switched.text.slice("switch-mode ".length));
-      await connection.sessionUpdate({
+      await client.notify(methods.client.session.update, {
         sessionId,
         update: { sessionUpdate: "current_mode_update", currentModeId: mode },
       });
       return { stopReason: "end_turn" };
     }
     if (prompt.some((part) => part.type === "text" && part.text === "report-mode")) {
-      await connection.sessionUpdate({
+      await client.notify(methods.client.session.update, {
         sessionId,
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: mode } },
       });
       return { stopReason: "end_turn" };
     }
     if (prompt.some((part) => part.type === "text" && part.text === "report-effort")) {
-      await connection.sessionUpdate({
+      await client.notify(methods.client.session.update, {
         sessionId,
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: effort } },
       });
       return { stopReason: "end_turn" };
     }
     if (prompt.some((part) => part.type === "text" && part.text === "refresh-models")) {
-      await connection.sessionUpdate({
+      await client.notify(methods.client.session.update, {
         sessionId,
         update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
       });
@@ -193,21 +193,21 @@ const agent: Agent = {
       await setTimeout(5);
     }
     if (existsSync(path.join(directory, "emit-final-state"))) {
-      await connection.sessionUpdate({
+      await client.notify(methods.client.session.update, {
         sessionId,
         update: {
           sessionUpdate: "agent_message_chunk",
           content: { type: "text", text: "final answer while control waits" },
         },
       });
-      await connection.sessionUpdate({
+      await client.notify(methods.client.session.update, {
         sessionId,
         update: {
           sessionUpdate: "available_commands_update",
           availableCommands: [{ name: "after-control", description: "Final command metadata" }],
         },
       });
-      await connection.sessionUpdate({
+      await client.notify(methods.client.session.update, {
         sessionId,
         update: {
           sessionUpdate: "usage_update",
@@ -219,13 +219,13 @@ const agent: Agent = {
     }
     await fs.appendFile(path.join(directory, "prompt-effects.jsonl"), entry);
     return { stopReason: "end_turn" };
-  },
-  async cancel() {},
-  async closeSession() {
+  })
+  .onNotification(methods.agent.session.cancel, async () => {})
+  .onRequest(methods.agent.session.close, async () => {
     await fs.appendFile(path.join(directory, "sessions.jsonl"), '"close"\n');
     return {};
-  },
-  async setSessionMode({ modeId }) {
+  })
+  .onRequest(methods.agent.session.setMode, async ({ params: { modeId } }) => {
     await control("session/set_mode", modeId, () => {
       if (
         (modeId === "plan" && existsSync(path.join(directory, "retired-plan"))) ||
@@ -236,49 +236,54 @@ const agent: Agent = {
       setMode(modeId);
     });
     return {};
-  },
-  async setSessionConfigOption({ sessionId, configId, value }) {
-    if (typeof value !== "string") {
-      throw new Error("Expected string config value");
-    }
-    await control("session/set_config_option", value, () => {
-      if (configId === "llm") {
-        model = value;
-        if (existsSync(path.join(directory, "parameterized-models"))) {
-          effort = "low";
-        }
-        if (existsSync(path.join(directory, "late-effort"))) {
-          effortReady = false;
-          void setTimeout(100)
-            .then(async () => {
-              effortReady = true;
-              await connection.sessionUpdate({
-                sessionId,
-                update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
-              });
-            })
-            .catch(() => {});
-        }
-      } else {
-        if (!effortReady) {
-          throw RequestError.invalidParams({ configId }, "effort is unavailable");
-        }
-        effort = value;
+  })
+  .onRequest(
+    methods.agent.session.setConfigOption,
+    async ({ params: { sessionId, configId, value }, client }) => {
+      if (typeof value !== "string") {
+        throw new Error("Expected string config value");
       }
-    });
-    return { configOptions: configOptions() };
-  },
-  async extMethod(method, params) {
-    const modelId = params.modelId;
-    if (method !== "session/set_model" || typeof modelId !== "string") {
+      await control("session/set_config_option", value, () => {
+        if (configId === "llm") {
+          model = value;
+          if (existsSync(path.join(directory, "parameterized-models"))) {
+            effort = "low";
+          }
+          if (existsSync(path.join(directory, "late-effort"))) {
+            effortReady = false;
+            void setTimeout(100)
+              .then(async () => {
+                effortReady = true;
+                await client.notify(methods.client.session.update, {
+                  sessionId,
+                  update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
+                });
+              })
+              .catch(() => {});
+          }
+        } else {
+          if (!effortReady) {
+            throw RequestError.invalidParams({ configId }, "effort is unavailable");
+          }
+          effort = value;
+        }
+      });
+      return { configOptions: configOptions() };
+    },
+  )
+  .onRequest("*", async ({ method, params }) => {
+    if (method !== "session/set_model") {
+      throw RequestError.methodNotFound(method);
+    }
+    const modelId = (params as Record<string, unknown> | undefined)?.modelId;
+    if (typeof modelId !== "string") {
       throw new Error("Unsupported control request");
     }
     await control("session/set_model", modelId, () => {
       model = modelId;
     });
     return {};
-  },
-};
+  });
 
 const input = new ReadableStream<Uint8Array>({
   start(controller) {
@@ -303,5 +308,5 @@ const output = new WritableStream<Uint8Array>({
     });
   },
 });
-const connection = new AgentSideConnection(() => agent, ndJsonStream(output, input));
+const connection = app.connect(ndJsonStream(output, input));
 await connection.closed;

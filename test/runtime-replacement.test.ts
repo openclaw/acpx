@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import type { SessionNotification } from "@agentclientprotocol/sdk";
+import type { SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import { AcpxRuntime, type AcpRuntimeEnsureInput, type AcpRuntimeHandle } from "../src/runtime.js";
 import { AcpRuntimeManager } from "../src/runtime/engine/manager.js";
 import { InMemorySessionStore, createRuntimeOptions } from "./runtime-test-helpers.js";

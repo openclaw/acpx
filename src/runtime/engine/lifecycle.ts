@@ -1,4 +1,4 @@
-import type { InitializeResponse } from "@agentclientprotocol/sdk";
+import type { InitializeResponse } from "@agentclientprotocol/sdk/unstable";
 import { normalizeAgentSessionId } from "../../acp/agent-session-id.js";
 import type { AgentLifecycleSnapshot } from "../../acp/client.js";
 import { createSessionConversation } from "../../session/conversation-model.js";

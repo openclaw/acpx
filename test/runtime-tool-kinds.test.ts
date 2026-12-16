@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionNotification, ToolKind } from "@agentclientprotocol/sdk";
+import type { SessionNotification, ToolKind } from "@agentclientprotocol/sdk/unstable";
 import { runtimeEventFromMessage } from "../src/runtime/public/events.js";
 
 const sdk = (await import(
-  new URL("./schema/zod.gen.js", import.meta.resolve("@agentclientprotocol/sdk")).href
+  new URL("./schema/zod.gen.js", import.meta.resolve("@agentclientprotocol/sdk/unstable")).href
 )) as { zSessionNotification: { parse(value: unknown): SessionNotification } };
 
 // Record<ToolKind, true> makes an SDK enum addition require an explicit test case.

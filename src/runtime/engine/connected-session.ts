@@ -1,4 +1,4 @@
-import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { AcpClient } from "../../acp/client.js";
 import {
   assertControlAuthority,

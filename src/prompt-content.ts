@@ -1,4 +1,4 @@
-import type { AgentCapabilities, ContentBlock } from "@agentclientprotocol/sdk";
+import type { AgentCapabilities, ContentBlock } from "@agentclientprotocol/sdk/unstable";
 
 export type PromptInput = ContentBlock[];
 

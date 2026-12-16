@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import type { AnyMessage } from "@agentclientprotocol/sdk";
+import type { AnyMessage } from "@agentclientprotocol/sdk/unstable";
 import { resolveClientCapabilities } from "../src/acp/client-protocol.js";
 import { AcpClient } from "../src/acp/client.js";
 import { withTempDir } from "./runtime-test-helpers.js";
