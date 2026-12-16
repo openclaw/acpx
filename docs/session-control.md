@@ -58,7 +58,7 @@ history as a user message. The text comes from arguments or piped stdin.
 - Prints `steered` (JSON: `{"action":"steer_result","acpxRecordId":"…","steered":true}`) once the agent accepted the text.
 - Exits `1` with `ACP_STEERING_UNSUPPORTED` when the agent does not advertise steering. Nothing is sent; use `prompt` to queue the text as the next turn.
 - Exits `1` with `ACP_TURN_NOT_ACTIVE` when no turn is running or the running turn is being cancelled. Nothing is delivered, including when the turn ends before the agent accepts the text; acpx asks the agent to refuse rather than start a separate turn.
-- An owner started by an older acpx rejects the request as invalid; let it expire while idle or close the session first.
+- An owner started by an older acpx fails the request with `QUEUE_REQUEST_INVALID` and sends nothing to the agent; let the owner expire while idle or close the session, then retry.
 
 `steer` never falls back to queueing, and `prompt` keeps queueing behind the
 active turn for every agent. Agents that steer through a concurrent

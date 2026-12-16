@@ -179,6 +179,9 @@ function parseQueueOwnerResponseLine(
   }
 
   const message = assertOwnerGeneration(owner, parsedMessage);
+  if (message.type === "error" && message.requestId === "unknown") {
+    return { ...message, requestId };
+  }
   if (message.requestId !== requestId) {
     throw makeMalformedQueueMessageError();
   }

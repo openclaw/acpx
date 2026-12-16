@@ -5201,7 +5201,17 @@ for (const advertised of [true, false]) {
               steered: true,
             });
             assert.match(reply, /steered: go left/);
-            assert.match(record, /go left/);
+            const messages = parseSessionRecord(JSON.parse(record))?.messages ?? [];
+            const userTexts = messages.flatMap((message) =>
+              typeof message === "object" && "User" in message
+                ? [JSON.stringify(message.User.content)]
+                : [],
+            );
+            assert.equal(
+              userTexts.some((text) => text.includes("go left")),
+              true,
+              "steering text is saved as a user message",
+            );
           } else {
             assert.equal(steer.code, 1, steer.stdout);
             assert.match(steer.stdout, /ACP_STEERING_UNSUPPORTED/);
