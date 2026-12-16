@@ -1148,7 +1148,8 @@ test("runTimedExecFile finishes timeout cleanup and keeps an unexpected failure 
 });
 
 test("runTimedExecFile keeps every unexpected timeout cleanup failure", async (t) => {
-  const killFailure = new TypeError("kill failed");
+  // Only unref() has a known released-handle failure; from kill() it is unexpected.
+  const killFailure: Error = new BadResource("Bad resource ID");
   const unrefFailure = new RangeError("unref failed");
   const { error } = await timeOutHelperWithCleanup(t, {
     kill: () => {

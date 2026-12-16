@@ -81,15 +81,19 @@ function releaseTimedOutChild(child: ChildProcess): {
     },
     () => child.stdout?.destroy(),
     () => child.stderr?.destroy(),
-    () => child.unref(),
   ];
   for (const step of steps) {
     try {
       step();
     } catch (error) {
-      if (!isReleasedChildHandle(error)) {
-        errors.push(error);
-      }
+      errors.push(error);
+    }
+  }
+  try {
+    child.unref();
+  } catch (error) {
+    if (!isReleasedChildHandle(error)) {
+      errors.push(error);
     }
   }
   if (errors.length === 0) {
