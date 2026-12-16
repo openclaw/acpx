@@ -8,7 +8,7 @@ import { resolveInstalledExecutable } from "./spawn-command-options.js";
 // previous command to LEGACY_AGENT_COMMANDS in src/acp/builtin-command-migration.ts.
 const ACP_ADAPTER_PACKAGE_RANGES = {
   pi: "^0.0.36",
-  codex: "^1.1.5",
+  codex: "^2.14.1",
   claude: "^0.95.0",
   mux: "^0.32.5",
 } as const;
