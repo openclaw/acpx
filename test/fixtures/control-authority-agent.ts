@@ -240,35 +240,35 @@ const app = agent()
   .onRequest(
     methods.agent.session.setConfigOption,
     async ({ params: { sessionId, configId, value }, client }) => {
-    if (typeof value !== "string") {
-      throw new Error("Expected string config value");
-    }
-    await control("session/set_config_option", value, () => {
-      if (configId === "llm") {
-        model = value;
-        if (existsSync(path.join(directory, "parameterized-models"))) {
-          effort = "low";
-        }
-        if (existsSync(path.join(directory, "late-effort"))) {
-          effortReady = false;
-          void setTimeout(100)
-            .then(async () => {
-              effortReady = true;
-              await client.notify(methods.client.session.update, {
-                sessionId,
-                update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
-              });
-            })
-            .catch(() => {});
-        }
-      } else {
-        if (!effortReady) {
-          throw RequestError.invalidParams({ configId }, "effort is unavailable");
-        }
-        effort = value;
+      if (typeof value !== "string") {
+        throw new Error("Expected string config value");
       }
-    });
-    return { configOptions: configOptions() };
+      await control("session/set_config_option", value, () => {
+        if (configId === "llm") {
+          model = value;
+          if (existsSync(path.join(directory, "parameterized-models"))) {
+            effort = "low";
+          }
+          if (existsSync(path.join(directory, "late-effort"))) {
+            effortReady = false;
+            void setTimeout(100)
+              .then(async () => {
+                effortReady = true;
+                await client.notify(methods.client.session.update, {
+                  sessionId,
+                  update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
+                });
+              })
+              .catch(() => {});
+          }
+        } else {
+          if (!effortReady) {
+            throw RequestError.invalidParams({ configId }, "effort is unavailable");
+          }
+          effort = value;
+        }
+      });
+      return { configOptions: configOptions() };
     },
   )
   .onRequest("*", async ({ method, params }) => {

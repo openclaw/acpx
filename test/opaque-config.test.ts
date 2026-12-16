@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionConfigOption, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
+import type {
+  SessionConfigOption,
+  SetSessionConfigOptionResponse,
+} from "@agentclientprotocol/sdk/unstable";
 import { assertPersistedKeyPolicy } from "../src/persisted-key-policy.js";
 import {
   applyConfigOptionSelection,

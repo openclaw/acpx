@@ -47,10 +47,7 @@ export class PromptObservations {
     };
   }
 
-  dispatch(
-    connection: PromptSender,
-    params: PromptRequest,
-  ): ObservedPrompt {
+  dispatch(connection: PromptSender, params: PromptRequest): ObservedPrompt {
     const observation: PromptObservation = { sessionId: params.sessionId, ambiguous: false };
     this.requests.set(params, observation);
     const finish = () => {
