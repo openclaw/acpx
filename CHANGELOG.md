@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.27.0 - 2026-12-16
+
+**Highlights:** Newly bound ACP sessions can recover their first turn, the CLI can steer a running turn, and embedded hosts can launch agent processes themselves.
+
 ### Changes
 
 - Embedded runtime: hosts can supply a local process launcher for ACP agents, compatibility probes, and terminals without changing standalone launches. Thanks @alexph-dev.
@@ -15,6 +19,10 @@ Repo: https://github.com/openclaw/acpx
 - Mux: update the built-in mux adapter. Mux is now published as Xum behind the same `mux` package and command; on first start it moves `~/.mux` to `~/.xum`, and sessions saved by earlier mux releases still load. New sessions default to the newer Claude model and the `low` thinking level. Sessions saved under the previous default command keep working.
 - Codex: update the built-in codex-acp adapter to its current major release. It adds a `workspace-write` mode, lists `model` first among session settings, and renames the `fast-mode` value `on` to `fast`; `reasoning_effort` stays a separate setting. A saved `fast-mode` of `on` is no longer offered; if reconnecting a session fails on it, set `fast-mode fast`. Sessions saved under the previous default command keep working.
 - Claude: update the built-in claude-agent-acp adapter to 0.100. It adds an `ultracode` session setting. New sessions still start in the `default` permission mode, so acpx keeps receiving permission requests; later adapter releases that start new sessions in Claude's `auto` mode are not used yet. Sessions saved under the previous default command keep working.
+
+### Fixes
+
+- Embedded runtime: newly bound persistent ACP sessions can recover their first turn if the adapter loses the empty session. Recovery restores saved preferences and still requires the original backend for sessions with prior conversation history. Thanks @roboclaw-bot.
 
 ## 0.26.0 - 2026-12-14
 
