@@ -416,7 +416,7 @@ function createToolCallEvent(params: {
   const inputSummary = summarizeToolInput(params.payload.rawInput);
   const outputSummary =
     summarizeToolContent(params.payload.content) ?? summarizeToolOutput(params.payload.rawOutput);
-  const toolCallId = asOptionalString(params.payload.toolCallId);
+  const toolCallId = asString(params.payload.toolCallId) || undefined;
   const kind = readToolKind(params.payload.kind);
   const summaryText = status ? `${displayTitle} (${status})` : displayTitle;
   const detailSummary =

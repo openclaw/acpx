@@ -1118,3 +1118,18 @@ test("runtimeEventFromMessage omits title on tool_call_update when the agent omi
   assert.equal(withTitle.title, "Run tests");
   assert.equal(withTitle.text, "Run tests (completed)");
 });
+
+test("tool_call ids keep their exact wire text", () => {
+  for (const sessionUpdate of ["tool_call", "tool_call_update"]) {
+    for (const id of ["call", " call ", " ", "call\n"]) {
+      const event = eventFromSessionUpdate({ sessionUpdate, toolCallId: id });
+      assert.ok(event?.type === "tool_call");
+      assert.equal(event.toolCallId, id);
+    }
+    for (const invalid of ["", 42, null]) {
+      const event = eventFromSessionUpdate({ sessionUpdate, toolCallId: invalid });
+      assert.ok(event?.type === "tool_call");
+      assert.equal("toolCallId" in event, false);
+    }
+  }
+});
