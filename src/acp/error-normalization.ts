@@ -2,6 +2,7 @@ import {
   AuthPolicyError,
   PermissionDeniedError,
   PermissionPromptUnavailableError,
+  SessionResolutionError,
 } from "../errors.js";
 import {
   EXIT_CODES,
@@ -141,6 +142,12 @@ function isNoSessionLike(error: unknown): boolean {
   return error instanceof Error && error.name === "NoSessionError";
 }
 
+// Local lookup messages echo user-chosen session names and ids, so their text must not
+// decide the exit code.
+function isSessionNotFoundLike(error: unknown): boolean {
+  return !(error instanceof SessionResolutionError) && isAcpResourceNotFoundError(error);
+}
+
 function isUsageLike(error: unknown): boolean {
   if (!(error instanceof Error)) {
     return false;
@@ -168,7 +175,7 @@ function mapErrorCode(error: unknown): OutputErrorCode | undefined {
   if (isTimeoutLike(error)) {
     return "TIMEOUT";
   }
-  if (isNoSessionLike(error) || isAcpResourceNotFoundError(error)) {
+  if (isNoSessionLike(error) || isSessionNotFoundLike(error)) {
     return "NO_SESSION";
   }
   if (isUsageLike(error)) {
@@ -200,7 +207,7 @@ function resolveOutputErrorCode(
   meta: ErrorMeta,
 ): OutputErrorCode {
   const code = meta.outputCode ?? mapErrorCode(error) ?? options.defaultCode ?? "RUNTIME";
-  if (code === "RUNTIME" && isAcpResourceNotFoundError(error)) {
+  if (code === "RUNTIME" && isSessionNotFoundLike(error)) {
     return "NO_SESSION";
   }
   return code;

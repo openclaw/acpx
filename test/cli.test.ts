@@ -2513,6 +2513,31 @@ test("prompt exits with NO_SESSION when no session exists (no auto-create)", asy
   });
 });
 
+test("a missing scoped session exits the same whatever its name says", async () => {
+  await withTempHome(async (homeDir) => {
+    const results = new Map<string, { code: number | null; stderr: string }>();
+    for (const name of [
+      "plain",
+      "unknown session",
+      "session abc not found",
+      "resource not found",
+    ]) {
+      for (const args of [
+        ["show", name],
+        ["history", name],
+        ["close", name],
+        ["watch", "--name", name],
+      ]) {
+        results.set(args.join(" "), await runCli(["codex", "sessions", ...args], homeDir));
+      }
+    }
+    for (const [label, result] of results) {
+      assert.equal(result.code, 1, `${label}: ${result.stderr}`);
+      assert.doesNotMatch(result.stderr, /missing or stale/, label);
+    }
+  });
+});
+
 function hintedSessionArgs(stderr: string): string[] {
   const match = /\nCreate one: acpx (.+)\n?$/.exec(stderr);
   assert.ok(match, stderr);

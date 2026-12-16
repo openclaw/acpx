@@ -2,7 +2,7 @@ import path from "node:path";
 import { Command, InvalidArgumentError } from "commander";
 import { isLegacyZedCodexAcpInvocation } from "../acp/codex-compat.js";
 import { isRequestedModelUnsupportedError } from "../acp/model-support.js";
-import { AcpxOperationalError, AgentSpawnError } from "../errors.js";
+import { AcpxOperationalError, AgentSpawnError, SessionResolutionError } from "../errors.js";
 import type { SessionListResult } from "../session/execution/contracts.js";
 import { exportSession } from "../session/export.js";
 import { importSession } from "../session/import.js";
@@ -201,7 +201,7 @@ async function findScopedSessionOrThrow(
   });
 
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, sessionName));
+    throw new SessionResolutionError(missingScopedSessionMessage(agent, sessionName));
   }
 
   return record;
@@ -765,7 +765,7 @@ export async function handleSessionsClose(
   });
 
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, sessionName));
+    throw new SessionResolutionError(missingScopedSessionMessage(agent, sessionName));
   }
 
   const closed = await closeSession(record.acpxRecordId);
@@ -1061,7 +1061,7 @@ export async function handleSessionsWatch(
   const record =
     (await findSession(scope)) ?? (await findSession({ ...scope, includeClosed: true }));
   if (!record) {
-    throw new Error(missingScopedSessionMessage(agent, sessionName));
+    throw new SessionResolutionError(missingScopedSessionMessage(agent, sessionName));
   }
   const { runSessionWatch } = await import("./session-watch.js");
   await runSessionWatch(record, {
