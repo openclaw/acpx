@@ -994,10 +994,11 @@ function canRecoverLoadWithFreshSession(
   if (!params.sameSessionOnly) {
     return shouldFallbackToNewSession(error, params.record);
   }
-  // An internal load error alone cannot prove that earlier remote context is empty.
+  // A load error alone cannot prove that earlier remote context is empty.
+  const code = extractAcpError(error)?.code;
   return (
     isUnpromptedNewSession(params.record, params.promptRecorded) &&
-    extractAcpError(error)?.code === -32603
+    (code === -32603 || code === -32002)
   );
 }
 
