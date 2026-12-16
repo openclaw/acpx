@@ -49,6 +49,13 @@ export type QueueCancelRequest = {
   targetRequestId?: string;
 };
 
+export type QueueSteerRequest = {
+  type: "steer_prompt";
+  requestId: string;
+  ownerGeneration?: number;
+  prompt: PromptInput;
+};
+
 export type QueueSetModeRequest = {
   type: "set_mode";
   requestId: string;
@@ -84,6 +91,7 @@ export type QueueCloseSessionRequest = {
 export type QueueRequest =
   | QueueSubmitRequest
   | QueueCancelRequest
+  | QueueSteerRequest
   | QueueSetModeRequest
   | QueueSetModelRequest
   | QueueSetConfigOptionRequest
@@ -122,6 +130,13 @@ export type QueueOwnerCancelResultMessage = {
   requestId: string;
   ownerGeneration?: number;
   cancelled: boolean;
+};
+
+export type QueueOwnerSteerResultMessage = {
+  type: "steer_result";
+  requestId: string;
+  ownerGeneration?: number;
+  steered: boolean;
 };
 
 export type QueueOwnerSetModeResultMessage = {
@@ -172,6 +187,7 @@ export type QueueOwnerMessage =
   | QueueOwnerPermissionEscalationMessage
   | QueueOwnerResultMessage
   | QueueOwnerCancelResultMessage
+  | QueueOwnerSteerResultMessage
   | QueueOwnerSetModeResultMessage
   | QueueOwnerSetModelResultMessage
   | QueueOwnerSetConfigOptionResultMessage
@@ -443,6 +459,8 @@ function parseTypedQueueRequest(
       return parseSubmitRequest(request, context);
     case "cancel_prompt":
       return parseCancelRequest(request, context);
+    case "steer_prompt":
+      return parseSteerRequest(request, context);
     case "close_session":
       return { type: "close_session", ...context };
     case "set_mode":
@@ -454,6 +472,21 @@ function parseTypedQueueRequest(
     default:
       return null;
   }
+}
+
+function parseSteerRequest(
+  request: Record<string, unknown>,
+  context: QueueRequestContext,
+): QueueSteerRequest | null {
+  if (!isPromptInput(request.prompt)) {
+    return null;
+  }
+  return {
+    type: "steer_prompt",
+    requestId: context.requestId,
+    ownerGeneration: context.ownerGeneration,
+    prompt: request.prompt,
+  };
 }
 
 function parseCancelRequest(
@@ -705,6 +738,8 @@ const QUEUE_OWNER_MESSAGE_PARSERS: Record<string, QueueOwnerMessageParser> = {
     parseBooleanResultOwnerMessage(message, context, "cancel_result", "cancelled"),
   close_session_result: (message, context) =>
     parseBooleanResultOwnerMessage(message, context, "close_session_result", "closed"),
+  steer_result: (message, context) =>
+    parseBooleanResultOwnerMessage(message, context, "steer_result", "steered"),
   set_mode_result: (message, context) =>
     parseStringResultOwnerMessage(message, context, "set_mode_result", "modeId"),
   set_model_result: parseSetModelOwnerMessage,
@@ -758,11 +793,13 @@ function parseResultOwnerMessage(
   return { type: "result", ...context, result };
 }
 
-function parseBooleanResultOwnerMessage<TType extends "cancel_result" | "close_session_result">(
+function parseBooleanResultOwnerMessage<
+  TType extends "cancel_result" | "close_session_result" | "steer_result",
+>(
   message: Record<string, unknown>,
   context: QueueOwnerMessageContext,
   type: TType,
-  field: "cancelled" | "closed",
+  field: "cancelled" | "closed" | "steered",
 ): Extract<QueueOwnerMessage, { type: TType }> | null {
   if (typeof message[field] !== "boolean") {
     return null;

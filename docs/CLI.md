@@ -27,6 +27,7 @@ acpx [global_options] compare <agent>... '<prompt_text>'
 acpx [global_options] compare <agent>... --file <path>
 acpx [global_options] flow run <file> [--input-json <json> | --input-file <path>] [--default-agent <name>] [--config-option <key=value>]
 acpx [global_options] cancel [-s <name>]
+acpx [global_options] steer [-s <name>] [text...]
 acpx [global_options] set-mode <mode> [-s <name>]
 acpx [global_options] set <key> <value> [-s <name>]
 acpx [global_options] status [-s <name>]
@@ -37,6 +38,7 @@ acpx [global_options] <agent> [prompt_options] [prompt_text...]
 acpx [global_options] <agent> prompt [prompt_options] [prompt_text...]
 acpx [global_options] <agent> exec [prompt_options] [prompt_text...]
 acpx [global_options] <agent> cancel [-s <name>]
+acpx [global_options] <agent> steer [-s <name>] [text...]
 acpx [global_options] <agent> set-mode <mode> [-s <name>]
 acpx [global_options] <agent> set <key> <value> [-s <name>]
 acpx [global_options] <agent> status [-s <name>]
@@ -69,7 +71,7 @@ Prompt options:
 
 Notes:
 
-- Top-level `prompt`, `exec`, `cancel`, `set-mode`, `set`, `sessions`, and bare `acpx <prompt>` default to `codex`.
+- Top-level `prompt`, `exec`, `cancel`, `steer`, `set-mode`, `set`, `sessions`, and bare `acpx <prompt>` default to `codex`.
 - Top-level `flow run <file>` executes a user-authored workflow module and persists run state under `~/.acpx/flows/runs/`.
 - If a prompt argument is omitted, `acpx` reads prompt text from stdin when piped.
 - `--file` works for implicit prompt, `prompt`, and `exec` commands.
@@ -336,6 +338,18 @@ Behavior:
 
 - Sends cooperative `session/cancel` through queue-owner IPC when a prompt is running.
 - If no prompt is running, prints `nothing to cancel` and exits success.
+
+## `steer` command
+
+```bash
+acpx [global_options] <agent> steer [-s <name>] [text...]
+acpx [global_options] steer [-s <name>] [text...]   # defaults to codex
+```
+
+Behavior:
+
+- Sends `_session/steering` through queue-owner IPC to add text to the running turn, for agents advertising `_meta.steering.supported`.
+- Exits `1` without sending anything when the agent does not advertise steering (`ACP_STEERING_UNSUPPORTED`) or no turn is running (`ACP_TURN_NOT_ACTIVE`). It never queues a prompt; see [Session control](session-control.md#steer).
 
 ## `set-mode` command
 
@@ -702,7 +716,7 @@ Hard rule for the ACP stream:
 
 ### Command-specific JSON shapes
 
-With `--format json`, `prompt` and `exec` emit raw ACP JSON-RPC messages. Controls such as `cancel`, `set-mode`, and `set`, and queries such as `sessions list`, `show`, and `history`, emit command-specific JSON result documents. A command contacting an adapter does not by itself determine its output shape.
+With `--format json`, `prompt` and `exec` emit raw ACP JSON-RPC messages. Controls such as `cancel`, `steer`, `set-mode`, and `set`, and queries such as `sessions list`, `show`, and `history`, emit command-specific JSON result documents. A command contacting an adapter does not by itself determine its output shape.
 
 ### Sessions/query command output behavior
 

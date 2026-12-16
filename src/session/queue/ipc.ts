@@ -30,10 +30,12 @@ import {
   type QueueOwnerSetConfigOptionResultMessage,
   type QueueOwnerSetModelResultMessage,
   type QueueOwnerSetModeResultMessage,
+  type QueueOwnerSteerResultMessage,
   type QueueRequest,
   type QueueSetConfigOptionRequest,
   type QueueSetModelRequest,
   type QueueSetModeRequest,
+  type QueueSteerRequest,
   type QueueSubmitRequest,
 } from "./messages.js";
 import { assertQueueRequestSize } from "./request-limit.js";
@@ -810,6 +812,33 @@ export async function tryCancelOnRunningOwner(options: {
     requestName: "cancel",
     logPrefix: "[acpx] requested cancel on active owner pid",
     submit: (owner) => submitCancelToQueueOwner(owner, options.targetRequestId),
+  });
+}
+
+export async function trySteerOnRunningOwner(options: {
+  sessionId: string;
+  prompt: PromptInput;
+  verbose?: boolean;
+}): Promise<boolean | undefined> {
+  return await tryControlOnRunningOwner({
+    sessionId: options.sessionId,
+    verbose: options.verbose,
+    requestName: "steer",
+    logPrefix: "[acpx] steered the active turn on owner pid",
+    submit: async (owner) => {
+      const request: QueueSteerRequest = {
+        type: "steer_prompt",
+        requestId: randomUUID(),
+        ownerGeneration: owner.ownerGeneration,
+        prompt: options.prompt,
+      };
+      const response = await submitControlToQueueOwner(
+        owner,
+        request,
+        (message): message is QueueOwnerSteerResultMessage => message.type === "steer_result",
+      );
+      return response?.steered;
+    },
   });
 }
 

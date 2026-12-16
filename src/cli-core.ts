@@ -36,6 +36,7 @@ const TOP_LEVEL_VERBS = new Set([
   "prompt",
   "exec",
   "cancel",
+  "steer",
   "compare",
   "flow",
   "set-mode",

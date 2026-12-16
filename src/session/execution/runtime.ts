@@ -6,6 +6,7 @@ import {
   isRetryablePromptError,
   normalizeOutputError,
 } from "../../acp/error-normalization.js";
+import { resolveSteeringMethod, SESSION_STEERING_METHOD } from "../../acp/steering.js";
 import {
   assertControlAuthority,
   InterruptedError,
@@ -68,7 +69,10 @@ import { applyRequestedModelIfAdvertised } from "../model-application.js";
 import { advertisedModelState, applyAdvertisedModelState } from "../model-state.js";
 import { absolutePath, isoNow, resolveSessionRecord, writeSessionRecord } from "../persistence.js";
 import { type QueueOwnerMessage, type QueueTask } from "../queue/ipc.js";
-import { type QueueOwnerActiveSessionController } from "../queue/owner-turn-controller.js";
+import {
+  type QueueOwnerActiveSessionController,
+  steeringRefusedError,
+} from "../queue/owner-turn-controller.js";
 import { acquireSessionTurn } from "../turn-ownership.js";
 import type { RunOnceOptions, SessionSendOptions } from "./contracts.js";
 import {
@@ -933,6 +937,23 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
   const activeController: ActiveSessionController = {
     hasActivePrompt: () => client.hasActivePrompt(),
     requestCancelActivePrompt: async () => await client.requestCancelActivePrompt(),
+    steerActivePrompt: async (prompt, requestId) => {
+      if (resolveSteeringMethod(client.initializeResult) !== SESSION_STEERING_METHOD) {
+        throw steeringRefusedError(
+          "ACP_STEERING_UNSUPPORTED",
+          `Agent does not advertise ${SESSION_STEERING_METHOD}; nothing was sent.`,
+        );
+      }
+      const outcome = await client.steer(activeSessionIdForControl, prompt);
+      if (outcome !== "injected") {
+        throw steeringRefusedError(
+          "ACP_TURN_NOT_ACTIVE",
+          "The turn ended before the agent accepted the input; nothing was delivered.",
+        );
+      }
+      recordPromptSubmission(conversation, prompt, isoNow(), requestId);
+      liveCheckpoint.request();
+    },
     ...createOwnedSessionControls({
       client,
       record,

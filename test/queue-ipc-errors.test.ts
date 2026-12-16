@@ -73,6 +73,7 @@ test(
           activeCancels += 1;
           return true;
         },
+        steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {},
         setSessionModel: async () => undefined,
@@ -177,6 +178,7 @@ test(
       assert(lease);
       const owner = await SessionQueueOwner.start(lease, {
         cancelPrompt: async () => false,
+        steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {},
         setSessionModel: async () => undefined,
@@ -1042,6 +1044,7 @@ test("SessionQueueOwner emits typed invalid request payload errors", async () =>
 
     const owner = await SessionQueueOwner.start(lease, {
       cancelPrompt: async () => false,
+      steerPrompt: async () => {},
       closeSession: async () => false,
       setSessionMode: async () => {
         // no-op
@@ -1089,6 +1092,7 @@ test("SessionQueueOwner emits typed shutdown errors for pending prompts", async 
 
     const owner = await SessionQueueOwner.start(lease, {
       cancelPrompt: async () => false,
+      steerPrompt: async () => {},
       closeSession: async () => false,
       setSessionMode: async () => {
         // no-op
@@ -1156,6 +1160,7 @@ test("SessionQueueOwner preserves request ids for clients arriving during shutdo
 
     const owner = await SessionQueueOwner.start(lease, {
       cancelPrompt: async () => false,
+      steerPrompt: async () => {},
       closeSession: async () => false,
       setSessionMode: async () => {
         // no-op
@@ -1216,6 +1221,7 @@ test("SessionQueueOwner rejects no-wait prompts when queue depth exceeds the lim
       lease,
       {
         cancelPrompt: async () => false,
+        steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {
           // no-op

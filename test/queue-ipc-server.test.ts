@@ -23,6 +23,7 @@ test("SessionQueueOwner handles control requests and nextTask timeouts", async (
         cancelled += 1;
         return true;
       },
+      steerPrompt: async () => {},
       closeSession: async () => {
         closeSessionCalls += 1;
         return true;
@@ -152,6 +153,7 @@ test("SessionQueueOwner enqueues fire-and-forget prompts and rejects invalid own
       lease,
       {
         cancelPrompt: async () => false,
+        steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {
           // no-op
@@ -264,6 +266,7 @@ test(
           lease,
           {
             cancelPrompt: async () => false,
+            steerPrompt: async () => {},
             closeSession: async () => false,
             setSessionMode: async () => {},
             setSessionModel: async () => undefined,

@@ -504,6 +504,7 @@ async function runQueueOwnerRuntime(
           await applyPendingCancel();
           return true;
         },
+        steerPrompt: async (prompt, requestId) => await turnController.requestSteer(prompt, requestId),
         closeSession: async (timeoutMs?: number) => await closeActiveBackendSession(timeoutMs),
         setSessionMode: async (modeId: string, timeoutMs?: number) => {
           await controls.run(

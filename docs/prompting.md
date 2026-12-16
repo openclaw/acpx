@@ -194,6 +194,10 @@ neither form. acpx never cancels and re-prompts to emulate steering.
 `initializeMeta` the agent last reported to `initialize`.
 [Shared runtimes](shared-sessions.md) reject `steerTurn()`.
 
+From the CLI, `acpx <agent> steer "text"` sends `_session/steering` to the
+running turn of agents that advertise it, with the same refusal codes; see
+[Session control](session-control.md#steer).
+
 ## Timeouts
 
 `--timeout <seconds>` caps how long `acpx` will wait for an agent response. It applies to:

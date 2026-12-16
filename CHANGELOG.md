@@ -9,6 +9,7 @@ Repo: https://github.com/openclaw/acpx
 ### Changes
 
 - Embedded runtime: hosts can supply a local process launcher for ACP agents, compatibility probes, and terminals without changing standalone launches. Thanks @alexph-dev.
+- CLI: add `acpx <agent> steer [-s <name>] "text"`, which adds text to the running turn through the queue owner for agents advertising `_session/steering`, and exits `1` without sending anything for other agents or when no turn is running.
 
 ## 0.26.0 - 2026-12-14
 
