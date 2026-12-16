@@ -5140,6 +5140,101 @@ test("integration: cancel yields cancelled stopReason without queue error", asyn
   });
 });
 
+for (const advertised of [true, false]) {
+  test(`integration: steer ${advertised ? "injects into the running turn of an agent advertising _session/steering" : "sends nothing to an agent without _session/steering"}`, async () => {
+    await withTempHome(async (homeDir) => {
+      const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
+      const agentArgs = [
+        "--agent",
+        advertised ? `${MOCK_AGENT_COMMAND} --advertise-steering` : MOCK_AGENT_COMMAND,
+        "--approve-all",
+        "--cwd",
+        cwd,
+        "--format",
+        "json",
+      ];
+      let sessionId: string | undefined;
+      try {
+        const created = await runCli([...agentArgs, "sessions", "new"], homeDir);
+        assert.equal(created.code, 0, created.stderr);
+        sessionId = (JSON.parse(created.stdout.trim()) as { acpxRecordId: string }).acpxRecordId;
+
+        const idle = await runCli([...agentArgs, "steer", "too early"], homeDir);
+        assert.equal(idle.code, 1, idle.stdout);
+        assert.match(idle.stdout, /ACP_TURN_NOT_ACTIVE/);
+
+        const promptChild = spawn(
+          process.execPath,
+          [CLI_PATH, ...agentArgs, "prompt", "wait-steer 5000"],
+          { env: { ...process.env, HOME: homeDir }, stdio: ["ignore", "pipe", "pipe"] },
+        );
+        try {
+          let markReady!: () => void;
+          const ready = new Promise<void>((resolve) => {
+            markReady = resolve;
+          });
+          const done = waitForPromptCompletion(promptChild, 20_000, "prompt", (event) => {
+            if (extractAgentMessageChunkText(event) === "waiting for steer") {
+              markReady();
+            }
+          });
+          await Promise.race([
+            ready,
+            done.then(() => {
+              throw new Error("Prompt finished before it waited for steering");
+            }),
+          ]);
+
+          const steer = await runCli([...agentArgs, "steer", "go", "left"], homeDir);
+          const reply = (await done).events
+            .map((event) => extractAgentMessageChunkText(event) ?? "")
+            .join("");
+          const record = await fs.readFile(
+            path.join(homeDir, ".acpx", "sessions", `${sessionId}.json`),
+            "utf8",
+          );
+          if (advertised) {
+            assert.equal(steer.code, 0, steer.stdout);
+            assert.deepEqual(JSON.parse(steer.stdout.trim()), {
+              action: "steer_result",
+              acpxRecordId: sessionId,
+              steered: true,
+            });
+            assert.match(reply, /steered: go left/);
+            const messages = parseSessionRecord(JSON.parse(record))?.messages ?? [];
+            const userTexts = messages.flatMap((message) =>
+              typeof message === "object" && "User" in message
+                ? [JSON.stringify(message.User.content)]
+                : [],
+            );
+            assert.equal(
+              userTexts.some((text) => text.includes("go left")),
+              true,
+              "steering text is saved as a user message",
+            );
+          } else {
+            assert.equal(steer.code, 1, steer.stdout);
+            assert.match(steer.stdout, /ACP_STEERING_UNSUPPORTED/);
+            assert.match(reply, /no steer/);
+            assert.doesNotMatch(record, /go left/);
+          }
+        } finally {
+          await stopChildProcess(promptChild, 5_000, "prompt");
+        }
+      } finally {
+        if (sessionId) {
+          const lock = await readQueueOwnerLock(homeDir, sessionId).catch(() => undefined);
+          await runCli([...agentArgs, "sessions", "close"], homeDir);
+          if (lock) {
+            await waitForPidExit(lock.pid, 5_000);
+          }
+        }
+        await fs.rm(cwd, { recursive: true, force: true });
+      }
+    });
+  });
+}
+
 for (const mode of ["queued-pid", "active-group"] as const) {
   test(
     `integration: foreground SIGINT targets only its own request (${mode})`,

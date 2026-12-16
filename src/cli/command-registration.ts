@@ -16,6 +16,7 @@ import {
   handleSessionsWatch,
   handleSetConfigOption,
   handleSetMode,
+  handleSteer,
   parseHistoryLimit,
 } from "./command-handlers.js";
 import { registerCompareCommand } from "./compare-command.js";
@@ -52,6 +53,7 @@ type SharedSubcommandDescriptions = {
   prompt: string;
   exec: string;
   cancel: string;
+  steer: string;
   setMode: string;
   setConfig: string;
   status: string;
@@ -272,6 +274,16 @@ export function registerSharedAgentSubcommands(
     await handleCancel(explicitAgentName, flags, this, config);
   });
 
+  const steerCommand = parent
+    .command("steer")
+    .description(descriptions.steer)
+    .argument("[text...]", "Text to add to the running turn")
+    .showHelpAfterError();
+  addSessionNameOption(steerCommand);
+  steerCommand.action(async function (this: Command, textParts: string[], flags: StatusFlags) {
+    await handleSteer(explicitAgentName, textParts, flags, this, config);
+  });
+
   const setModeCommand = parent
     .command("set-mode")
     .description(descriptions.setMode)
@@ -326,6 +338,7 @@ export function registerAgentCommand(
     prompt: "Prompt using persistent session",
     exec: "One-shot prompt without saved session",
     cancel: "Cooperatively cancel current in-flight prompt",
+    steer: "Add input to the running turn on agents that support steering",
     setMode: "Set session mode",
     setConfig: "Set session config option",
     status: "Show local status of current session agent process",
@@ -362,6 +375,7 @@ export function registerDefaultCommands(program: Command, config: ResolvedAcpxCo
     prompt: `Prompt using ${config.defaultAgent} by default`,
     exec: `One-shot prompt using ${config.defaultAgent} by default`,
     cancel: `Cancel active prompt for ${config.defaultAgent} by default`,
+    steer: `Steer the running turn for ${config.defaultAgent} by default`,
     setMode: `Set session mode for ${config.defaultAgent} by default`,
     setConfig: `Set session config option for ${config.defaultAgent} by default`,
     status: `Show local status for ${config.defaultAgent} by default`,

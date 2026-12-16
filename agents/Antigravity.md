@@ -118,4 +118,6 @@ metadata (or an `agy_acp_server_` version) with version 1.5.0 or later. The
 first prompt's open permission and question requests stay open, and the turn
 settles after the last prompt. Antigravity reports the turn's usage on the last
 prompt's response. Older servers are reported as unable to steer; acpx does not
-cancel a running turn to emulate steering.
+cancel a running turn to emulate steering. The CLI `steer` command uses only
+`_session/steering`, which Antigravity does not advertise, so it exits with
+`ACP_STEERING_UNSUPPORTED`; CLI prompts sent during a turn run as the next turn.

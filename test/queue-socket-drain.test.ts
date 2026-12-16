@@ -29,6 +29,7 @@ async function withOwner(
     { socketPath },
     {
       cancelPrompt: async () => false,
+      steerPrompt: async () => {},
       closeSession: async () => false,
       setSessionMode: async () => {},
       setSessionModel: async () => undefined,

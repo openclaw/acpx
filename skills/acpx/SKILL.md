@@ -23,6 +23,7 @@ Core capabilities:
 - Portable session export/import for moving records and history across machines
 - Queue-aware prompt submission with optional fire-and-forget (`--no-wait`)
 - Cooperative cancel command (`cancel`) for in-flight turns
+- Mid-turn steering (`steer`) for agents advertising `_session/steering`
 - Graceful cancellation via ACP `session/cancel` on interrupt
 - Session control methods (`set-mode`, `set <key> <value>`)
 - Agent reconnect/resume after dead subprocess detection
@@ -60,6 +61,7 @@ acpx [global_options] exec [prompt_options] [prompt_text...]
 acpx [global_options] compare <agent>... '<prompt_text>'
 acpx [global_options] compare <agent>... --file <path>
 acpx [global_options] cancel [-s <name>]
+acpx [global_options] steer [-s <name>] [text...]
 acpx [global_options] set-mode <mode> [-s <name>]
 acpx [global_options] set <key> <value> [-s <name>]
 acpx [global_options] status [-s <name>]
@@ -71,6 +73,7 @@ acpx [global_options] <agent> [prompt_options] [prompt_text...]
 acpx [global_options] <agent> prompt [prompt_options] [prompt_text...]
 acpx [global_options] <agent> exec [prompt_options] [prompt_text...]
 acpx [global_options] <agent> cancel [-s <name>]
+acpx [global_options] <agent> steer [-s <name>] [text...]
 acpx [global_options] <agent> set-mode <mode> [-s <name>]
 acpx [global_options] <agent> set <key> <value> [-s <name>]
 acpx [global_options] <agent> status [-s <name>]
@@ -91,7 +94,7 @@ Friendly agent names resolve to commands:
 - `cursor` -> `cursor-agent acp`
 - `copilot` -> `copilot --acp --stdio`
 - `ante` -> `ante acp` (experimental). Requires Ante 0.2.1 or newer and a separately installed `ante-acp` on `PATH`. Prefer `exec` for fresh work; context is limited to the live ACP connection, with no reopening after disconnect. AskUser is excluded, and client-supplied MCP servers and extra directories are ignored. See [Ante](https://github.com/openclaw/acpx/blob/main/agents/Ante.md).
-- `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice `interaction_` permission questions are cancelled whatever name the server reports, including with `--approve-all`, host permission callbacks, and custom launchers; acpx cannot supply user answers through permission approval. The CLI server asks `ask_question` questions through form elicitation when the host advertises it. Antigravity 1.5.0+ supports the embedded runtime's `steerTurn()`. Configured `http` MCP servers are sent to servers advertising `antigravity` capability metadata when `mcpCapabilities.http` is unset, as with `agy acp`.
+- `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice `interaction_` permission questions are cancelled whatever name the server reports, including with `--approve-all`, host permission callbacks, and custom launchers; acpx cannot supply user answers through permission approval. The CLI server asks `ask_question` questions through form elicitation when the host advertises it. Antigravity 1.5.0+ supports the embedded runtime's `steerTurn()`; the CLI `steer` command does not support it. Configured `http` MCP servers are sent to servers advertising `antigravity` capability metadata when `mcpCapabilities.http` is unset, as with `agy acp`.
 - `deepseek-harness` -> `dsh --profile acp` (DeepSeek Harness, separate from DeepSeek models; configure the provider in dsh first. Uses advertised `session/resume` without transcript replay, not `session/load`; see the [DeepSeek Harness guide](https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md))
 - `devin` -> `devin acp`
 - `droid` -> `droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
@@ -215,6 +218,7 @@ Behavior:
 
 ```bash
 acpx codex cancel
+acpx codex steer "stop after the tests"
 acpx codex set-mode auto
 acpx codex set model gpt-5.6-sol
 acpx codex set reasoning_effort max
@@ -223,6 +227,7 @@ acpx codex set reasoning_effort max
 Behavior:
 
 - `cancel`: sends cooperative `session/cancel` through queue-owner IPC.
+- `steer`: adds text to the running turn through queue-owner IPC with `_session/steering`, for agents advertising `_meta.steering.supported`. Otherwise it exits `1` (`ACP_STEERING_UNSUPPORTED` or `ACP_TURN_NOT_ACTIVE`) and sends nothing; use `prompt` to queue instead.
 - `set-mode`: calls ACP `session/set_mode`.
 - `set-mode` mode ids are adapter-defined; unsupported values are rejected by the adapter (often `Invalid params`).
 - On allowed fresh fallback, `set-mode` replaces the old saved mode without replaying it. Other saved settings restore first; the new mode preference is saved only after acceptance.

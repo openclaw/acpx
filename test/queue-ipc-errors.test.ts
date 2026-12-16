@@ -16,6 +16,7 @@ import {
   trySetConfigOptionOnRunningOwner,
   trySetModelOnRunningOwner,
   trySetModeOnRunningOwner,
+  trySteerOnRunningOwner,
   trySubmitToRunningOwner,
   terminateQueueOwnerForSession,
 } from "../src/session/queue/ipc.js";
@@ -73,6 +74,7 @@ test(
           activeCancels += 1;
           return true;
         },
+        steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {},
         setSessionModel: async () => undefined,
@@ -177,6 +179,7 @@ test(
       assert(lease);
       const owner = await SessionQueueOwner.start(lease, {
         cancelPrompt: async () => false,
+        steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {},
         setSessionModel: async () => undefined,
@@ -670,6 +673,40 @@ test("trySetModeOnRunningOwner propagates typed queue control errors", async () 
   });
 });
 
+test("an older owner's invalid-request reply rejects steer without an unknown outcome", async () => {
+  await withTempHome(async (homeDir) => {
+    const sessionId = "steer-older-owner";
+    const keeper = await startKeeperProcess();
+    const { lockPath, socketPath } = queuePaths(homeDir, sessionId);
+    await writeQueueOwnerLock({ lockPath, pid: keeper.pid, sessionId, socketPath });
+    const server = createSingleRequestServer((socket, request) => {
+      assert.equal(request.type, "steer_prompt");
+      socket.end(
+        `${JSON.stringify({
+          type: "error",
+          requestId: "unknown",
+          code: "RUNTIME",
+          detailCode: "QUEUE_REQUEST_INVALID",
+          origin: "queue",
+          retryable: false,
+          message: "Invalid queue request",
+        })}\n`,
+      );
+    });
+    await listenServer(server, socketPath);
+    try {
+      await assert.rejects(
+        trySteerOnRunningOwner({ sessionId, prompt: [{ type: "text", text: "x" }] }),
+        { detailCode: "QUEUE_REQUEST_INVALID", message: "Invalid queue request" },
+      );
+    } finally {
+      await closeServer(server);
+      await cleanupOwnerArtifacts({ socketPath, lockPath });
+      stopProcess(keeper);
+    }
+  });
+});
+
 test("trySetConfigOptionOnRunningOwner returns the queue owner response", async () => {
   await withTempHome(async (homeDir) => {
     const sessionId = "control-config-success-session";
@@ -1042,6 +1079,7 @@ test("SessionQueueOwner emits typed invalid request payload errors", async () =>
 
     const owner = await SessionQueueOwner.start(lease, {
       cancelPrompt: async () => false,
+      steerPrompt: async () => {},
       closeSession: async () => false,
       setSessionMode: async () => {
         // no-op
@@ -1089,6 +1127,7 @@ test("SessionQueueOwner emits typed shutdown errors for pending prompts", async 
 
     const owner = await SessionQueueOwner.start(lease, {
       cancelPrompt: async () => false,
+      steerPrompt: async () => {},
       closeSession: async () => false,
       setSessionMode: async () => {
         // no-op
@@ -1156,6 +1195,7 @@ test("SessionQueueOwner preserves request ids for clients arriving during shutdo
 
     const owner = await SessionQueueOwner.start(lease, {
       cancelPrompt: async () => false,
+      steerPrompt: async () => {},
       closeSession: async () => false,
       setSessionMode: async () => {
         // no-op
@@ -1216,6 +1256,7 @@ test("SessionQueueOwner rejects no-wait prompts when queue depth exceeds the lim
       lease,
       {
         cancelPrompt: async () => false,
+        steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {
           // no-op

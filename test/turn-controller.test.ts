@@ -151,6 +151,32 @@ test("QueueOwnerTurnController defers cancel while turn is starting", async () =
   assert.equal(cancelCalls, 1);
 });
 
+test("QueueOwnerTurnController steers only a running turn that is not cancelling", async () => {
+  const controller = new QueueOwnerTurnController();
+  const steered: string[] = [];
+  const notActive = { detailCode: "ACP_TURN_NOT_ACTIVE" };
+  const activeController = makeActiveController({
+    hasActivePrompt: () => true,
+    requestCancelActivePrompt: async () => true,
+    steerActivePrompt: async (_prompt, requestId) => {
+      steered.push(requestId);
+    },
+  });
+
+  await assert.rejects(controller.requestSteer([], "idle"), notActive);
+  controller.beginTurn();
+  await assert.rejects(controller.requestSteer([], "no-client"), notActive);
+  controller.setActiveController(activeController);
+  await controller.requestSteer([], "running");
+  assert.equal(await controller.requestCancel(), true);
+  await assert.rejects(controller.requestSteer([], "cancelling"), notActive);
+  controller.endTurn();
+  controller.beginTurn();
+  controller.setActiveController(makeActiveController({ hasActivePrompt: () => false }));
+  await assert.rejects(controller.requestSteer([], "finished"), notActive);
+  assert.deepEqual(steered, ["running"]);
+});
+
 type ActiveControllerOverrides = Partial<QueueOwnerActiveSessionController>;
 
 function makeActiveController(
@@ -159,6 +185,7 @@ function makeActiveController(
   return {
     hasActivePrompt: overrides.hasActivePrompt ?? (() => false),
     requestCancelActivePrompt: overrides.requestCancelActivePrompt ?? (async () => false),
+    steerActivePrompt: overrides.steerActivePrompt ?? (async () => {}),
     setSessionMode:
       overrides.setSessionMode ??
       (async () => {

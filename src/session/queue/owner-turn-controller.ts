@@ -1,9 +1,24 @@
+import { AcpxOperationalError } from "../../errors.js";
+import type { PromptInput } from "../../types.js";
 import type { QueueOwnerControlMethods } from "./control-admission.js";
 
 export type QueueOwnerActiveSessionController = QueueOwnerControlMethods & {
   hasActivePrompt: () => boolean;
   requestCancelActivePrompt: () => Promise<boolean>;
+  steerActivePrompt: (prompt: PromptInput, requestId: string) => Promise<void>;
 };
+
+export function steeringRefusedError(
+  detailCode: "ACP_TURN_NOT_ACTIVE" | "ACP_STEERING_UNSUPPORTED",
+  message: string,
+): AcpxOperationalError {
+  return new AcpxOperationalError(message, {
+    outputCode: "RUNTIME",
+    detailCode,
+    origin: "queue",
+    retryable: false,
+  });
+}
 
 export class QueueOwnerTurnController {
   private pendingCancel = false;
@@ -47,6 +62,21 @@ export class QueueOwnerTurnController {
     }
 
     return false;
+  }
+
+  async requestSteer(prompt: PromptInput, requestId: string): Promise<void> {
+    const activeController = this.activeController;
+    if (
+      this.pendingCancel ||
+      this.waitingTurn?.signal.aborted !== false ||
+      !activeController?.hasActivePrompt()
+    ) {
+      throw steeringRefusedError(
+        "ACP_TURN_NOT_ACTIVE",
+        "No running turn to steer; nothing was sent. Send a prompt instead.",
+      );
+    }
+    await activeController.steerActivePrompt(prompt, requestId);
   }
 
   async applyPendingCancel(): Promise<boolean> {

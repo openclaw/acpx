@@ -94,6 +94,7 @@ export type QueueTask = {
 
 export type QueueOwnerControlHandlers = {
   cancelPrompt: () => Promise<boolean>;
+  steerPrompt: (prompt: PromptInput, requestId: string) => Promise<void>;
   closeSession: (timeoutMs?: number) => Promise<boolean>;
   setSessionMode: (modeId: string, timeoutMs?: number) => Promise<void>;
   setSessionModel: (
@@ -482,6 +483,17 @@ export class SessionQueueOwner {
           requestId: request.requestId,
           cancelled: await this.cancelPrompt(request.targetRequestId),
         }),
+      });
+      return true;
+    }
+    if (request.type === "steer_prompt") {
+      this.handleControlRequest({
+        socket,
+        requestId: request.requestId,
+        run: async () => {
+          await this.controlHandlers.steerPrompt(request.prompt, request.requestId);
+          return { type: "steer_result", requestId: request.requestId, steered: true };
+        },
       });
       return true;
     }

@@ -6,6 +6,7 @@ import {
 import { TimeoutError, withTimeout } from "../../async-control.js";
 import {
   withConnectedSession,
+  type FullConnectedSessionController,
   type WithConnectedSessionOptions,
   type WithConnectedSessionResult,
 } from "../../runtime/engine/connected-session.js";
@@ -26,7 +27,7 @@ export type ActiveSessionController = QueueOwnerActiveSessionController;
 
 type SessionControlConnectionOptions = SessionConnectionOptions & {
   sessionRecordId: string;
-  onClientAvailable?: (controller: ActiveSessionController) => void;
+  onClientAvailable?: (controller: FullConnectedSessionController) => void;
   onClientClosed?: () => void;
 };
 

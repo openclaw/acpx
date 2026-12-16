@@ -1,6 +1,6 @@
 ---
 title: Session control
-description: cancel, set-mode, set, set model, and status — the verbs that adjust an in-flight or saved acpx session without restarting it.
+description: cancel, steer, set-mode, set, set model, and status — the verbs that adjust an in-flight or saved acpx session without restarting it.
 ---
 
 These commands change live session state without restarting an adapter or losing history. They route through the queue owner when one is active, and reconnect directly otherwise.
@@ -40,6 +40,30 @@ or before the next transport write. Cancellation during backoff records a
 cancelled result without sending another prompt. Completed prompt responses and
 non-retryable failures keep their actual outcomes, including responses received
 before update draining finishes. Separately queued turns remain eligible to run.
+
+## `steer`
+
+```bash
+acpx codex steer "stop after the tests and summarize"
+acpx codex steer -s backend "use the staging database"
+acpx steer "keep it short"   # defaults to codex
+```
+
+Adds text to the running turn without cancelling it, for agents whose
+`initialize` response advertises `_meta.steering.supported`. acpx sends
+`_session/steering` through the queue owner, and the agent's reply continues in
+the original prompt's output. The steering text is saved in the session
+history as a user message. The text comes from arguments or piped stdin.
+
+- Prints `steered` (JSON: `{"action":"steer_result","acpxRecordId":"…","steered":true}`) once the agent accepted the text.
+- Exits `1` with `ACP_STEERING_UNSUPPORTED` when the agent does not advertise steering. Nothing is sent; use `prompt` to queue the text as the next turn.
+- Exits `1` with `ACP_TURN_NOT_ACTIVE` when no turn is running or the running turn is being cancelled. Nothing is delivered, including when the turn ends before the agent accepts the text; acpx asks the agent to refuse rather than start a separate turn.
+- An owner started by an older acpx fails the request with `QUEUE_REQUEST_INVALID` and sends nothing to the agent; let the owner expire while idle or close the session, then retry.
+
+`steer` never falls back to queueing, and `prompt` keeps queueing behind the
+active turn for every agent. Agents that steer through a concurrent
+`session/prompt` (Antigravity) are supported only by the embedded runtime's
+`steerTurn()`; see [Steering an active turn](prompting.md#steering-an-active-turn).
 
 ## `set-mode`
 

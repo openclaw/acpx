@@ -116,6 +116,7 @@ type MockAgentOptions = {
   advertiseModelProvider: boolean;
   advertiseLegacyModels: boolean;
   advertiseCommandsAfterNew: boolean;
+  advertiseSteering: boolean;
   modelConfigId: string;
   omitReconnectConfigOptions: boolean;
   omitReconnectModelId?: string;
@@ -132,6 +133,7 @@ type MockAgentOptions = {
 
 type SessionState = {
   pendingPrompt?: AbortController;
+  receiveSteer?: (text: string) => void;
   hasCompletedPrompt: boolean;
   modeId: string;
   configValues: Record<string, string | boolean>;
@@ -397,6 +399,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
   let advertiseModelProvider = false;
   let advertiseLegacyModels = false;
   let advertiseCommandsAfterNew = false;
+  let advertiseSteering = false;
   let modelConfigId = "model";
   let omitReconnectConfigOptions = false;
   let omitReconnectModelId: string | undefined;
@@ -515,6 +518,10 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
       continue;
     }
 
+    if (token === "--advertise-steering") {
+      advertiseSteering = true;
+      continue;
+    }
     if (token === "--model-config-id") {
       modelConfigId = argv[index + 1] ?? "model";
       advertiseModels = true;
@@ -687,6 +694,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
     advertiseModelProvider,
     advertiseLegacyModels,
     advertiseCommandsAfterNew,
+    advertiseSteering,
     modelConfigId,
     omitReconnectConfigOptions,
     omitReconnectModelId,
@@ -887,6 +895,7 @@ class MockAgent implements Agent {
         },
         ...(Object.keys(sessionCapabilities).length > 0 ? { sessionCapabilities } : {}),
       },
+      ...(this.options.advertiseSteering ? { _meta: { steering: { supported: true } } } : {}),
     };
   }
 
@@ -1302,6 +1311,9 @@ class MockAgent implements Agent {
     method: string,
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
+    if (method === "session/steering" || method === "_session/steering") {
+      return this.steer(params);
+    }
     if (method !== "session/set_model") {
       throw RequestError.methodNotFound(method);
     }
@@ -1318,6 +1330,20 @@ class MockAgent implements Agent {
     }
     this.ensureSession(sessionId).modelId = modelId;
     return {};
+  }
+
+  private steer(params: Record<string, unknown>): Record<string, unknown> {
+    if (!this.options.advertiseSteering) {
+      throw RequestError.methodNotFound("_session/steering");
+    }
+    const session =
+      typeof params.sessionId === "string" ? this.sessions.get(params.sessionId) : undefined;
+    const receive = session?.pendingPrompt ? session.receiveSteer : undefined;
+    if (!receive || !Array.isArray(params.prompt)) {
+      return { outcome: "promptRequired" };
+    }
+    receive(getPromptText(params.prompt as PromptRequest["prompt"]));
+    return { outcome: "injected" };
   }
 
   async unstable_setSessionModel(params: {
@@ -1661,6 +1687,30 @@ class MockAgent implements Agent {
 
       await sleepWithCancel(Math.round(ms), signal);
       return `slept ${Math.round(ms)}ms`;
+    }
+
+    if (text.startsWith("wait-steer ")) {
+      const ms = Number(text.slice("wait-steer ".length).trim());
+      if (!Number.isFinite(ms) || ms < 0) {
+        throw new Error("Usage: wait-steer <milliseconds>");
+      }
+      const session = this.ensureSession(sessionId);
+      const steered = new Promise<string>((resolve) => {
+        session.receiveSteer = resolve;
+      });
+      const stop = new AbortController();
+      const timedOut = sleepWithCancel(Math.round(ms), AbortSignal.any([signal, stop.signal])).then(
+        () => undefined,
+      );
+      try {
+        await this.sendAssistantMessage(sessionId, "waiting for steer");
+        const outcome = await Promise.race([steered, timedOut]);
+        return outcome === undefined ? "no steer" : `steered: ${outcome}`;
+      } finally {
+        session.receiveSteer = undefined;
+        stop.abort();
+        await timedOut.catch(() => {});
+      }
     }
 
     if (text.startsWith("stream-wait-file ")) {

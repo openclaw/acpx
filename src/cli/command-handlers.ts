@@ -535,6 +535,46 @@ export async function handleCancel(
   printCancelResultByFormat(result, globalFlags.format);
 }
 
+export async function handleSteer(
+  explicitAgentName: string | undefined,
+  promptParts: string[],
+  flags: StatusFlags,
+  command: Command,
+  config: ResolvedAcpxConfig,
+): Promise<void> {
+  const globalFlags = resolveGlobalFlags(command, config);
+  const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
+  const record = await findRoutedSessionOrThrow(
+    agent.agentCommand,
+    explicitAgentName,
+    globalFlags.agent,
+    agent.cwd,
+    resolveSessionNameFromFlags(flags, command),
+  );
+  const prompt = await readPromptInput(undefined, promptParts.join(" "), globalFlags.cwd);
+  const { trySteerOnRunningOwner } = await import("../session/queue/ipc.js");
+  const steered = await trySteerOnRunningOwner({
+    sessionId: record.acpxRecordId,
+    prompt,
+    verbose: globalFlags.verbose,
+  });
+  if (steered !== true) {
+    throw new AcpxOperationalError(
+      "No running turn to steer; nothing was sent. Send a prompt instead.",
+      { outputCode: "RUNTIME", detailCode: "ACP_TURN_NOT_ACTIVE", origin: "cli", retryable: false },
+    );
+  }
+  if (
+    !emitJsonResult(globalFlags.format, {
+      action: "steer_result",
+      acpxRecordId: record.acpxRecordId,
+      steered: true,
+    })
+  ) {
+    process.stdout.write("steered\n");
+  }
+}
+
 export async function handleSetMode(
   explicitAgentName: string | undefined,
   modeId: string,
