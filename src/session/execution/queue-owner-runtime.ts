@@ -517,9 +517,15 @@ async function runQueueOwnerRuntime(
             timeoutMs,
             { key: "model" },
           ),
-        setSessionConfigOption: async (configId: string, value: string, timeoutMs?: number) => {
+        setSessionConfigOption: async (
+          configId: string,
+          value: string,
+          timeoutMs?: number,
+          normalizeModelSelector?: boolean,
+        ) => {
           return await controls.run(
-            (context, deadline) => context.setSessionConfigOption(configId, value, deadline),
+            (context, deadline) =>
+              context.setSessionConfigOption(configId, value, deadline, normalizeModelSelector),
             timeoutMs,
             { key: configId },
           );

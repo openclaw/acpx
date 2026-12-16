@@ -72,6 +72,7 @@ export type QueueSetConfigOptionRequest = {
   configId: string;
   value: string;
   timeoutMs?: number;
+  normalizeModelSelector?: true;
 };
 
 export type QueueCloseSessionRequest = {
@@ -588,7 +589,13 @@ function parseSetConfigOptionRequest(
   if (!configId || !value) {
     return null;
   }
-  return { type: "set_config_option", ...context, configId, value };
+  return {
+    type: "set_config_option",
+    ...context,
+    configId,
+    value,
+    ...(request.normalizeModelSelector === true ? { normalizeModelSelector: true } : {}),
+  };
 }
 
 function parseNonEmptyString(value: unknown): string | null {

@@ -302,9 +302,18 @@ test(
 
 function runCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [CLI_PATH, ...args], { timeout: 20_000 }, (error, stdout, stderr) => {
-      resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr });
-    });
+    execFile(
+      process.execPath,
+      [CLI_PATH, ...args],
+      { timeout: 20_000 },
+      (error, stdout, stderr) => {
+        resolve({
+          code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+          stdout,
+          stderr,
+        });
+      },
+    );
   });
 }
 
@@ -372,7 +381,8 @@ for (const state of ["idle", "active"] as const) {
             "llm",
             " smart-model ",
           ]);
-          assert.equal(result.code, 0, result.stderr);
+          assert.equal(result.code, 0, result.stdout + result.stderr);
+          assert.match(result.stdout, /"value":"smart-model"/);
         } finally {
           await fs.writeFile(release, "go");
           await prompt.catch(() => {});

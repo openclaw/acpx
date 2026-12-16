@@ -104,6 +104,7 @@ export type QueueOwnerControlHandlers = {
     configId: string,
     value: string,
     timeoutMs?: number,
+    normalizeModelSelector?: boolean,
   ) => Promise<SetSessionConfigOptionResponse>;
 };
 
@@ -545,6 +546,7 @@ export class SessionQueueOwner {
             request.configId,
             request.value,
             request.timeoutMs,
+            request.normalizeModelSelector,
           ),
         }),
       });

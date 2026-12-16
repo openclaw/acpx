@@ -439,6 +439,7 @@ export class AcpClient {
   private initResult?: InitializeResponse;
   private mcpSkipWarnedFor?: InitializeResponse;
   private loadedSessionId?: string;
+  private loadedModelControl?: { sessionId: string; configId: string | undefined };
   private eventHandlers: Pick<
     AcpClientOptions,
     | "onAcpMessage"
@@ -640,6 +641,12 @@ export class AcpClient {
 
   hasReusableSession(sessionId: string): boolean {
     return this.hasLiveConnection() && this.loadedSessionId === sessionId;
+  }
+
+  liveModelConfigId(sessionId: string): string | undefined {
+    return this.hasReusableSession(sessionId) && this.loadedModelControl?.sessionId === sessionId
+      ? this.loadedModelControl.configId
+      : undefined;
   }
 
   hasActivePrompt(sessionId?: string): boolean {
@@ -1322,6 +1329,7 @@ export class AcpClient {
     this.loadedSessionId = result.sessionId;
     const configOptions = normalizeResponseConfigOptions(result);
     const models = modelStateFromSessionResponse({ configOptions, response: result });
+    this.loadedModelControl = { sessionId: result.sessionId, configId: models?.configId };
     await this.captureAgentDescendants(this.agent);
 
     return {
@@ -1377,6 +1385,7 @@ export class AcpClient {
 
     this.loadedSessionId = sessionId;
     const result = toReconnectedSessionResult(response);
+    this.loadedModelControl = { sessionId, configId: result.models?.configId };
     await this.captureAgentDescendants(this.agent);
     return result;
   }
@@ -1413,6 +1422,7 @@ export class AcpClient {
 
     this.loadedSessionId = sessionId;
     const result = toReconnectedSessionResult(response);
+    this.loadedModelControl = { sessionId, configId: result.models?.configId };
     await this.captureAgentDescendants(this.agent);
     return result;
   }

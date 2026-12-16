@@ -97,6 +97,7 @@ export type QueueOwnerControlMethods = {
     configId: string,
     value: string,
     deadline?: QueueControlDeadline,
+    normalizeModelSelector?: boolean,
   ) => Promise<SetSessionConfigOptionResponse>;
 };
 

@@ -634,6 +634,7 @@ async function submitSetConfigOptionToQueueOwner(
   value: string,
   timeoutMs?: number,
   assertDispatch?: () => void,
+  normalizeModelSelector?: boolean,
 ): Promise<SetSessionConfigOptionResponse | undefined> {
   const request: QueueSetConfigOptionRequest = {
     type: "set_config_option",
@@ -642,6 +643,7 @@ async function submitSetConfigOptionToQueueOwner(
     configId,
     value,
     timeoutMs,
+    ...(normalizeModelSelector ? { normalizeModelSelector: true } : {}),
   };
   const response = await submitControlToQueueOwner(
     owner,
@@ -874,6 +876,7 @@ export async function trySetConfigOptionOnRunningOwner(
   timeoutMs: number | undefined,
   verbose: boolean | undefined,
   assertDispatch?: () => void,
+  normalizeModelSelector?: boolean,
 ): Promise<OwnerControlResult<SetSessionConfigOptionResponse> | undefined> {
   return await tryControlOnRunningOwner({
     sessionId,
@@ -883,7 +886,14 @@ export async function trySetConfigOptionOnRunningOwner(
     submit: (owner) =>
       withOwnerControlPersistence(
         owner,
-        submitSetConfigOptionToQueueOwner(owner, configId, value, timeoutMs, assertDispatch),
+        submitSetConfigOptionToQueueOwner(
+          owner,
+          configId,
+          value,
+          timeoutMs,
+          assertDispatch,
+          normalizeModelSelector,
+        ),
       ),
   });
 }

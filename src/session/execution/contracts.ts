@@ -171,6 +171,7 @@ export type SessionSetConfigOptionOptions = {
   sessionId: string;
   configId: string;
   value: string;
+  normalizeModelSelector?: boolean;
 } & SessionConnectionOptions;
 
 export type SessionCreateWithClientResult = {
