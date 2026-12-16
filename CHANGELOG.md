@@ -10,6 +10,7 @@ Repo: https://github.com/openclaw/acpx
 
 - Embedded runtime: hosts can supply a local process launcher for ACP agents, compatibility probes, and terminals without changing standalone launches. Thanks @alexph-dev.
 - CLI: add `acpx <agent> steer [-s <name>] "text"`, which adds text to the running turn through the queue owner for agents advertising `_session/steering`, and exits `1` without sending anything for other agents or when no turn is running.
+- Pi: update the built-in pi-acp adapter. `acpx pi steer` now adds text to a running pi turn, and failed pi turns, including missing authentication, end with an error instead of an empty reply. Sessions saved under the previous default command keep working.
 
 ## 0.26.0 - 2026-12-14
 

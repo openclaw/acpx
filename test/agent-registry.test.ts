@@ -218,7 +218,7 @@ test("npm-backed built-ins use current adapter package ranges", () => {
     AGENT_REGISTRY.codex,
     "npx -y --package=@agentclientprotocol/codex-acp@^1.1.5 -- codex-acp",
   );
-  assert.equal(AGENT_REGISTRY.pi, "npx --package=pi-acp@^0.0.33 -- pi-acp");
+  assert.equal(AGENT_REGISTRY.pi, "npx --package=pi-acp@^0.0.36 -- pi-acp");
 });
 
 test("resolveInstalledBuiltInAgentLaunch uses a locally installed adapter when available", (t) => {
@@ -319,7 +319,7 @@ test("built-in npx fallbacks name the adapter package and binary when the npm br
     Object.entries(AGENT_ARGV_REGISTRY).filter(([, argv]) => argv[0] === "npx"),
   );
   assert.deepEqual(npxFallbacks, {
-    pi: ["npx", "--package=pi-acp@^0.0.33", "--", "pi-acp"],
+    pi: ["npx", "--package=pi-acp@^0.0.36", "--", "pi-acp"],
     codex: ["npx", "-y", "--package=@agentclientprotocol/codex-acp@^1.1.5", "--", "codex-acp"],
     claude: [
       "npx",
@@ -469,7 +469,7 @@ test("public inspection refreshes plugin-local adapter readiness when its entryp
   const bin = path.join(temp, "adapter.js");
   fs.writeFileSync(
     path.join(temp, "package.json"),
-    JSON.stringify({ name: "pi-acp", version: "0.0.33", bin: { "pi-acp": "adapter.js" } }),
+    JSON.stringify({ name: "pi-acp", version: "0.0.36", bin: { "pi-acp": "adapter.js" } }),
   );
   fs.writeFileSync(bin, "");
   const registry = createAgentRegistry({

@@ -184,6 +184,11 @@ test("parseSessionRecord migrates records saved under earlier built-in commands"
     ["npx pi-acp@^0.0.31", ["npx", "pi-acp@^0.0.31"], "pi"],
     ["npx pi-acp@^0.0.33", ["npx", "pi-acp@^0.0.33"], "pi"],
     [
+      "npx --package=pi-acp@^0.0.33 -- pi-acp",
+      ["npx", "--package=pi-acp@^0.0.33", "--", "pi-acp"],
+      "pi",
+    ],
+    [
       "npx -y @agentclientprotocol/codex-acp@^1.1.5",
       ["npx", "-y", "@agentclientprotocol/codex-acp@^1.1.5"],
       "codex",
