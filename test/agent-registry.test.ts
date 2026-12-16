@@ -205,10 +205,10 @@ test("default agent is codex", () => {
 });
 
 test("claude built-in uses the current ACP adapter package range", () => {
-  assert.equal(BUILT_IN_AGENT_PACKAGES.claude.packageRange, "^0.95.0");
+  assert.equal(BUILT_IN_AGENT_PACKAGES.claude.packageRange, "^0.100.0");
   assert.equal(
     AGENT_REGISTRY.claude,
-    "npx -y --package=@agentclientprotocol/claude-agent-acp@^0.95.0 -- claude-agent-acp",
+    "npx -y --package=@agentclientprotocol/claude-agent-acp@^0.100.0 -- claude-agent-acp",
   );
 });
 
@@ -324,7 +324,7 @@ test("built-in npx fallbacks name the adapter package and binary when the npm br
     claude: [
       "npx",
       "-y",
-      "--package=@agentclientprotocol/claude-agent-acp@^0.95.0",
+      "--package=@agentclientprotocol/claude-agent-acp@^0.100.0",
       "--",
       "claude-agent-acp",
     ],
@@ -338,7 +338,7 @@ test("resolveBuiltInAgentLaunch accepts the previous positional npx defaults", (
   const npmCliPath = path.join(os.tmpdir(), "acpx-test-positional-npm-cli.js");
   for (const [name, previousCommand] of [
     ["codex", "npx -y @agentclientprotocol/codex-acp@^2.14.1"],
-    ["claude", "npx -y @agentclientprotocol/claude-agent-acp@^0.95.0"],
+    ["claude", "npx -y @agentclientprotocol/claude-agent-acp@^0.100.0"],
   ] as const) {
     const launch = resolveBuiltInAgentLaunch(previousCommand, {
       execPath: "/tmp/node",

@@ -9,7 +9,7 @@ import { resolveInstalledExecutable } from "./spawn-command-options.js";
 const ACP_ADAPTER_PACKAGE_RANGES = {
   pi: "^0.0.36",
   codex: "^2.14.1",
-  claude: "^0.95.0",
+  claude: "^0.100.0",
   mux: "^0.32.5",
 } as const;
 
