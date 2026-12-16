@@ -7,7 +7,7 @@ import { resolveInstalledExecutable } from "./spawn-command-options.js";
 // Changing a range changes the built-in command saved in session records: add the
 // previous command to LEGACY_AGENT_COMMANDS in src/acp/builtin-command-migration.ts.
 const ACP_ADAPTER_PACKAGE_RANGES = {
-  pi: "^0.0.33",
+  pi: "^0.0.36",
   codex: "^1.1.5",
   claude: "^0.95.0",
   mux: "^0.28.0",

@@ -12,6 +12,7 @@ export const LEGACY_AGENT_COMMANDS: Readonly<Record<string, readonly string[]>> 
     "npx pi-acp@^0.0.26",
     "npx pi-acp@^0.0.31",
     "npx pi-acp@^0.0.33",
+    "npx --package=pi-acp@^0.0.33 -- pi-acp",
   ],
   codex: [
     "npx @zed-industries/codex-acp",
