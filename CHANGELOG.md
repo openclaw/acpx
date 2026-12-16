@@ -12,6 +12,7 @@ Repo: https://github.com/openclaw/acpx
 - CLI: add `acpx <agent> steer [-s <name>] "text"`, which adds text to the running turn through the queue owner for agents advertising `_session/steering`, and exits `1` without sending anything for other agents or when no turn is running.
 - Pi: update the built-in pi-acp adapter. `acpx pi steer` now adds text to a running pi turn, a turn whose provider request fails exits with that error instead of a successful `end_turn`, and thinking levels list only what the selected model supports. Sessions saved under the previous default command keep working. The adapter needs a current `pi` on `PATH`; update `pi` if `acpx pi` fails to start.
 - Embedded runtime: ACP types in the `acpx/runtime` API (such as `InitializeResponse`, `SessionNotification` and `ToolCallContent`) now come from `@agentclientprotocol/sdk` 2.x (`@agentclientprotocol/sdk/unstable`, the full ACP v1 schema). Hosts that type their own values against these should import from `@agentclientprotocol/sdk/unstable` 2.x; the 2.x root entrypoint exposes only the stable schema, and its narrower unions may not match. The ACP wire protocol is unchanged.
+- Mux: update the built-in mux adapter. Mux is now published as Xum behind the same `mux` package and command; on first start it moves `~/.mux` to `~/.xum`, and sessions saved by earlier mux releases still load. New sessions default to the newer Claude model and the `low` thinking level. Sessions saved under the previous default command keep working.
 
 ## 0.26.0 - 2026-12-14
 

@@ -7,6 +7,6 @@
 
 `acpx mux` starts coder/mux through its ACP stdio bridge (`mux acp`). `mux acp` auto-starts an in-process mux server, so a separate `mux server` is not required.
 
-Mux is now published as Xum. The `mux` npm package and `mux` command forward to Xum, which moves existing `~/.mux` data to `~/.xum` on first start and keeps reading `MUX_*` environment variables.
+Mux is now published as Xum. The `mux` npm package and `mux` command forward to Xum. On first start it moves `~/.mux` to `~/.xum` and links `~/.mux` to it, so sessions saved by earlier mux releases still load. A session that was never prompted is not saved and cannot be loaded later.
 
 Configure at least one model provider before prompting (for example `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`); see https://mux.coder.com/config/providers. When using direct provider keys, make sure mux route priority includes `direct` before providers you have not authenticated. To target a remote mux server, override the command with `mux acp --server-url <url> --auth-token <token>` (or set `XUM_SERVER_URL` / `XUM_SERVER_AUTH_TOKEN`; the `MUX_*` names still work).
