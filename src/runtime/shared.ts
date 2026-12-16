@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { normalizeAgentCommandInput } from "../acp/client-process.js";
 import { normalizeOutputError } from "../acp/error-normalization.js";
 import { createAgentRegistry, type AcpAgentRegistry } from "../agent-registry.js";

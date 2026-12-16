@@ -1,4 +1,4 @@
-import type { ClientCapabilities } from "@agentclientprotocol/sdk";
+import type { ClientCapabilities } from "@agentclientprotocol/sdk/unstable";
 import type { AcpElicitationMode } from "../types.js";
 import { getAcpxVersion } from "../version.js";
 

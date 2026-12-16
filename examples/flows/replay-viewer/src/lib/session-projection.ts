@@ -1,4 +1,4 @@
-import type { SessionNotification } from "@agentclientprotocol/sdk";
+import type { SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import { extractSessionUpdateNotification } from "../../../../../src/acp/jsonrpc.js";
 import { isPromptInput, type PromptInput } from "../../../../../src/prompt-content.js";
 import {

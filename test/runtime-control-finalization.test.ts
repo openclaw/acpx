@@ -5,7 +5,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import type { SessionConfigOption, SessionNotification } from "@agentclientprotocol/sdk";
+import type { SessionConfigOption, SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import {
   AcpxRuntime,
   createAcpRuntime,

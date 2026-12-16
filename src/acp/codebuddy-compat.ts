@@ -1,4 +1,4 @@
-import { methods, type AnyMessage } from "@agentclientprotocol/sdk";
+import { methods, type AnyMessage } from "@agentclientprotocol/sdk/unstable";
 
 const LEGACY_PERMISSION_KINDS = new Map([
   ["allow:allow_once", "allow_once"],

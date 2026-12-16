@@ -1,12 +1,15 @@
 import type {
-  ClientSideConnection,
   PromptRequest,
   PromptResponse,
   SessionNotification,
   Stream,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 
 type Message = Stream["writable"] extends WritableStream<infer Value> ? Value : never;
+
+export type PromptSender = {
+  prompt(params: PromptRequest): Promise<PromptResponse>;
+};
 
 export type PromptObservation = {
   sessionId: unknown;
@@ -45,7 +48,7 @@ export class PromptObservations {
   }
 
   dispatch(
-    connection: Pick<ClientSideConnection, "prompt">,
+    connection: PromptSender,
     params: PromptRequest,
   ): ObservedPrompt {
     const observation: PromptObservation = { sessionId: params.sessionId, ambiguous: false };

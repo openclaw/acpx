@@ -7,7 +7,7 @@ import type {
   ToolCallLocation,
   ToolCallStatus,
   ToolCallUpdate,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import {
   extractSessionUpdateNotification,
   parseJsonRpcErrorMessage,

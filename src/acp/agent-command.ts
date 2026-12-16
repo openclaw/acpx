@@ -1,4 +1,4 @@
-import type { AgentCapabilities } from "@agentclientprotocol/sdk";
+import type { AgentCapabilities } from "@agentclientprotocol/sdk/unstable";
 import { CopilotAcpUnsupportedError } from "../errors.js";
 import { readWindowsEnvValue, resolveWindowsExecutablePath } from "../spawn-command-options.js";
 import { type AcpClientOptions } from "../types.js";

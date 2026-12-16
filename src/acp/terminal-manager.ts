@@ -14,7 +14,7 @@ import type {
   TerminalOutputResponse,
   WaitForTerminalExitRequest,
   WaitForTerminalExitResponse,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import { assertControlAuthority, type AcpControlAuthority } from "../async-control.js";
 import {
   describeSpawnEnoent,

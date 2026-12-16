@@ -1,4 +1,4 @@
-import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { TimeoutError, type AcpControlAuthority } from "../../async-control.js";
 import { QueueConnectionError } from "../../errors.js";
 

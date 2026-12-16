@@ -13,8 +13,8 @@ import type {
   SetSessionConfigOptionResponse,
   StopReason,
   ToolKind,
-} from "@agentclientprotocol/sdk";
-export type { McpServer, SessionNotification } from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
+export type { McpServer, SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import type { PromptInput } from "./prompt-content.js";
 
 export type AcpPermissionRequest = {

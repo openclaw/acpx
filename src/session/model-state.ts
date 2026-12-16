@@ -1,4 +1,4 @@
-import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { modelStateFromConfigOptions, type SessionModelState } from "../acp/model-config-state.js";
 import type { SessionAcpxState } from "../types.js";
 

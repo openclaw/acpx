@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { SessionNotification, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import type { SessionNotification, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { normalizeAgentCommandInput } from "../../acp/client-process.js";
 import { AcpClient } from "../../acp/client.js";
 import { normalizeOutputError } from "../../acp/error-normalization.js";

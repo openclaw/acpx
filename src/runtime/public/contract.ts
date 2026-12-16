@@ -7,7 +7,7 @@ import type {
   ToolCallContent,
   ToolCallLocation,
   ToolKind,
-} from "@agentclientprotocol/sdk";
+} from "@agentclientprotocol/sdk/unstable";
 import type { SessionWatchEvent } from "../../session/journal.js";
 import type {
   AcpClientOptions,

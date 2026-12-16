@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { McpServer } from "@agentclientprotocol/sdk";
+import type { McpServer } from "@agentclientprotocol/sdk/unstable";
 import { parseMcpServers } from "../src/mcp-servers.js";
 import { parseQueueOwnerPayload } from "../src/session/queue/owner-input.js";
 

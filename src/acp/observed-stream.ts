@@ -1,4 +1,4 @@
-import { methods, type AnyMessage, type JsonRpcId } from "@agentclientprotocol/sdk";
+import { methods, type AnyMessage, type JsonRpcId } from "@agentclientprotocol/sdk/unstable";
 import type { AcpMessageDirection } from "../types.js";
 import { isSessionUpdateNotification } from "./jsonrpc.js";
 

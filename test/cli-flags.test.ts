@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ListSessionsRequest } from "@agentclientprotocol/sdk";
+import type { ListSessionsRequest } from "@agentclientprotocol/sdk/unstable";
 import { Command, InvalidArgumentError } from "commander";
 import { AcpClient } from "../src/acp/client.js";
 import { registerSessionsCommand } from "../src/cli/command-registration.js";
