@@ -996,8 +996,8 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           promptRecorded: true,
           activeController,
           authority: { signal: options.ownedSignal },
-          onClientAvailable: (controller) => {
-            options.onClientAvailable?.(controller);
+          onClientAvailable: () => {
+            options.onClientAvailable?.(activeController);
             notifiedClientAvailable = true;
           },
           onConnectedRecord: (connectedRecord) => {

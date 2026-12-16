@@ -157,6 +157,7 @@ test("QueueOwnerTurnController steers only a running turn that is not cancelling
   const notActive = { detailCode: "ACP_TURN_NOT_ACTIVE" };
   const activeController = makeActiveController({
     hasActivePrompt: () => true,
+    requestCancelActivePrompt: async () => true,
     steerActivePrompt: async (_prompt, requestId) => {
       steered.push(requestId);
     },
