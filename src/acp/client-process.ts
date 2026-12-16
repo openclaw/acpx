@@ -55,12 +55,9 @@ export async function runTimedExecFile(
         return;
       }
       settled = true;
-      const killed = child.kill("SIGKILL");
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      child.unref();
+      const { killed, errorOptions } = releaseTimedOutChild(child);
       reject(
-        Object.assign(new Error(`${command} timed out after ${timeoutMs}ms`), {
+        Object.assign(new Error(`${command} timed out after ${timeoutMs}ms`, errorOptions), {
           code: "ETIMEDOUT",
           killed,
           signal: "SIGKILL" as const,
@@ -68,6 +65,45 @@ export async function runTimedExecFile(
       );
     }, timeoutMs);
   });
+}
+
+// The deadline has already claimed the promise, so a throw here would leave it
+// pending forever. Run every step and report unexpected failures as the cause.
+function releaseTimedOutChild(child: ChildProcess): {
+  killed: boolean;
+  errorOptions?: ErrorOptions;
+} {
+  let killed = false;
+  const errors: unknown[] = [];
+  const steps = [
+    () => {
+      killed = child.kill("SIGKILL");
+    },
+    () => child.stdout?.destroy(),
+    () => child.stderr?.destroy(),
+    () => child.unref(),
+  ];
+  for (const step of steps) {
+    try {
+      step();
+    } catch (error) {
+      if (!isReleasedChildHandle(error)) {
+        errors.push(error);
+      }
+    }
+  }
+  if (errors.length === 0) {
+    return { killed };
+  }
+  const cause =
+    errors.length === 1 ? errors[0] : new AggregateError(errors, "Timeout cleanup failed");
+  return { killed, errorOptions: { cause } };
+}
+
+// Deno's node:child_process throws BadResource from unref() once the runtime has
+// reaped the child but before its exit reaches JavaScript; nothing is left to release.
+function isReleasedChildHandle(error: unknown): boolean {
+  return error instanceof Error && error.name === "BadResource";
 }
 
 export type CommandParts = {
