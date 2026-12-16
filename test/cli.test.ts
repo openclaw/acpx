@@ -2834,7 +2834,7 @@ test("set normalizes a padded value for a model control whose id is not model", 
   });
 });
 
-test("set retries a padded selector once when the record has no catalog", async () => {
+test("set trims a padded selector once after load when the record has no catalog", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
     await fs.mkdir(cwd, { recursive: true });
@@ -2868,7 +2868,10 @@ test("set retries a padded selector once when the record has no catalog", async 
     const setRequests = (await readRecordedRequests(requestLog)).filter(
       (request) => request.method === "session/set_config_option",
     );
-    assert.equal(setRequests.at(-1)?.params?.value, "smart-model");
+    assert.deepEqual(
+      setRequests.map((request) => request.params?.value),
+      ["smart-model"],
+    );
   });
 });
 test("set rejects a whitespace-only value before connecting", async () => {

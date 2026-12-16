@@ -148,7 +148,11 @@ export async function setSessionModel(
 
 /** Owner-only counterpart of {@link setSessionMode} for the config option control. */
 export async function setSessionConfigOptionOnOwner(
-  options: SessionControlOwnerOptions & { configId: string; value: string },
+  options: SessionControlOwnerOptions & {
+    configId: string;
+    value: string;
+    normalizeModelSelector?: boolean;
+  },
 ): Promise<SessionSetConfigOptionResult | undefined> {
   const ownerResponse = await trySetConfigOptionOnRunningOwner(
     options.sessionId,
@@ -157,6 +161,7 @@ export async function setSessionConfigOptionOnOwner(
     options.timeoutMs,
     options.verbose,
     options.assertDispatch,
+    options.normalizeModelSelector,
   );
   if (!ownerResponse) {
     return undefined;

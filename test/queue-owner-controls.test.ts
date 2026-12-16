@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
@@ -20,11 +21,12 @@ import { makeSessionRecord, withTempHome, writeSessionRecordFile } from "./runti
 const AGENT = `
 import fs from 'node:fs';
 import readline from 'node:readline';
-const [logPath, releasePath] = process.argv.slice(2);
+const [logPath, releasePath, modelKey = 'model'] = process.argv.slice(2);
+const models = ['default-model','smart-model','slow-model'];
 let mode = 'auto', model = 'default-model', effort = 'medium';
 const send = value => process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\\n');
 const options = () => [
-  {id:'model', name:'Model', category:'model', type:'select', currentValue:model, options:['default-model','smart-model','slow-model'].map(value=>({value,name:value}))},
+  {id:modelKey, name:'Model', category:'model', type:'select', currentValue:model, options:models.map(value=>({value,name:value}))},
   {id:'effort', name:'Effort', type:'select', currentValue:effort, options:['medium','high'].map(value=>({value,name:value}))},
 ];
 readline.createInterface({input:process.stdin}).on('line', line => {
@@ -37,7 +39,10 @@ readline.createInterface({input:process.stdin}).on('line', line => {
   else if(method==='session/set_mode'){mode=params.modeId;reply({});}
   else if(method==='session/set_config_option'){
     if(params.value==='slow-model') return;
-    if(params.configId==='model')model=params.value;
+    if(params.configId===modelKey){
+      if(!models.includes(params.value)) return send({id,error:{code:-32602,message:'Invalid params: unadvertised model'}});
+      model=params.value;
+    }
     else if(params.configId==='effort')effort=params.value;
     reply({configOptions:options()});
   }else if(method==='session/prompt'){
@@ -50,6 +55,8 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 `;
 
 type BackendState = { pid: number; mode: string; model: string; effort: string };
+
+const CLI_PATH = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 
 test(
   "a timed-out prompt model request retires the adapter before the next turn",
@@ -292,3 +299,105 @@ test(
     });
   },
 );
+
+function runCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [CLI_PATH, ...args],
+      { timeout: 20_000 },
+      (error, stdout, stderr) => {
+        resolve({
+          code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+          stdout,
+          stderr,
+        });
+      },
+    );
+  });
+}
+
+for (const state of ["idle", "active"] as const) {
+  test(
+    `CLI set trims a padded model selector on a ${state} owner whose record lost its catalog`,
+    { timeout: 30_000 },
+    async () => {
+      await withTempHome("acpx-owner-padded-model-", async (home) => {
+        const agent = path.join(home, "agent.mjs"),
+          log = path.join(home, "wire.jsonl"),
+          release = path.join(home, "release");
+        await fs.writeFile(agent, AGENT);
+        const agentCommand = [process.execPath, agent, log, release, "llm"].join(" ");
+        await fs.mkdir(path.join(home, ".acpx"), { recursive: true });
+        await fs.writeFile(
+          path.join(home, ".acpx", "config.json"),
+          JSON.stringify({ agents: { codex: { command: agentCommand } } }),
+        );
+        const record = makeSessionRecord({
+          acpxRecordId: "padded-model",
+          acpSessionId: "saved-provider",
+          cwd: home,
+          agentCommand,
+        });
+        await writeSessionRecordFile(home, record);
+        let started!: () => void;
+        const ready = new Promise<void>((resolve) => {
+          started = resolve;
+        });
+        const prompt = sendSession({
+          sessionId: record.acpxRecordId,
+          prompt: [{ type: "text", text: state === "active" ? "hold" : "state" }],
+          permissionMode: "deny-all",
+          ttlMs: 60_000,
+          queueOwnerArgs: [CLI_PATH, "__queue-owner"],
+          timeoutMs: 10_000,
+          outputFormatter: capture([]),
+          onPromptStarted: started,
+        });
+        void prompt.catch(() => {});
+        try {
+          await (state === "active" ? withTimeout(Promise.race([ready, prompt]), 5_000) : prompt);
+          const stored = await resolveSessionRecord(record.acpxRecordId);
+          for (const key of [
+            "config_options",
+            "available_models",
+            "available_model_names",
+            "current_model_id",
+            "model_control",
+          ] as const) {
+            delete stored.acpx?.[key];
+          }
+          await writeSessionRecordFile(home, stored);
+
+          const result = await runCli([
+            "--cwd",
+            home,
+            "--format",
+            "json",
+            "codex",
+            "set",
+            "-s",
+            record.acpxRecordId,
+            "llm",
+            " smart-model ",
+          ]);
+          assert.equal(result.code, 0, result.stdout + result.stderr);
+          assert.match(result.stdout, /"value":"smart-model"/);
+        } finally {
+          await fs.writeFile(release, "go");
+          await prompt.catch(() => {});
+          await closeSession(record.acpxRecordId);
+        }
+        const sets = (await fs.readFile(log, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as { method?: string; params?: { value?: string } })
+          .filter((request) => request.method === "session/set_config_option");
+        assert.deepEqual(
+          sets.map((request) => request.params?.value),
+          ["smart-model"],
+        );
+      });
+    },
+  );
+}

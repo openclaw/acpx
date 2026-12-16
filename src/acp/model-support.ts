@@ -165,6 +165,17 @@ export function resolveRequestedConfigOption(params: {
   };
 }
 
+export function modelSelectorValue(params: {
+  configId: string;
+  value: string;
+  modelConfigId: string | undefined;
+  normalizeModelSelector?: boolean;
+}): string {
+  return params.normalizeModelSelector && params.modelConfigId === params.configId
+    ? params.value.trim()
+    : params.value;
+}
+
 function isCursorAcpCommandForModelAlias(agentCommand: string | undefined): boolean {
   if (!agentCommand) {
     return false;
