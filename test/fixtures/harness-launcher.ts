@@ -57,6 +57,7 @@ function mockArguments(): string[] {
   // These literals are independent of the production registry under test.
   switch (harness) {
     case "ante":
+    case "areal":
     case "cursor-agent":
     case "goose":
     case "opencode":

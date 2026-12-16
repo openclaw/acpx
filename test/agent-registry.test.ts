@@ -90,6 +90,12 @@ test("antigravity uses the official ACP runtime and platform launch arguments", 
   );
 });
 
+test("areal starts the AReaL Harness ACP server and respects explicit overrides", () => {
+  assert.deepEqual(AGENT_ARGV_REGISTRY.areal, ["areal", "acp"]);
+  assert.equal(resolveAgentCommand("areal"), "areal acp");
+  assert.equal(resolveAgentCommand("areal", { areal: "areal" }), "areal");
+});
+
 test("resolveAgentCommand maps factory droid aliases to the droid command", () => {
   assert.equal(resolveAgentCommand("factory-droid"), AGENT_REGISTRY.droid);
   assert.equal(resolveAgentCommand("factorydroid"), AGENT_REGISTRY.droid);
@@ -175,6 +181,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
   assert.deepEqual(agents.slice(7), [
     "ante",
     "antigravity",
+    "areal",
     "deepseek-harness",
     "devin",
     "droid",

@@ -1287,20 +1287,22 @@ test("integration: built-in vibe agent launches its native ACP server", async ()
   });
 });
 
-test("integration: built-in goose agent launches its native ACP server", async () => {
-  await withTempHome(async (homeDir) => {
-    const binDir = path.join(homeDir, "goose bin");
-    await fs.mkdir(binDir);
-    await writeFakeHarnessAgent(binDir, "goose");
-    const result = await runCli(
-      ["--approve-all", "--cwd", homeDir, "--format", "quiet", "goose", "exec", "echo hello"],
-      homeDir,
-      { env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}` } },
-    );
-    assert.equal(result.code, 0, result.stderr);
-    assert.equal(result.stdout.trim(), "hello");
+for (const agent of ["areal", "goose"] as const) {
+  test(`integration: built-in ${agent} agent launches its native ACP server`, async () => {
+    await withTempHome(async (homeDir) => {
+      const binDir = path.join(homeDir, `${agent} bin`);
+      await fs.mkdir(binDir);
+      await writeFakeHarnessAgent(binDir, agent);
+      const result = await runCli(
+        ["--approve-all", "--cwd", homeDir, "--format", "quiet", agent, "exec", "echo hello"],
+        homeDir,
+        { env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}` } },
+      );
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "hello");
+    });
   });
-});
+}
 
 for (const installed of [true, false]) {
   const launch = installed ? "the installed CLI" : "npx without an installed CLI";
@@ -6438,6 +6440,7 @@ async function writeFakeHarnessAgent(
   binDir: string,
   name:
     | "ante"
+    | "areal"
     | "cursor-agent"
     | "dsh"
     | "droid"
