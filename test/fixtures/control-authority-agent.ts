@@ -272,8 +272,11 @@ const app = agent()
     },
   )
   .onRequest("*", async ({ method, params }) => {
+    if (method !== "session/set_model") {
+      throw RequestError.methodNotFound(method);
+    }
     const modelId = (params as Record<string, unknown> | undefined)?.modelId;
-    if (method !== "session/set_model" || typeof modelId !== "string") {
+    if (typeof modelId !== "string") {
       throw new Error("Unsupported control request");
     }
     await control("session/set_model", modelId, () => {

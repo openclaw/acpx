@@ -11,7 +11,7 @@ Repo: https://github.com/openclaw/acpx
 - Embedded runtime: hosts can supply a local process launcher for ACP agents, compatibility probes, and terminals without changing standalone launches. Thanks @alexph-dev.
 - CLI: add `acpx <agent> steer [-s <name>] "text"`, which adds text to the running turn through the queue owner for agents advertising `_session/steering`, and exits `1` without sending anything for other agents or when no turn is running.
 - Pi: update the built-in pi-acp adapter. `acpx pi steer` now adds text to a running pi turn, a turn whose provider request fails exits with that error instead of a successful `end_turn`, and thinking levels list only what the selected model supports. Sessions saved under the previous default command keep working. The adapter needs a current `pi` on `PATH`; update `pi` if `acpx pi` fails to start.
-- Embedded runtime: ACP types in the `acpx/runtime` API (such as `InitializeResponse`, `SessionNotification` and `ToolCallContent`) now come from `@agentclientprotocol/sdk` 2.x (`@agentclientprotocol/sdk/unstable`, the full ACP v1 schema). Hosts that pass their own SDK types into the runtime should use the same SDK major. The ACP wire protocol is unchanged.
+- Embedded runtime: ACP types in the `acpx/runtime` API (such as `InitializeResponse`, `SessionNotification` and `ToolCallContent`) now come from `@agentclientprotocol/sdk` 2.x (`@agentclientprotocol/sdk/unstable`, the full ACP v1 schema). Hosts that type their own values against these should import from `@agentclientprotocol/sdk/unstable` 2.x; the 2.x root entrypoint exposes only the stable schema, and its narrower unions may not match. The ACP wire protocol is unchanged.
 
 ## 0.26.0 - 2026-12-14
 

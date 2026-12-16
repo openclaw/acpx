@@ -19,7 +19,7 @@ The CLI never scrapes terminal text from an interactive UI. It talks structured 
 
 - `src/cli.ts`: CLI entrypoint.
 - `src/cli-core.ts`: top-level command wiring, output policy selection, and error emission.
-- `src/acp/client.ts`: ACP transport and protocol methods. Spawns the adapter process and connects with `ClientSideConnection` + `ndJsonStream`.
+- `src/acp/client.ts`: ACP transport and protocol methods. Spawns the adapter process and connects with the ACP SDK `client()` app over `ndJsonStream`.
 - `src/session/session.ts`: session persistence, resume/create logic, queue ownership, soft-close lifecycle, timeout/interrupt handling, and cleanup.
 - `src/permissions.ts`: permission policy (`approve-all`, `approve-reads`, `deny-all`) and interactive fallback.
 - `src/cli/output/output.ts`: streaming text/json/quiet output formatters.
