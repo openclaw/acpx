@@ -52,7 +52,11 @@ export const LEGACY_AGENT_COMMANDS: Readonly<Record<string, readonly string[]>> 
   gemini: ["gemini", "gemini --experimental-acp"],
   kilocode: ["npx -y @kilocode/cli acp"],
   kiro: ["kiro-cli acp"],
-  mux: ["npx -y mux@^0.27.0 acp", "npx -y mux@^0.28.0 acp"],
+  mux: [
+    "npx -y mux@^0.27.0 acp",
+    "npx -y mux@^0.28.0 acp",
+    "npx -y --package=mux@^0.28.0 -- mux acp",
+  ],
   opencode: ["npx opencode-ai", "npx -y opencode-ai acp"],
 };
 
