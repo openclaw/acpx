@@ -803,7 +803,7 @@ async function replaySessionPreferences(
   }
 
   params.record.acpSessionId = params.sessionId;
-  reconcileAgentSessionId(params.record, params.pendingAgentSessionId);
+  params.record.agentSessionId = params.pendingAgentSessionId;
   return { modelReplay, configReplay, modeMetadata };
 }
 
@@ -815,7 +815,7 @@ function settleFailedReplay(
   if (replay.isAuthorityFailure(error) && replay.acknowledged) {
     // Earlier replies already changed the agent; retain their accepted state.
     params.record.acpSessionId = params.sessionId;
-    reconcileAgentSessionId(params.record, params.pendingAgentSessionId);
+    params.record.agentSessionId = params.pendingAgentSessionId;
   } else {
     restoreOriginalSessionState({
       record: params.record,
