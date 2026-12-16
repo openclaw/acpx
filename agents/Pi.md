@@ -13,9 +13,11 @@ ACPX update, update `pi` as well.
 
 ## Steering a running turn
 
-pi-acp advertises `_session/steering`, so `acpx pi steer "text"` adds text to the
-running turn; pi delivers it after the current tool calls finish. With no turn
-running, `steer` exits `1` with `ACP_TURN_NOT_ACTIVE` and sends nothing.
+The pi-acp release ACPX launches advertises `_session/steering`, so
+`acpx pi steer "text"` adds text to the running turn; pi delivers it after the current tool calls finish. With no turn
+running, `steer` exits `1` with `ACP_TURN_NOT_ACTIVE` and sends nothing. An older
+pi-acp installed for embedded inspection may not advertise it; `steer` then exits
+`1` with `ACP_STEERING_UNSUPPORTED`.
 
 ## Embedded inspection
 
