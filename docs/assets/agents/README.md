@@ -4,6 +4,7 @@ These 40 × 40 PNGs are resized from the sources below. A white background prese
 
 - LobeHub icons: copyright (c) 2023 LobeHub; [MIT license](LobeHub-MIT.txt).
 - Ante, fast-agent, Octomind, and ZeroClaw: upstream repositories use [Apache 2.0](Apache-2.0.txt).
+- Kit: copyright (c) 2026 Speakeasy; [MIT license](https://github.com/speakeasy-api/kit-paseo/blob/9a109c212095671c1ef2df702e47cbe48235cfb9/LICENSE).
 - Mux: upstream repository uses [AGPL 3.0](Mux-AGPL-3.0.txt).
 - Droid, fx, and iFlow: official site favicons; Mistral Vibe: official VS Code extension icon; no separate asset license is stated here.
 
@@ -25,6 +26,7 @@ These 40 × 40 PNGs are resized from the sources below. A white background prese
 | `kilocode`         | [Original](https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/kilocode.svg)          |
 | `kimi`             | [Original](https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/kimi-color.svg)        |
 | `kiro`             | [Original](https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/kiro-color.svg)        |
+| `kit`              | [Original](https://raw.githubusercontent.com/speakeasy-api/kit-paseo/9a109c212095671c1ef2df702e47cbe48235cfb9/icon.svg)                                   |
 | `mcode`            | [Original](https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/minimax-color.svg)     |
 | `opencode`         | [Original](https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/opencode.svg)          |
 | `pool`             | [Original](https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/poolside-color.svg)    |
