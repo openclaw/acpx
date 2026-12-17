@@ -94,6 +94,17 @@ test("slophammer config uses the published v0.3+ TypeScript schema", () => {
   assert.doesNotMatch(config, /mutation_targets/);
 });
 
+test("default package builds leave source maps opt-in", () => {
+  const { compilerOptions } = JSON.parse(readFileSync("tsconfig.json", "utf8"));
+  assert.ok(!compilerOptions.sourceMap);
+  assert.ok(!compilerOptions.declarationMap);
+  assert.ok(!compilerOptions.inlineSourceMap);
+  const { scripts } = readPackageJson();
+  for (const name of ["build", "build:quiet", "prepack"]) {
+    assert.doesNotMatch(scripts?.[name] ?? "", /--sourcemap\b/);
+  }
+});
+
 test("test scripts build packaged output before running package-bin smoke tests", () => {
   const pkg = readPackageJson();
 
