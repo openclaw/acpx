@@ -78,6 +78,7 @@ import {
   createDeferred,
   toPromptInput,
   legacyTerminalEventFromTurnResult,
+  selectedTurnFailureFacts,
   type Deferred,
 } from "./turn.js";
 
@@ -2032,6 +2033,7 @@ export class AcpRuntimeManager {
         ...(normalized.code ? { code: normalized.code } : {}),
         ...(normalized.detailCode ? { detailCode: normalized.detailCode } : {}),
         ...(normalized.retryable !== undefined ? { retryable: normalized.retryable } : {}),
+        ...selectedTurnFailureFacts(normalized),
       },
     };
   }
