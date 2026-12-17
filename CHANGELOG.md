@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Shrink the npm download by omitting source maps from the default build. Use `pnpm run build --sourcemap` for local JavaScript debugging. Thanks @vincentkoc.
+
 ## 0.27.0 - 2026-12-16
 
 **Highlights:** Newly bound ACP sessions can recover their first turn, the CLI can steer a running turn, and embedded hosts can launch agent processes themselves.

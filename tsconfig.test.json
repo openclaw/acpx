@@ -7,9 +7,7 @@
       "acpx/flows": ["./src/flows.ts"]
     },
     "allowJs": true,
-    "declaration": false,
-    "declarationMap": false,
-    "sourceMap": false
+    "declaration": false
   },
   "include": [
     "src/**/*.ts",
