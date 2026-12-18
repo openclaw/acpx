@@ -514,6 +514,40 @@ test("terminal host ceiling preserves the UTF-8 suffix across stdout and stderr"
   }
 });
 
+test("terminal output keeps split UTF-8 intact across wraps and repeated reads", async () => {
+  const manager = createManagerWithOutputCeiling("7");
+  try {
+    const sessionId = "session-1";
+    const { terminalId } = await manager.createTerminal({
+      sessionId,
+      command: process.execPath,
+      args: ["-e", "setInterval(() => {}, 1000)"],
+    });
+    const { stdout, stderr } = getManagedStdio(manager, terminalId);
+    const read = () => manager.terminalOutput({ sessionId, terminalId });
+    const initial = Buffer.from("abcde");
+    stdout.emit("data", initial);
+    initial.fill(0);
+    assert.equal((await read()).output, "abcde");
+
+    const emoji = Buffer.from("🙂");
+    stdout.emit("data", emoji.subarray(0, 2));
+    assert.equal((await read()).truncated, false);
+    stderr.emit("data", emoji.subarray(2));
+    const wrapped = await read();
+    assert.equal(wrapped.output, "cde🙂");
+    assert.equal(wrapped.truncated, true);
+    assert.deepEqual(await read(), wrapped);
+
+    stderr.emit("data", Buffer.from("12345"));
+    assert.equal((await read()).output, "12345");
+    stdout.emit("data", Buffer.from("abcdefghij"));
+    assert.equal((await read()).output, "defghij");
+  } finally {
+    await manager.shutdown();
+  }
+});
+
 const terminalUtf8Cases: Array<{
   name: string;
   limit: number;
