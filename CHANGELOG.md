@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.27.1 - 2026-12-18
+
+**Highlights:** acpx downloads are smaller, streaming terminal output requires less copying, and large queued prompts use less CPU.
+
 ### Changes
 
 - Shrink the npm download by omitting source maps from the default build. Use `pnpm run build --sourcemap` for local JavaScript debugging. Thanks @vincentkoc.
