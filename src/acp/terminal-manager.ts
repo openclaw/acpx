@@ -46,6 +46,7 @@ import {
   type InheritedEnvPolicy,
 } from "./inherited-env.js";
 import { ProcessDescendants } from "./process-descendants.js";
+import { TerminalOutput } from "./terminal-output.js";
 
 const DEFAULT_TERMINAL_OUTPUT_LIMIT_BYTES = 64 * 1024;
 const DEFAULT_KILL_GRACE_MS = 1_500;
@@ -57,9 +58,7 @@ type ManagedTerminal = {
   descendants?: ProcessDescendants;
   processGroupSnapshotPromise?: Promise<void>;
   processHelperTimeoutMs: number;
-  output: Buffer;
-  truncated: boolean;
-  outputByteLimit: number;
+  output: TerminalOutput;
   exitCode: number | null | undefined;
   signal: NodeJS.Signals | null | undefined;
   exitPromise: Promise<WaitForTerminalExitResponse>;
@@ -171,21 +170,6 @@ function createTerminalDescendants(
   return process.platform === "win32" && killProcessGroup
     ? undefined
     : new ProcessDescendants(proc, { ownProcessGroup: true });
-}
-
-function trimToUtf8Boundary(buffer: Buffer, limit: number): Buffer {
-  if (limit <= 0) {
-    return Buffer.alloc(0);
-  }
-  let start = Math.max(0, buffer.length - limit);
-  while (start < buffer.length && (buffer[start] & 0b1100_0000) === 0b1000_0000) {
-    start += 1;
-  }
-
-  if (start >= buffer.length) {
-    return Buffer.alloc(0);
-  }
-  return buffer.subarray(start);
 }
 
 async function defaultConfirmExecute(commandLine: string, signal?: AbortSignal): Promise<boolean> {
@@ -329,27 +313,11 @@ export class TerminalManager {
         descendantPids: new Set(),
         descendants: createTerminalDescendants(proc, spawnCommand.killProcessGroup),
         processHelperTimeoutMs: this.processHelperTimeoutMs,
-        output: Buffer.alloc(0),
-        truncated: false,
-        outputByteLimit,
+        output: new TerminalOutput(outputByteLimit),
         exitCode: undefined,
         signal: undefined,
         exitPromise,
         resolveExit,
-      };
-
-      const appendOutput = (chunk: Buffer | string): void => {
-        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        if (bytes.length === 0) {
-          return;
-        }
-
-        terminal.output = Buffer.concat([terminal.output, bytes]);
-        terminal.truncated ||= terminal.output.length > terminal.outputByteLimit;
-        // Later chunks can finish a code point whose prefix was already discarded.
-        if (terminal.truncated) {
-          terminal.output = trimToUtf8Boundary(terminal.output, terminal.outputByteLimit);
-        }
       };
 
       proc.once("exit", (exitCode, signal) => {
@@ -371,7 +339,7 @@ export class TerminalManager {
       const terminalId = randomUUID();
       this.terminals.set(terminalId, terminal);
       try {
-        attachTerminalOutput(proc, appendOutput);
+        attachTerminalOutput(proc, (chunk) => terminal.output.append(chunk));
         await terminal.descendants?.capture(terminal.processHelperTimeoutMs);
         assertControlAuthority(authority);
         assertCreationActive(creation);
@@ -422,8 +390,8 @@ export class TerminalManager {
     });
 
     return {
-      output: terminal.output.toString("utf8"),
-      truncated: terminal.truncated,
+      output: terminal.output.read(),
+      truncated: terminal.output.truncated,
       exitStatus: hasExitStatus
         ? {
             exitCode: terminal.exitCode ?? null,
@@ -517,7 +485,7 @@ export class TerminalManager {
       terminal.descendants?.retire();
       terminal.process.stdout?.destroy();
       terminal.process.stderr?.destroy();
-      terminal.output = Buffer.alloc(0);
+      terminal.output.clear();
       this.terminals.delete(params.terminalId);
 
       this.emitOperation({
