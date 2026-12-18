@@ -1,10 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  QueueRequestReader,
   assertQueueRequestSize,
   queueRequestByteLimit,
   queueRequestExceedsLimit,
 } from "../src/session/queue/request-limit.js";
+
+test("request lines count untrimmed UTF-8 bytes per line, including unfinished input", () => {
+  const lines: string[] = [];
+  const reader = new QueueRequestReader(7, (line) => lines.push(line));
+  assert.equal(reader.push(" \r\n é"), true);
+  assert.equal(reader.push("🌲\nsecond\r\né"), true);
+  assert.deepEqual(lines, ["é🌲", "second"]);
+  assert.equal(reader.push("🌲 "), true);
+  assert.equal(reader.push(" "), false);
+  assert.deepEqual(lines, ["é🌲", "second"]);
+});
+
+test("a complete oversized line stops delivery before later lines in the same read", () => {
+  const lines: string[] = [];
+  const reader = new QueueRequestReader(4, (line) => lines.push(line));
+  assert.equal(reader.push("ok\n é"), true);
+  assert.equal(reader.push("é\nnext\n"), false);
+  assert.deepEqual(lines, ["ok"]);
+});
+
+test("request lines survive thousands of small fragments and reset their byte count", () => {
+  const lines: string[] = [];
+  const value = "éabc".repeat(800);
+  const reader = new QueueRequestReader(Buffer.byteLength(value), (line) => lines.push(line));
+  for (const char of value) {
+    assert.equal(reader.push(char), true);
+  }
+  assert.deepEqual(lines, []);
+  assert.equal(reader.push("\nnext\n"), true);
+  assert.deepEqual(lines, [value, "next"]);
+});
 
 test("queue limits validate opt-in settings and count UTF-8 bytes", () => {
   assert.equal(queueRequestByteLimit("0"), undefined);
