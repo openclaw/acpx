@@ -177,16 +177,15 @@ test("SessionQueueOwner enqueues fire-and-forget prompts and rejects invalid own
       const promptSocket = await connectSocket(lease.socketPath);
       const promptLines = readline.createInterface({ input: promptSocket });
       const promptIterator = promptLines[Symbol.asyncIterator]();
-      promptSocket.write(
-        `${JSON.stringify({
-          type: "submit_prompt",
-          requestId: "req-submit",
-          ownerGeneration: lease.ownerGeneration,
-          message: "hello from queue",
-          permissionMode: "approve-reads",
-          waitForCompletion: false,
-        })}\n`,
-      );
+      const request = JSON.stringify({
+        type: "submit_prompt",
+        requestId: "req-submit",
+        ownerGeneration: lease.ownerGeneration,
+        message: "hello from queue",
+        permissionMode: "approve-reads",
+        waitForCompletion: false,
+      });
+      promptSocket.write(` \r\n${request}\n${request}\n`);
 
       const accepted = (await nextJsonLine(promptIterator)) as {
         type: string;

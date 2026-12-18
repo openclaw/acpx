@@ -16,7 +16,7 @@ import {
   type QueueOwnerMessage,
   type QueueRequest,
 } from "./messages.js";
-import { queueRequestByteLimit, queueRequestExceedsLimit } from "./request-limit.js";
+import { QueueRequestReader, queueRequestByteLimit } from "./request-limit.js";
 import { QueueOutputBudget, QueueSocketOutput } from "./socket-output.js";
 
 const QUEUE_SOCKET_DRAIN_TIMEOUT_MS = 1_000;
@@ -625,7 +625,6 @@ export class SessionQueueOwner {
       this.drainingSockets.delete(socket);
     });
 
-    let buffer = "";
     let handled = false;
 
     const processLine = (line: string): void => {
@@ -657,37 +656,15 @@ export class SessionQueueOwner {
       this.enqueuePromptRequest(socket, request);
     };
 
+    const reader = new QueueRequestReader(this.maxRequestBytes, processLine);
     socket.on("data", (chunk: string) => {
-      buffer += chunk;
-
-      let index = buffer.indexOf("\n");
-      while (index >= 0) {
-        const rawLine = buffer.slice(0, index);
-        if (this.rejectOversizedRequest(socket, rawLine)) {
-          return;
-        }
-        const line = rawLine.trim();
-        buffer = buffer.slice(index + 1);
-
-        if (line.length > 0) {
-          processLine(line);
-        }
-
-        index = buffer.indexOf("\n");
+      if (!reader.push(chunk)) {
+        socket.destroy();
       }
-      this.rejectOversizedRequest(socket, buffer);
     });
 
     socket.on("error", () => {
       // no-op: queue processing continues even if client disconnects
     });
-  }
-
-  private rejectOversizedRequest(socket: net.Socket, line: string): boolean {
-    if (!queueRequestExceedsLimit(line, this.maxRequestBytes)) {
-      return false;
-    }
-    socket.destroy();
-    return true;
   }
 }

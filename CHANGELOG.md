@@ -10,6 +10,7 @@ Repo: https://github.com/openclaw/acpx
 
 - Shrink the npm download by omitting source maps from the default build. Use `pnpm run build --sourcemap` for local JavaScript debugging. Thanks @vincentkoc.
 - Reduce copying when a terminal streams many small chunks of output. The byte limit and UTF-8 truncation behavior stay the same. Thanks @vincentkoc.
+- Spend less CPU receiving large queued prompts by scanning each socket fragment once. Configured limits still count UTF-8 bytes before trimming. Thanks @vincentkoc.
 
 ## 0.27.0 - 2026-12-16
 
