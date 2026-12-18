@@ -131,7 +131,7 @@ jobs:
             node_version: 24.22.3
             command: pnpm run test
           - name: Test (Node 26)
-            node_version: 26.13.1
+            node_version: 26.15.1
             command: pnpm run test
           - name: Mutation
             node_version: 22.23.5
