@@ -151,9 +151,14 @@ function parseCursor(recordId: string, cursor: string): number {
 
 type OpenSegment = { filePath: string; opened: OpenResult; identity: string };
 type JournalScan = { paths: string[]; holes?: ReadonlySet<string> };
+type PartialLine = {
+  readonly kind: "partial";
+  readonly bytes: Buffer;
+  readonly previous?: PartialLine;
+};
 type SegmentState = {
   offset: number;
-  pending: Buffer;
+  pending?: PartialLine | { kind: "unread"; bytes: Buffer };
   firstSequence?: number;
   sequence: number;
   messageSequence: number;
@@ -200,7 +205,22 @@ function sparseRotationHoles(indices: number[], present: Set<number>, saved: num
 }
 
 function emptySegment(): SegmentState {
-  return { offset: 0, pending: Buffer.alloc(0), sequence: 0, messageSequence: 0, requestId: null };
+  return { offset: 0, sequence: 0, messageSequence: 0, requestId: null };
+}
+
+function unreadPage(state: SegmentState): Buffer | undefined {
+  return state.pending?.kind === "unread" ? state.pending.bytes : undefined;
+}
+
+function completeLine(prefix: PartialLine | undefined, last: Buffer): Buffer {
+  if (!prefix) {
+    return last;
+  }
+  const parts = [last];
+  for (let part: PartialLine | undefined = prefix; part; part = part.previous) {
+    parts.push(part.bytes);
+  }
+  return Buffer.concat(parts.toReversed());
 }
 
 function retryableSnapshotError(error: unknown): boolean {
@@ -406,7 +426,7 @@ export class SessionJournalReader {
         requestId: tail.requestId,
         activeSize: active.offset,
         activeAnchored: active.firstSequence !== undefined,
-        activePartial: active.pending.length > 0,
+        activePartial: active.pending !== undefined,
       };
     });
   }
@@ -433,7 +453,7 @@ export class SessionJournalReader {
       let tail = emptySegment();
       let active = emptySegment();
       for (const segment of segments) {
-        // Pending buffers are replaced, never mutated, by readSegment.
+        // A failed snapshot can retry from the same immutable line prefix or unread page.
         const state = { ...(states.get(segment.identity) ?? emptySegment()) };
         await this.readSegment(
           segment.opened.handle,
@@ -471,7 +491,7 @@ export class SessionJournalReader {
           requestId: tail.requestId,
           activeSize: active.offset,
           activeAnchored: active.firstSequence !== undefined,
-          activePartial: active.pending.length > 0,
+          activePartial: active.pending !== undefined,
         },
       };
     }, signal);
@@ -500,9 +520,12 @@ export class SessionJournalReader {
       corrupt("Session journal was truncated while watching");
     }
     const buffer = Buffer.alloc(Math.min(64 * 1024, size - state.offset));
+    let chunk = unreadPage(state);
     for (;;) {
       signal?.throwIfAborted();
-      this.consumePending(state, page);
+      if (chunk) {
+        this.consumeChunk(chunk, state, page);
+      }
       if (pageFull(page) || state.offset >= size) {
         return;
       }
@@ -516,21 +539,30 @@ export class SessionJournalReader {
         corrupt("Session journal changed while reading");
       }
       state.offset += bytesRead;
-      state.pending = Buffer.concat([state.pending, buffer.subarray(0, bytesRead)]);
+      chunk = buffer.subarray(0, bytesRead);
     }
   }
 
-  private consumePending(state: SegmentState, page: JournalPage | undefined): void {
-    const pending = state.pending;
+  private consumeChunk(chunk: Buffer, state: SegmentState, page: JournalPage | undefined): void {
+    let prefix = state.pending?.kind === "partial" ? state.pending : undefined;
+    state.pending = undefined;
     let start = 0;
-    for (let end = pending.indexOf(10); end >= 0; end = pending.indexOf(10, start)) {
-      this.consumeLine(pending.subarray(start, end).toString("utf8"), state, page, end - start + 1);
+    for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, start)) {
+      const line = completeLine(prefix, chunk.subarray(start, end));
+      prefix = undefined;
+      this.consumeLine(line.toString("utf8"), state, page, line.length + 1);
       start = end + 1;
       if (pageFull(page)) {
         break;
       }
     }
-    state.pending = Buffer.from(pending.subarray(start));
+    if (start < chunk.length) {
+      const rest = chunk.subarray(start);
+      // A full page stops the read. Otherwise the next read can overwrite this buffer.
+      state.pending = pageFull(page)
+        ? { kind: "unread", bytes: rest }
+        : { kind: "partial", bytes: Buffer.from(rest), previous: prefix };
+    }
   }
 
   private consumeLine(
