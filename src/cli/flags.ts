@@ -260,12 +260,45 @@ export function parseDaysOlderThan(value: string): number {
 
 export function parsePruneBeforeDate(value: string): Date {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
+  if (Number.isNaN(date.getTime()) || !hasValidCalendarDate(value)) {
     throw new InvalidArgumentError(
       `--before must be a valid date (e.g. 2026-01-01 or 2026-01-01T00:00:00Z)`,
     );
   }
   return date;
+}
+
+function hasValidCalendarDate(value: string): boolean {
+  const components = extractNumericDateComponents(value.trim());
+  if (components === undefined) {
+    return true;
+  }
+  return isRealUtcCalendarDate(components.year, components.month, components.day);
+}
+
+function extractNumericDateComponents(
+  value: string,
+): { year: number; month: number; day: number } | undefined {
+  const ymd = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?!\d)/.exec(value);
+  if (ymd !== null) {
+    return { year: Number(ymd[1]), month: Number(ymd[3]), day: Number(ymd[4]) };
+  }
+  const mdy = /^(\d{1,2})([-/])(\d{1,2})\2(\d{4})(?!\d)/.exec(value);
+  if (mdy === null) {
+    return undefined;
+  }
+  return { year: Number(mdy[4]), month: Number(mdy[1]), day: Number(mdy[3]) };
+}
+
+function isRealUtcCalendarDate(year: number, month: number, day: number): boolean {
+  // Date.UTC maps years 0–99 onto 1900–1999; setUTCFullYear keeps the literal year.
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(year, month - 1, day);
+  return (
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month - 1 &&
+    calendar.getUTCDate() === day
+  );
 }
 
 export function parseAllowedTools(value: string): string[] {
