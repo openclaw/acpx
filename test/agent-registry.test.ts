@@ -148,6 +148,12 @@ test("pool built-in runs the Poolside ACP entrypoint", () => {
   assert.equal(resolveAgentCommand("pool"), "pool acp");
 });
 
+test("rovo built-in launches the Rovo CLI's native ACP server", () => {
+  assert.deepEqual(AGENT_ARGV_REGISTRY.rovo, ["rovo", "acp"]);
+  assert.equal(resolveAgentCommand("rovo"), "rovo acp");
+  assert.equal(resolveAgentCommand("rovo", { rovo: "custom-rovo acp" }), "custom-rovo acp");
+});
+
 test("vibe uses the dedicated Mistral Vibe ACP executable without arguments", () => {
   assert.deepEqual(AGENT_ARGV_REGISTRY.vibe, ["vibe-acp"]);
   assert.equal(resolveAgentCommand("vibe"), "vibe-acp");
@@ -194,6 +200,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "pool",
     "qoder",
     "qwen",
+    "rovo",
     "trae",
     "vibe",
     "zeroclaw",

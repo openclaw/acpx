@@ -30,6 +30,7 @@ Built-in agents:
 - `pool -> pool acp`
 - `qoder -> qodercli --acp`
 - `qwen -> qwen --acp`
+- `rovo -> rovo acp`
 - `trae -> traecli acp serve`
 - `vibe -> vibe-acp`
 - `zeroclaw -> zeroclaw acp`
@@ -64,6 +65,7 @@ Harness-specific docs in this directory:
 - [Pool](Pool.md): built-in `pool -> pool acp`
 - [Qoder](Qoder.md): built-in `qoder -> qodercli --acp`
 - [Qwen](Qwen.md): built-in `qwen -> qwen --acp`
+- [Rovo CLI](Rovo.md): built-in `rovo -> rovo acp`
 - [Trae](Trae.md): built-in `trae -> traecli acp serve`
 - [Mistral Vibe](Vibe.md): built-in `vibe -> vibe-acp`
 - [ZeroClaw](ZeroClaw.md): built-in `zeroclaw -> zeroclaw acp`
