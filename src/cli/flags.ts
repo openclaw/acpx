@@ -260,12 +260,28 @@ export function parseDaysOlderThan(value: string): number {
 
 export function parsePruneBeforeDate(value: string): Date {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
+  if (Number.isNaN(date.getTime()) || !hasValidCalendarDate(value)) {
     throw new InvalidArgumentError(
       `--before must be a valid date (e.g. 2026-01-01 or 2026-01-01T00:00:00Z)`,
     );
   }
   return date;
+}
+
+function hasValidCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (match === null) {
+    return true;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return (
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month - 1 &&
+    calendar.getUTCDate() === day
+  );
 }
 
 export function parseAllowedTools(value: string): string[] {

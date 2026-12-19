@@ -195,7 +195,32 @@ test("history and prune parsers validate positive numbers and dates", () => {
   assert.throws(() => parseDaysOlderThan("tomorrow"), /positive integer number of days/);
 
   assert.equal(parsePruneBeforeDate("2026-01-01").toISOString(), "2026-01-01T00:00:00.000Z");
+  assert.equal(parsePruneBeforeDate("2024-02-29").toISOString(), "2024-02-29T00:00:00.000Z");
+  assert.equal(
+    parsePruneBeforeDate("2026-01-01T00:00:00Z").toISOString(),
+    "2026-01-01T00:00:00.000Z",
+  );
+  assert.equal(
+    parsePruneBeforeDate("2026-01-01T12:00:00+02:00").toISOString(),
+    "2026-01-01T10:00:00.000Z",
+  );
+  assert.equal(
+    parsePruneBeforeDate("2026-01-01T12:00:00-05:00").toISOString(),
+    "2026-01-01T17:00:00.000Z",
+  );
   assert.throws(() => parsePruneBeforeDate("not-a-date"), /valid date/);
+});
+
+test("parsePruneBeforeDate rejects impossible calendar dates instead of rolling over", () => {
+  for (const value of [
+    "2026-02-30",
+    "2026-04-31",
+    "2025-02-29",
+    "2026-02-30T12:00:00Z",
+    "2026-02-30T12:00:00+02:00",
+  ]) {
+    assert.throws(() => parsePruneBeforeDate(value), /valid date/, value);
+  }
 });
 
 test("resolvePermissionMode rejects conflicting permission flags", () => {
