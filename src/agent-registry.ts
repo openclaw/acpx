@@ -132,6 +132,7 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   },
   kimi: { name: "Kimi Code", argv: ["kimi", "acp"] },
   kiro: { name: "Kiro", argv: ["kiro-cli-chat", "acp"] },
+  kit: { name: "Kit", argv: ["kit", "acp"] },
   mcode: { name: "MCode", argv: ["mcode", "acp"] },
   mux: {
     name: "Mux",

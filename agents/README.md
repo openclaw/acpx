@@ -23,6 +23,7 @@ Built-in agents:
 - `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
 - `kimi -> kimi acp`
 - `kiro -> kiro-cli-chat acp`
+- `kit -> kit acp`
 - `mcode -> mcode acp`
 - `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `octomind -> octomind acp developer:general`
@@ -57,6 +58,7 @@ Harness-specific docs in this directory:
 - [Kilocode](Kilocode.md): built-in `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
 - [Kimi](Kimi.md): built-in `kimi -> kimi acp`
 - [Kiro](Kiro.md): built-in `kiro -> kiro-cli-chat acp`
+- [Kit](Kit.md): built-in `kit -> kit acp`
 - [MCode](MCode.md): built-in `mcode -> mcode acp`
 - [Mux](Mux.md): built-in `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - [Octomind](Octomind.md): built-in `octomind -> octomind acp developer:general`
