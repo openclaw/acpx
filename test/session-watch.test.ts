@@ -751,28 +751,46 @@ test("bounded replay pages retain unread lines and omit events at or before a re
   });
 });
 
-test("incremental readers publish split UTF-8 records only after their terminating newline", async () => {
+test("incremental readers assemble a split UTF-8 record once, at its terminating newline", async (t) => {
   await withTempHome("acpx-watch-split-", async (home) => {
     const session = record(home);
     await writeSessionRecord(session);
     const writer = await SessionEventWriter.open(session);
     await writer.beginTurn("request");
     await writer.close();
-    const output = message("a 🦞 across reads");
+    const output = message(`${"x".repeat(512 * 1024)} 🦞 across reads`);
     const line = Buffer.from(`${JSON.stringify(output)}\n`);
     const split = line.indexOf(Buffer.from("🦞")) + 2;
     const filePath = sessionEventActivePath(session.acpxRecordId);
     const reader = new SessionJournalReader(session);
     await fs.appendFile(filePath, line.subarray(0, split));
+    const concat = t.mock.method(Buffer, "concat");
     assert.equal((await reader.read()).events.length, 1);
+    const idle = await reader.read();
+    assert.equal(idle.activePartial, true);
+    assert.deepEqual(idle.events, []);
     await fs.appendFile(filePath, line.subarray(split, -1));
     assert.equal((await reader.read()).events.length, 0);
-    await fs.appendFile(filePath, line.subarray(-1));
-    const completed = await reader.read();
+    const next = message("next");
+    await fs.appendFile(filePath, `\n${JSON.stringify(next)}\n`);
+    const completed = await reader.read(undefined, { maxBytes: line.length });
+    const largeJoins = concat.mock.calls.filter(
+      ({ result }) => (result?.length ?? 0) > line.length / 2,
+    );
+    assert.ok(largeJoins.length <= 1, "do not join the growing line on each read");
+    assert.equal(completed.hasMore, true);
+    assert.equal(completed.activePartial, true);
     assert.equal(completed.events.length, 1);
     assert.equal(completed.events[0].type, "message");
     if (completed.events[0].type === "message") {
       assert.deepEqual(completed.events[0].message, output);
     }
+    const remaining = await reader.read();
+    assert.equal(remaining.hasMore, false);
+    assert.equal(remaining.activePartial, false);
+    assert.deepEqual(
+      remaining.events.map((event) => event.type === "message" && event.message),
+      [next],
+    );
   });
 });
