@@ -2441,7 +2441,7 @@ test("AcpRuntimeManager preserves partial output but fails an unresolved timed-o
   ]);
   assert.deepEqual(result, {
     status: "failed",
-    error: { code: "TIMEOUT", message: "Timed out after 20ms" },
+    error: { code: "TIMEOUT", message: "Timed out after 20ms", origin: "runtime" },
   });
 });
 
@@ -4371,6 +4371,7 @@ test("AcpRuntimeManager surfaces normalized prompt failures", async () => {
       detailCode: "AGENT_DISCONNECTED",
       message: "prompt exploded",
       retryable: true,
+      origin: "acp",
     },
   });
   const legacyEvents = await collectEvents(
@@ -4642,6 +4643,7 @@ test(
           message:
             "Persistent ACP session stale-backend-session could not be resumed: saved session cannot be loaded",
           retryable: true,
+          origin: "acp",
         },
       });
       assert.deepEqual(await waitFor(emptyStreamEnd), { done: true, value: undefined });
@@ -4761,6 +4763,7 @@ test(
         error: {
           code: "RUNTIME",
           message: "finalization hook exploded",
+          origin: "runtime",
         },
       });
       assert.deepEqual(await waitFor(emptyStreamEnd), { done: true, value: undefined });
@@ -4861,6 +4864,7 @@ test("AcpRuntimeManager fails the turn when the final owner checkpoint throws", 
     error: {
       code: "RUNTIME",
       message: "ENOSPC: no space left on device",
+      origin: "runtime",
     },
   });
   assert.equal(closeCalls, 1);
@@ -4927,6 +4931,7 @@ test("AcpRuntimeManager fails persistent turns clearly when session reuse is una
       message:
         "Persistent ACP session persistent-backend-session could not be resumed: agent does not support session/resume or session/load",
       retryable: true,
+      origin: "acp",
     },
   });
   assert.equal(createSessionCalls, 0);

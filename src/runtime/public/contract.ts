@@ -19,6 +19,7 @@ import type {
   AcpProcessLifecycle,
   McpServer,
   NonInteractivePermissionPolicy,
+  OutputErrorOrigin,
   PermissionMode,
   PermissionPolicy,
   SessionRecord,
@@ -418,6 +419,18 @@ export type AcpRuntimeTurnResultError = {
   code?: string;
   detailCode?: string;
   retryable?: boolean;
+  /** The layer that classified the failure, as recorded by acpx error normalization. */
+  origin?: OutputErrorOrigin;
+  /**
+   * Selected facts from an ACP-native error. Unlike streamed ACP messages, the
+   * terminal result never forwards other `data` fields.
+   */
+  acp?: {
+    code: number;
+    message: string;
+    /** Present when the agent supplied a nonblank string `message` or any string `details`. */
+    data?: { message?: string; details?: string };
+  };
 };
 
 export type AcpRuntimeTurnResult =
