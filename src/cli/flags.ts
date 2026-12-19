@@ -269,14 +269,31 @@ export function parsePruneBeforeDate(value: string): Date {
 }
 
 function hasValidCalendarDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (match === null) {
+  const components = extractNumericDateComponents(value.trim());
+  if (components === undefined) {
     return true;
   }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return isRealUtcCalendarDate(components.year, components.month, components.day);
+}
+
+function extractNumericDateComponents(
+  value: string,
+): { year: number; month: number; day: number } | undefined {
+  const ymd = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?!\d)/.exec(value);
+  if (ymd !== null) {
+    return { year: Number(ymd[1]), month: Number(ymd[3]), day: Number(ymd[4]) };
+  }
+  const mdy = /^(\d{1,2})([-/])(\d{1,2})\2(\d{4})(?!\d)/.exec(value);
+  if (mdy === null) {
+    return undefined;
+  }
+  return { year: Number(mdy[4]), month: Number(mdy[1]), day: Number(mdy[3]) };
+}
+
+function isRealUtcCalendarDate(year: number, month: number, day: number): boolean {
+  // Date.UTC maps years 0–99 onto 1900–1999; setUTCFullYear keeps the literal year.
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(year, month - 1, day);
   return (
     calendar.getUTCFullYear() === year &&
     calendar.getUTCMonth() === month - 1 &&

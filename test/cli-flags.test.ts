@@ -208,16 +208,33 @@ test("history and prune parsers validate positive numbers and dates", () => {
     parsePruneBeforeDate("2026-01-01T12:00:00-05:00").toISOString(),
     "2026-01-01T17:00:00.000Z",
   );
+  assert.equal(
+    parsePruneBeforeDate("0099-01-01T00:00:00Z").toISOString(),
+    "0099-01-01T00:00:00.000Z",
+  );
+  assert.equal(parsePruneBeforeDate("0099-01-01T00:00:00Z").getUTCFullYear(), 99);
+  assert.ok(!Number.isNaN(parsePruneBeforeDate("2026-1-1").getTime()));
+  assert.ok(!Number.isNaN(parsePruneBeforeDate("2024/2/29").getTime()));
+  assert.ok(!Number.isNaN(parsePruneBeforeDate("2/29/2024").getTime()));
+  assert.ok(!Number.isNaN(parsePruneBeforeDate(" February 28, 2026 ").getTime()));
   assert.throws(() => parsePruneBeforeDate("not-a-date"), /valid date/);
 });
 
 test("parsePruneBeforeDate rejects impossible calendar dates instead of rolling over", () => {
   for (const value of [
     "2026-02-30",
+    " 2026-02-30",
+    "2026-02-30 ",
+    "2026-2-30",
+    "2026/2/30",
+    "2026/02/30",
+    "02/30/2026",
+    "2-30-2026",
     "2026-04-31",
     "2025-02-29",
     "2026-02-30T12:00:00Z",
     "2026-02-30T12:00:00+02:00",
+    "0099-02-29T00:00:00Z",
   ]) {
     assert.throws(() => parsePruneBeforeDate(value), /valid date/, value);
   }

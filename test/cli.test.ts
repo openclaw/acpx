@@ -3619,16 +3619,18 @@ test("sessions prune --before rejects impossible calendar dates without deleting
     await fs.writeFile(streamFile, "event-data\n", "utf8");
     const recordPath = sessionFilePath(homeDir, "prune-invalid-before");
 
-    const result = await runCli(
-      ["--cwd", cwd, "codex", "sessions", "prune", "--before", "2026-02-30", "--include-history"],
-      homeDir,
-    );
+    for (const before of ["2026-02-30", " 2026-02-30", "2026-2-30", "2026/2/30"]) {
+      const result = await runCli(
+        ["--cwd", cwd, "codex", "sessions", "prune", "--before", before, "--include-history"],
+        homeDir,
+      );
 
-    assert.equal(result.code, 2, result.stdout + result.stderr);
-    assert.match(result.stderr, /valid date/);
-    assert.ok(await fileExists(recordPath));
-    assert.ok(await fileExists(streamFile));
-    assert.equal(await fs.readFile(streamFile, "utf8"), "event-data\n");
+      assert.equal(result.code, 2, `${before}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /valid date/, before);
+      assert.ok(await fileExists(recordPath), before);
+      assert.ok(await fileExists(streamFile), before);
+      assert.equal(await fs.readFile(streamFile, "utf8"), "event-data\n", before);
+    }
   });
 });
 
