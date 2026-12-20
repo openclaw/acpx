@@ -101,6 +101,18 @@ export function describeSpawnEnoent(
   });
 }
 
+// Node's EISDIR read error names no path, so every user-supplied file read maps it here.
+export function fileReadError(error: unknown, label: string, filePath: string): unknown {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ENOENT" || code === "ENOTDIR") {
+    return new Error(`${label} not found: ${filePath}`, { cause: error });
+  }
+  if (code === "EISDIR") {
+    return new Error(`${label} is not a file: ${filePath}`, { cause: error });
+  }
+  return error;
+}
+
 export class AgentSpawnError extends AcpxOperationalError {
   readonly agentCommand: string;
 

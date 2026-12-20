@@ -4,8 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { z, ZodError } from "zod";
 import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
-import { cliFileReadError } from "../cli/input-file.js";
-import { AcpxOperationalError } from "../errors.js";
+import { AcpxOperationalError, fileReadError } from "../errors.js";
 import { writePrivateFile } from "../state-files.js";
 import type { AcpJsonRpcMessage, SessionRecord } from "../types.js";
 import {
@@ -319,7 +318,7 @@ export async function importSession(
   try {
     payload = await fs.readFile(archivePath, "utf8");
   } catch (error) {
-    throw cliFileReadError(error, "Session archive", archivePath);
+    throw fileReadError(error, "Session archive", archivePath);
   }
   const parsed = parseArchive(payload);
   const sourceRecord = parseSessionRecord(parsed.session.state);

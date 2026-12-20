@@ -7,6 +7,7 @@ import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
 import { renderArgvIdentity } from "../acp/client-process.js";
 import { agentEnvironmentIdentity, isEnvName } from "../acp/inherited-env.js";
 import { AGENT_ARGV_REGISTRY, DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
+import { fileReadError } from "../errors.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
   AuthPolicy,
@@ -15,7 +16,6 @@ import type {
   OutputFormat,
   PermissionMode,
 } from "../types.js";
-import { cliFileReadError } from "./input-file.js";
 import { agentProcessEnvironment } from "./invocation-options.js";
 import { toTimerMilliseconds } from "./timer-duration.js";
 
@@ -535,7 +535,7 @@ async function readConfigFile(
     if (code === "ENOENT" || code === "ENOTDIR") {
       return undefined;
     }
-    throw cliFileReadError(error, label, filePath);
+    throw fileReadError(error, label, filePath);
   }
 }
 
