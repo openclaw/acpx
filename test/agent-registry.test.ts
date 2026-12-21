@@ -115,6 +115,11 @@ test("kiro built-in uses kiro-cli-chat directly", () => {
   assert.equal(resolveAgentCommand("kiro"), "kiro-cli-chat acp");
 });
 
+test("kit built-in launches the native Kit ACP server", () => {
+  assert.equal(AGENT_REGISTRY.kit, "kit acp --protocol-version 1");
+  assert.equal(resolveAgentCommand("kit"), "kit acp --protocol-version 1");
+});
+
 test("mcode built-in launches the native MCode ACP server", () => {
   assert.equal(AGENT_REGISTRY.mcode, "mcode acp");
   assert.deepEqual(AGENT_ARGV_REGISTRY.mcode, ["mcode", "acp"]);
@@ -187,6 +192,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "kilocode",
     "kimi",
     "kiro",
+    "kit",
     "mcode",
     "mux",
     "octomind",

@@ -229,6 +229,19 @@ test("agents sharing a session command need equivalent environment policies", as
     assert.throws(check(agents, "claude-work"), /Agents "claude-work" and "claude"/u);
     assert.throws(check(agents, "claude"), /agents\.claude-work sets/u);
 
+    // The Kit preset must not claim sessions belonging to restricted `kit acp` aliases.
+    for (const work of [
+      { command: "kit acp", envBlock: ["CI"] },
+      { argv: ["kit", "acp"], envAllow: [] },
+    ]) {
+      agents = await load({ work });
+      assert.doesNotThrow(check(agents, "work"));
+      assert.doesNotThrow(check(agents, "kit"));
+    }
+    agents = await load({ work: { argv: AGENT_ARGV_REGISTRY.kit, envAllow: [] } });
+    assert.throws(check(agents, "work"), /Agents "work" and "kit"/u);
+    assert.throws(check(agents, "kit"), /agents\.work sets/u);
+
     // An earlier built-in default command is filed under the current one.
     agents = await load({ "gemini-work": { command: "gemini", envAllow: [] } });
     assert.throws(check(agents, "gemini-work"), /Agents "gemini-work" and "gemini"/u);
