@@ -13,6 +13,7 @@ Repo: https://github.com/openclaw/acpx
 ### Fixes
 
 - Embedded runtime: preserve whitespace in tool call IDs so hosts can match updates to the correct call. Thanks @taras and @NekoCCN.
+- Reject impossible `sessions prune --before` dates before they can delete sessions or history past the intended cutoff. Thanks @rome-xi.
 
 ## 0.27.1 - 2026-12-18
 

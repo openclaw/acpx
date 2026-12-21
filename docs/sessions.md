@@ -163,6 +163,10 @@ acpx codex sessions prune --before 2026-01-01
 acpx codex sessions prune --include-history
 ```
 
+Use a calendar date such as `2026-01-01` or an ISO timestamp such as
+`2026-01-01T00:00:00Z` for `--before`. An impossible date such as
+`2026-02-30` exits with code 2 before deleting any records or history.
+
 Output:
 
 - `text` — summary plus the pruned ids and close/last-used time
