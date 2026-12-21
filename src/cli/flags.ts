@@ -260,12 +260,33 @@ export function parseDaysOlderThan(value: string): number {
 
 export function parsePruneBeforeDate(value: string): Date {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
+  if (Number.isNaN(date.getTime()) || !hasValidCalendarDate(value, date)) {
     throw new InvalidArgumentError(
       `--before must be a valid date (e.g. 2026-01-01 or 2026-01-01T00:00:00Z)`,
     );
   }
   return date;
+}
+
+function hasValidCalendarDate(value: string, date: Date): boolean {
+  // Date can silently carry days 29–31 into the next month. Let the same parser
+  // identify the day field in ISO, local and named dates without guessing a format.
+  const dayMs = 24 * 60 * 60 * 1000;
+  for (const match of value.matchAll(/(?<!\d)0*(?:29|30|31)(?!\d)/g)) {
+    const day = Number(match[0]);
+    // Preserve padding so the parser still treats 2026-02-030 as local time.
+    const replacement = "15".padStart(match[0].length, "0");
+    const middle = new Date(
+      value.slice(0, match.index) + replacement + value.slice(match.index + match[0].length),
+    );
+    // Changing minutes or a year won't shift the instant by this many days.
+    // Round across DST and use mid-month so an offset cannot change the month.
+    if (Math.round((date.getTime() - middle.getTime()) / dayMs) === day - 15) {
+      middle.setUTCMonth(middle.getUTCMonth() + 1, 0);
+      return day <= middle.getUTCDate();
+    }
+  }
+  return true;
 }
 
 export function parseAllowedTools(value: string): string[] {

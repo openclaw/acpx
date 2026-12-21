@@ -195,7 +195,64 @@ test("history and prune parsers validate positive numbers and dates", () => {
   assert.throws(() => parseDaysOlderThan("tomorrow"), /positive integer number of days/);
 
   assert.equal(parsePruneBeforeDate("2026-01-01").toISOString(), "2026-01-01T00:00:00.000Z");
+  assert.equal(parsePruneBeforeDate("2024-02-29").toISOString(), "2024-02-29T00:00:00.000Z");
+  assert.equal(parsePruneBeforeDate("0099-01-01T00:00:00Z").getUTCFullYear(), 99);
+  assert.equal(
+    parsePruneBeforeDate("2024-02-29T23:59:00-05:00").toISOString(),
+    "2024-03-01T04:59:00.000Z",
+  );
+  assert.equal(
+    parsePruneBeforeDate("2026-03-01T01:00:00+02:00").toISOString(),
+    "2026-02-28T23:00:00.000Z",
+  );
+  for (const value of [
+    "2026-1-1",
+    "2024/2/29",
+    "2/29/2024",
+    "2-29-2024",
+    "2/28/2026, 12:00:00 AM",
+    "2026-03-01T10:30:10.123Z",
+    " February 28, 2026 ",
+    "Thu, 29 Feb 2024 23:59:00 GMT",
+    "Fri Dec 18 12:00:00 UTC 2026",
+    "2026-12-18 12:00:00+00",
+    "2026-02-28T23:30:31Z",
+    "2026-03-31T23:30:29-11:00",
+    "2026-01-01 12:30:00",
+    new Date("2026-01-01T00:00:00Z").toString(),
+  ]) {
+    assert.equal(parsePruneBeforeDate(value).getTime(), Date.parse(value), value);
+  }
   assert.throws(() => parsePruneBeforeDate("not-a-date"), /valid date/);
+});
+
+test("parsePruneBeforeDate rejects impossible calendar dates instead of rolling over", () => {
+  for (const value of [
+    "2026-02-30",
+    "2026-02-030",
+    " 2026-02-30",
+    "2026-02-30 ",
+    "2026-2-30",
+    "2026/2/30",
+    "2026/02/30",
+    "02/30/2026",
+    "2-30-2026",
+    "February 30, 2026",
+    "2/30/2026, 12:00:00 AM",
+    "January 31 2026 00:00 February",
+    "Sun Feb 29 12:00:00 UTC 2026",
+    "2026-02-30T00:00:00+14:00",
+    "Mon Feb 30 2026 00:00:00 GMT+0000 (Coordinated Universal Time)",
+    "30 Feb 2026",
+    "Sun, 29 Feb 2026 04:00:00 GMT",
+    "2026-04-31",
+    "2025-02-29",
+    "2026-02-30T12:00:00Z",
+    "2026-02-30T12:00:00+02:00",
+    "0099-02-29T00:00:00Z",
+  ]) {
+    assert.throws(() => parsePruneBeforeDate(value), /valid date/, value);
+  }
 });
 
 test("resolvePermissionMode rejects conflicting permission flags", () => {

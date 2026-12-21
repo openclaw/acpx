@@ -3596,6 +3596,51 @@ test("sessions prune dry-run previews closed sessions without deleting", async (
   });
 });
 
+test("sessions prune --before rejects impossible calendar dates without deleting", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    const sessionDir = path.join(homeDir, ".acpx", "sessions");
+    await fs.mkdir(cwd, { recursive: true });
+
+    await writeSessionRecord(homeDir, {
+      acpxRecordId: "prune-invalid-before",
+      acpSessionId: "prune-invalid-before",
+      agentCommand: AGENT_REGISTRY.codex,
+      cwd,
+      createdAt: "2026-03-01T00:00:00.000Z",
+      lastUsedAt: "2026-03-01T00:10:00.000Z",
+      closed: true,
+      closedAt: "2026-03-01T00:10:00.000Z",
+    });
+
+    const streamFile = path.join(
+      sessionDir,
+      `${encodeURIComponent("prune-invalid-before")}.stream.ndjson`,
+    );
+    await fs.writeFile(streamFile, "event-data\n", "utf8");
+    const recordPath = sessionFilePath(homeDir, "prune-invalid-before");
+
+    for (const before of [
+      "2026-02-30",
+      " 2026-02-30",
+      "2026-2-30",
+      "2026/2/30",
+      "February 30, 2026",
+    ]) {
+      const result = await runCli(
+        ["--cwd", cwd, "codex", "sessions", "prune", "--before", before, "--include-history"],
+        homeDir,
+      );
+
+      assert.equal(result.code, 2, `${before}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /valid date/, before);
+      assert.ok(await fileExists(recordPath), before);
+      assert.ok(await fileExists(streamFile), before);
+      assert.equal(await fs.readFile(streamFile, "utf8"), "event-data\n", before);
+    }
+  });
+});
+
 test("sessions prune supports json output and include-history", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
