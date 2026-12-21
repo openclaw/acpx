@@ -56,6 +56,7 @@ workerThreads.Worker = function (source, options) {
   const helper = ++nextHelper;
   const started = performance.now();
   let nativeAt;
+  let exitDeadline;
   const emit = worker.emit;
   worker.emit = function (event, ...args) {
     if (event === "message" && args[0]?.budgetWitnessNative) {
@@ -65,13 +66,21 @@ workerThreads.Worker = function (source, options) {
       return true;
     }
     if (event === "message") {
+      // The query unreferences the worker after delivery. Keep the test alive
+      // for the real exit receipt without changing the worker's lifetime.
+      exitDeadline = schedule(() => {
+        throw new Error("Process table worker did not exit after delivering its result");
+      }, scope.timeoutMs);
       record({ kind: "helper-deliver-callback", helper, ...scope,
         elapsedMs: performance.now() - started, delayMs: performance.now() - nativeAt });
     }
     return Reflect.apply(emit, this, [event, ...args]);
   };
   record({ kind: "helper-start", helper, helperPid: process.pid, worker: true, ...scope, configuredDelayMs: 350 });
-  worker.once("exit", code => record({ kind: "helper-exit", helper, code, signal: null, ...scope }));
+  worker.once("exit", code => {
+    clearTimeout(exitDeadline);
+    record({ kind: "helper-exit", helper, code, signal: null, ...scope });
+  });
   return worker;
 };
 syncBuiltinESMExports();
@@ -205,7 +214,9 @@ export async function verifySlowTableBudget(
   const helperExit = budgetRows.find(
     (row) => row.kind === "helper-exit" && row.helper === helperStart.helper,
   );
-  assert.ok(callback && delivered && helperExit);
+  assert.ok(callback, "process table helper must report its native result");
+  assert.ok(delivered, "the delayed result must reach the runner");
+  assert.ok(helperExit, "the process table helper must exit");
   assert.equal(callback.errorCode, null);
   assert.equal(callback.errorMessage, null);
   assert.ok(helperExit.code === 0 || (helperStart.worker && helperExit.code === 1));
