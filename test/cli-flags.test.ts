@@ -229,6 +229,7 @@ test("history and prune parsers validate positive numbers and dates", () => {
 test("parsePruneBeforeDate rejects impossible calendar dates instead of rolling over", () => {
   for (const value of [
     "2026-02-30",
+    "2026-02-030",
     " 2026-02-30",
     "2026-02-30 ",
     "2026-2-30",
