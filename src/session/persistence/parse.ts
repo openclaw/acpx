@@ -792,7 +792,7 @@ export function parseSessionRecord(raw: unknown): SessionRecord | null {
     lastAgentDisconnectReason: optionals.lastAgentDisconnectReason,
     protocolVersion:
       typeof record.protocol_version === "number" ? record.protocol_version : undefined,
-    agentCapabilities: asRecord(record.agent_capabilities) as SessionRecord["agentCapabilities"],
+    agentCapabilities: asRecord(record.agent_capabilities),
     agentInfo: parseAgentInfo(record.agent_info),
     initializeMeta: asRecord(record.initialize_meta),
     title: conversation.title,

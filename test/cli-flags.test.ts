@@ -314,10 +314,7 @@ test("resolveGlobalFlags preserves boolean flag intent and alias-only policy val
   assert.equal(denyAllFlags.approveAll, undefined);
   assert.equal(denyAllFlags.denyAll, true);
 
-  const fallbackFormat = resolveGlobalFlags(
-    commandWithOptions({}),
-    config({ format: undefined as never }),
-  );
+  const fallbackFormat = resolveGlobalFlags(commandWithOptions({}), config({ format: undefined }));
   assert.equal(fallbackFormat.format, "text");
 });
 
@@ -654,7 +651,7 @@ test("resolveAgentInvocation rejects conflicting positional and override agents"
       ttl: 300_000,
       format: "text",
     },
-    config({ defaultAgent: undefined as never }),
+    config({ defaultAgent: undefined }),
   );
   assert.equal(fallback.agentName, "codex");
   assert.match(fallback.agentCommand, /codex-acp/);

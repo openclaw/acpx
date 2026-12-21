@@ -2494,7 +2494,8 @@ test("--json-strict suppresses session banners on stderr", async () => {
 test("prompt exits with NO_SESSION when no session exists (no auto-create)", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace", "packages", "app");
-    await fs.mkdir(cwd, { recursive: true });
+    // Keep the search boundary local even when the test runs with TMPDIR inside a checkout.
+    await fs.mkdir(path.join(cwd, ".git"), { recursive: true });
 
     const result = await runCli(["--cwd", cwd, "codex", "hello"], homeDir);
 
