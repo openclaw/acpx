@@ -228,3 +228,7 @@ The `acpx/runtime` turn stream exposes both ACP `tool_call` and `tool_call_updat
 notifications as `tool_call` events, retaining the original tag. The optional
 `kind` preserves known ACP classifications, including `switch_mode`. Missing or
 unknown kinds are omitted without dropping the tool event.
+
+Match updates to calls using the exact `toolCallId` string. Whitespace is
+significant, so `"call"` and `" call "` identify different calls. Empty or
+non-string IDs are omitted.
