@@ -133,12 +133,11 @@ export class SessionQueueOwner {
   private closed = false;
 
   private constructor(
-    server: net.Server,
     controlHandlers: QueueOwnerControlHandlers,
     lease: QueueOwnerSocketLease,
     options: SessionQueueOwnerOptions,
   ) {
-    this.server = server;
+    this.server = net.createServer((socket) => this.handleConnection(socket));
     this.controlHandlers = controlHandlers;
     this.ownerGeneration = lease.ownerGeneration;
     this.maxQueueDepth = Math.max(1, Math.round(options.maxQueueDepth));
@@ -153,11 +152,8 @@ export class SessionQueueOwner {
       maxQueueDepth: 16,
     },
   ): Promise<SessionQueueOwner> {
-    const ownerRef: { current: SessionQueueOwner | undefined } = { current: undefined };
-    const server = net.createServer((socket) => {
-      ownerRef.current?.handleConnection(socket);
-    });
-    ownerRef.current = new SessionQueueOwner(server, controlHandlers, lease, options);
+    const owner = new SessionQueueOwner(controlHandlers, lease, options);
+    const { server } = owner;
 
     await new Promise<void>((resolve, reject) => {
       const onListening = () => {
@@ -174,7 +170,7 @@ export class SessionQueueOwner {
       server.listen(lease.socketPath);
     });
 
-    return ownerRef.current;
+    return owner;
   }
 
   beginShutdown(): void {
