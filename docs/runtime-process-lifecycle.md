@@ -20,6 +20,11 @@ owned cleanup can extend settlement beyond that deadline; host admission waits
 remain under host control. Probe completion does not settle a pending host
 admission callback or permit a later launch after the client has closed.
 
+If a process helper such as `ps` or `taskkill` times out, acpx still attempts
+each cleanup step. The helper rejects with `ETIMEDOUT` even if the runtime
+already released the child handle. Unexpected cleanup errors are available
+through the timeout error's `cause`.
+
 `onBeforeSpawn` and `onSpawned` are awaited admission boundaries. Rejecting before
 spawn prevents launch. Rejecting after spawn terminates the child before startup
 returns that error. An exit during admission is delivered after the admission

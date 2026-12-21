@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveClaudeCodeExecutable } from "../src/acp/agent-command.js";
@@ -1054,6 +1054,115 @@ test("runTimedExecFile kills a ready helper while its descendant retains the pip
   if (failures.length > 0) {
     throw new AggregateError(failures, "Timed helper proof or cleanup failed");
   }
+});
+
+// Deno's node:child_process throws this from unref() once the runtime has reaped
+// the child but before JavaScript has observed its exit.
+class BadResource extends Error {
+  override name = "BadResource";
+}
+
+type TimedOutHelper = Error & { code?: string; killed?: boolean; signal?: string };
+
+async function timeOutHelperWithCleanup(
+  t: TestContext,
+  cleanup: { kill?: () => boolean; unref: () => void },
+): Promise<{ error: TimedOutHelper; child: childProcess.ChildProcess; unrefCalls: number }> {
+  let callbackDone: (() => void) | undefined;
+  const callback = new Promise<void>((resolve) => {
+    callbackDone = resolve;
+  });
+  const child = childProcess.execFile(
+    process.execPath,
+    ["-e", "setInterval(() => {}, 1_000)"],
+    { encoding: "utf8", killSignal: "SIGKILL" },
+    () => callbackDone?.(),
+  );
+  const exited = new Promise<NodeJS.Signals | null>((resolve) => {
+    child.once("exit", (_code, signal) => resolve(signal));
+  });
+  const nativeKill = child.kill.bind(child);
+  const kill = cleanup.kill ? t.mock.method(child, "kill", cleanup.kill) : undefined;
+  const unref = t.mock.method(child, "unref", cleanup.unref);
+  const handoff = t.mock.method(childProcess, "execFile", (() => child) as never);
+  syncBuiltinESMExports();
+  let timed: Promise<string>;
+  try {
+    timed = runTimedExecFile(process.execPath, [], { timeoutMs: 50 });
+  } finally {
+    handoff.mock.restore();
+    syncBuiltinESMExports();
+  }
+  try {
+    let rejection: unknown;
+    await assert.rejects(withTimeout(timed, 2_000), (error: unknown) => {
+      rejection = error;
+      return true;
+    });
+    assert.ok(rejection instanceof Error, `expected a timeout, got ${String(rejection)}`);
+    return { error: rejection, child, unrefCalls: unref.mock.callCount() };
+  } finally {
+    kill?.mock.restore();
+    if (child.exitCode === null && child.signalCode === null) {
+      nativeKill("SIGKILL");
+    }
+    assert.equal(await withTimeout(exited, 2_000), "SIGKILL");
+    await withTimeout(callback, 2_000);
+  }
+}
+
+test("runTimedExecFile times out when the child handle is already released", async (t) => {
+  const { error, child, unrefCalls } = await timeOutHelperWithCleanup(t, {
+    unref: () => {
+      throw new BadResource("Bad resource ID");
+    },
+  });
+
+  assert.equal(error.code, "ETIMEDOUT");
+  assert.equal(error.killed, true);
+  assert.equal(error.signal, "SIGKILL");
+  assert.match(error.message, /timed out after 50ms/);
+  assert.equal(error.cause, undefined);
+  assert.equal(child.stdout?.destroyed, true);
+  assert.equal(child.stderr?.destroyed, true);
+  assert.equal(unrefCalls, 1);
+});
+
+test("runTimedExecFile finishes timeout cleanup and keeps an unexpected failure as its cause", async (t) => {
+  const killFailure = new TypeError("kill failed");
+  const { error, child, unrefCalls } = await timeOutHelperWithCleanup(t, {
+    kill: () => {
+      throw killFailure;
+    },
+    unref: () => {
+      throw new BadResource("Bad resource ID");
+    },
+  });
+
+  assert.equal(error.code, "ETIMEDOUT");
+  assert.equal(error.killed, false);
+  assert.equal(error.cause, killFailure);
+  assert.equal(child.stdout?.destroyed, true);
+  assert.equal(child.stderr?.destroyed, true);
+  assert.equal(unrefCalls, 1);
+});
+
+test("runTimedExecFile keeps every unexpected timeout cleanup failure", async (t) => {
+  // Only unref() has a known released-handle failure; from kill() it is unexpected.
+  const killFailure: Error = new BadResource("Bad resource ID");
+  const unrefFailure = new RangeError("unref failed");
+  const { error } = await timeOutHelperWithCleanup(t, {
+    kill: () => {
+      throw killFailure;
+    },
+    unref: () => {
+      throw unrefFailure;
+    },
+  });
+
+  assert.equal(error.code, "ETIMEDOUT");
+  assert.ok(error.cause instanceof AggregateError);
+  assert.deepEqual(error.cause.errors, [killFailure, unrefFailure]);
 });
 
 test("buildTerminalSpawnOptions enables shell for PATH-resolved .cmd wrappers on Windows", async () => {
