@@ -10,6 +10,10 @@ Repo: https://github.com/openclaw/acpx
 
 - Reduce copying when `sessions watch` reads large events or waits for a partial message to finish. Thanks @vincentkoc.
 
+### Fixes
+
+- Embedded runtime: preserve whitespace in tool call IDs so hosts can match updates to the correct call. Thanks @taras and @NekoCCN.
+
 ## 0.27.1 - 2026-12-18
 
 **Highlights:** acpx downloads are smaller, streaming terminal output requires less copying, and large queued prompts use less CPU.
