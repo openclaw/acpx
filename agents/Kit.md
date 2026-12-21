@@ -4,10 +4,14 @@
 - Default command: `kit acp --protocol-version 1`
 - Upstream: [Kit](https://github.com/speakeasy-api/kit)
 
-[Install Kit](https://github.com/speakeasy-api/kit#install) and configure a model
-provider in Kit before running acpx. Run `kit --version` from the same shell to
-check that the executable is on your `PATH`. For providers that require sign-in,
-use `kit auth login <provider>`.
+[Install Kit](https://github.com/speakeasy-api/kit#install) and check that
+`kit --version` works in the shell where you run acpx. On a fresh installation,
+run `kit init` to configure persistent credential storage. If your provider
+requires sign-in, run `kit auth login <provider>` (for example, `kit auth login openai`).
+
+Kit runs its own shell and file tools without requesting ACP approval. acpx
+flags such as `--deny-all` do not restrict those tools. Use a sandbox or
+container if you need to limit what Kit can access.
 
 ```bash
 acpx kit exec 'summarize this repo'

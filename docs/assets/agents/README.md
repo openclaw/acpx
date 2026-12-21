@@ -4,7 +4,7 @@ These 40 × 40 PNGs are resized from the sources below. A white background prese
 
 - LobeHub icons: copyright (c) 2023 LobeHub; [MIT license](LobeHub-MIT.txt).
 - Ante, fast-agent, Octomind, and ZeroClaw: upstream repositories use [Apache 2.0](Apache-2.0.txt).
-- Kit: copyright (c) 2026 Speakeasy; [MIT license](https://github.com/speakeasy-api/kit-paseo/blob/9a109c212095671c1ef2df702e47cbe48235cfb9/LICENSE).
+- Kit: copyright (c) 2026 Speakeasy; [MIT license](Kit-MIT.txt).
 - Mux: upstream repository uses [AGPL 3.0](Mux-AGPL-3.0.txt).
 - Droid, fx, and iFlow: official site favicons; Mistral Vibe: official VS Code extension icon; no separate asset license is stated here.
 
