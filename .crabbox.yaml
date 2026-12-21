@@ -1,6 +1,6 @@
 profile: acpx-check
 provider: aws
-class: standard
+class: small
 capacity:
   market: spot
   strategy: most-available
@@ -24,8 +24,6 @@ actions:
   ephemeral: true
 aws:
   region: eu-west-1
-  # The promoted AWS runner image requires at least a 400 GiB root volume.
-  rootGB: 400
 sync:
   delete: true
   checksum: false

@@ -8,6 +8,8 @@ Repo: https://github.com/openclaw/acpx
 
 ### Changes
 
+- Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks. Thanks @vincentkoc.
+
 - Reduce copying when `sessions watch` reads large events or waits for a partial message to finish. Thanks @vincentkoc.
 
 ### Fixes
