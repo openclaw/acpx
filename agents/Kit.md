@@ -9,9 +9,10 @@
 run `kit init` to configure persistent credential storage. If your provider
 requires sign-in, run `kit auth login <provider>` (for example, `kit auth login openai`).
 
-Kit runs its own shell and file tools without requesting ACP approval. acpx
-flags such as `--deny-all` do not restrict those tools. Use a sandbox or
-container if you need to limit what Kit can access.
+Review the workspace's `.mcp.json` before launching Kit. Kit can start local MCP
+servers from that file at startup and runs its own shell and file tools
+without ACP approval. Neither is restricted by `acpx --deny-all`. Use a sandbox
+or container for untrusted workspaces.
 
 ```bash
 acpx kit exec 'summarize this repo'
