@@ -1828,9 +1828,9 @@ test("AcpRuntimeManager projects session updates before, during, and after turns
   const store = new InMemorySessionStore();
   let handlers: FakeClientHandlers = {};
   let closeCalls = 0;
-  const emitCommands = (name: string) => {
+  const emitCommands = (name: string, sessionId = "owned-session-id") => {
     handlers.onSessionUpdate?.({
-      sessionId: "owned-session-id",
+      sessionId,
       update: {
         sessionUpdate: "available_commands_update",
         availableCommands: [{ name, description: `${name} command` }],
@@ -1854,6 +1854,7 @@ test("AcpRuntimeManager projects session updates before, during, and after turns
     getAgentLifecycleSnapshot: () => ({ running: true }),
     prompt: async () => {
       emitCommands("during-turn");
+      emitCommands("foreign", "other-session-id");
       return { stopReason: "end_turn" };
     },
     requestCancelActivePrompt: async () => false,
@@ -1911,7 +1912,15 @@ test("AcpRuntimeManager projects session updates before, during, and after turns
     1,
   );
 
+  assert.equal(
+    result.events.some(
+      (event) => event.type === "status" && event.availableCommands?.[0]?.name === "foreign",
+    ),
+    false,
+  );
+
   emitCommands("after-turn");
+  emitCommands("foreign", "other-session-id");
   assert.deepEqual((await manager.getStatus(handle)).availableCommands, [
     { name: "after-turn", description: "after-turn command", hasInput: false },
   ]);

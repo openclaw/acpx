@@ -583,6 +583,9 @@ export class AcpRuntimeManager {
     if (active) {
       const { task, turn } = active;
       if (turn.connected) {
+        if (notification.sessionId !== turn.activeSessionId) {
+          return;
+        }
         turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
         owner.checkpoint.request();
       } else {
@@ -606,6 +609,9 @@ export class AcpRuntimeManager {
     const projection = owner.projection;
     if (!projection) {
       owner.pendingSessionUpdates.push(notification);
+      return;
+    }
+    if (notification.sessionId !== projection.record.acpSessionId) {
       return;
     }
     projection.record.acpx = recordSessionUpdate(
