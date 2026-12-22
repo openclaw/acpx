@@ -9,6 +9,12 @@
 run `kit init` to configure persistent credential storage. If your provider
 requires sign-in, run `kit auth login <provider>` (for example, `kit auth login openai`).
 
+Run acpx in the workspace Kit should use. If you set `root` in
+`~/.kit/config.toml`, it must match that workspace for ACP sessions. To use
+the launch directory instead, omit the configured `root` or set
+`agents.kit.argv` to `["kit", "acp", "--protocol-version", "1", "--root", "."]`
+in your acpx config. Changing the command creates a separate session scope.
+
 Review the workspace's `.mcp.json` before launching Kit. Kit can start local MCP
 servers from that file at startup and runs its own shell and file tools
 without ACP approval. Neither is restricted by `acpx --deny-all`. Use a sandbox
@@ -22,7 +28,7 @@ acpx kit -s review 'which change should I test first?'
 ```
 
 acpx starts Kit's native ACP server over stdio. Kit manages model credentials
-and its own tools. Run acpx in the workspace you want Kit to work in.
+and its own tools.
 
 The preset selects ACP v1 explicitly. acpx keys sessions by command, so existing
 `kit acp` aliases keep their own sessions and environment settings. Keep using

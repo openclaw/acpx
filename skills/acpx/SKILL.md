@@ -107,7 +107,7 @@ Friendly agent names resolve to commands:
 - `kilocode` -> `npx -y --package=@kilocode/cli -- kilo acp`
 - `kimi` -> `kimi acp`
 - `kiro` -> `kiro-cli-chat acp`
-- `kit` -> `kit acp --protocol-version 1` (install Kit and configure its model provider first; see the [Kit guide](https://github.com/openclaw/acpx/blob/main/agents/Kit.md))
+- `kit` -> `kit acp --protocol-version 1` (install Kit and configure its provider; verify the workspace root and trust its `.mcp.json` before launch, as local servers can run even with `--deny-all`; see the [Kit guide](https://github.com/openclaw/acpx/blob/main/agents/Kit.md))
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
 - `mux` -> `npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `octomind` -> `octomind acp developer:general` (install Octomind and sign in with `octomind login` or provider keys first; see the [Octomind guide](https://github.com/openclaw/acpx/blob/main/agents/Octomind.md))
