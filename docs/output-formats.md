@@ -222,6 +222,12 @@ Compaction updates are not stored in the session record.
 Text output prints `[compaction] <status>` lines and the summary text. JSON
 output passes the ACP payloads through unchanged.
 
+## Embedded runtime message IDs
+
+`text_delta` events from `agent_message_chunk` and `agent_thought_chunk` keep the
+exact ACP `messageId` string. Whitespace is significant, so `"msg"` and `"msg "`
+identify different messages. Empty, whitespace-only or non-string IDs are omitted.
+
 ## Embedded runtime tool calls
 
 The `acpx/runtime` turn stream exposes both ACP `tool_call` and `tool_call_update`

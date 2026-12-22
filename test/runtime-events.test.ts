@@ -674,6 +674,29 @@ test("runtimeEventFromMessage omits origin fields when messageId/_meta are absen
   );
 });
 
+test("text_delta messageId keeps its exact wire text", () => {
+  for (const sessionUpdate of ["agent_message_chunk", "agent_thought_chunk"]) {
+    for (const id of ["msg", "msg ", " msg", "msg\n"]) {
+      const event = eventFromSessionUpdate({
+        sessionUpdate,
+        messageId: id,
+        content: { type: "text", text: "chunk" },
+      });
+      assert.ok(event?.type === "text_delta");
+      assert.equal(event.messageId, id);
+    }
+    for (const absent of ["", " ", 42, null]) {
+      const event = eventFromSessionUpdate({
+        sessionUpdate,
+        messageId: absent,
+        content: { type: "text", text: "chunk" },
+      });
+      assert.ok(event?.type === "text_delta");
+      assert.equal("messageId" in event, false);
+    }
+  }
+});
+
 test("runtimeEventFromMessage ignores non-ACP message_id and meta aliases", () => {
   assert.deepEqual(
     eventFromSessionUpdate({

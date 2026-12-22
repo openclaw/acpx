@@ -9,6 +9,7 @@ Repo: https://github.com/openclaw/acpx
 ### Fixes
 
 - Embedded runtime: stop sending overlapping prompts to older Antigravity servers that can mix connection errors into replies. Thanks @sguram and @Apartman36.
+- Embedded runtime: preserve surrounding whitespace in message IDs so hosts can distinguish replies and thoughts with different IDs. Thanks @Shizoqua.
 
 ## 0.27.2 - 2026-12-22
 
