@@ -164,10 +164,10 @@ function extractTextDeltaOrigin(payload: Record<string, unknown>): {
   messageId?: string;
   meta?: AcpTextDeltaOriginMeta;
 } {
-  const messageId = asOptionalString(payload.messageId);
+  const messageId = asString(payload.messageId);
   const meta = sanitizeOriginMeta(payload._meta);
   return {
-    ...(messageId ? { messageId } : {}),
+    ...(messageId?.trim() ? { messageId } : {}),
     ...(meta ? { meta } : {}),
   };
 }

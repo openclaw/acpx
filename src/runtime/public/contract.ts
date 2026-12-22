@@ -327,8 +327,8 @@ export type AcpRuntimeEvent =
       stream?: "output" | "thought";
       tag?: AcpSessionUpdateTag;
       /**
-       * Present when the originating ACP session update carried a non-empty
-       * `messageId`. Absent when the wire payload had no id.
+       * The exact `messageId` of the originating ACP session update. Absent when
+       * the wire id is missing, not a string, empty, or whitespace-only.
        * Opaque producer-supplied routing hint only: ACPX does not authenticate
        * this value. Do not treat it as proof of authorship or as an
        * authorization boundary. Useful for correlating chunks from the same
