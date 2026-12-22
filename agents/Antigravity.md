@@ -111,13 +111,16 @@ Ordinary tool permissions still follow acpx's permission policy.
 
 ## Steering a running turn
 
-Antigravity 1.5.0 and later apply a second prompt sent during a running turn
-at the next reply boundary, in the same turn. The embedded runtime's
-`steerTurn()` uses this when the server advertises its `antigravity` capability
-metadata (or an `agy_acp_server_` version) with version 1.5.0 or later. The
-first prompt's open permission and question requests stay open, and the turn
-settles after the last prompt. Antigravity reports the turn's usage on the last
-prompt's response. Older servers are reported as unable to steer; acpx does not
-cancel a running turn to emulate steering. The CLI `steer` command uses only
-`_session/steering`, which Antigravity does not advertise, so it exits with
-`ACP_STEERING_UNSUPPORTED`; CLI prompts sent during a turn run as the next turn.
+Check `getCapabilities({ handle })` before calling `steerTurn()`. The embedded
+runtime enables concurrent prompts only when the server identifies itself through
+Antigravity metadata or its version prefix and meets the verified version floor.
+Older standalone builds can report a connection error as ordinary reply text
+even when both prompts finish with `end_turn`. If `steer` is false, queue the
+follow-up for the next turn. An explicit `_session/steering` advertisement takes
+precedence over version detection.
+
+On supported builds, Antigravity applies the second prompt at the next reply
+boundary. Open permission and question requests stay open, and the turn settles
+after the last prompt. Antigravity reports usage on the last prompt's response.
+The CLI `steer` command requires `_session/steering`. Without it, the command
+exits with `ACP_STEERING_UNSUPPORTED` and leaves the running turn intact.

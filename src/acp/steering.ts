@@ -8,7 +8,7 @@ export type AcpSteeringFacts = Partial<
   Pick<InitializeResponse, "agentInfo" | "agentCapabilities" | "_meta">
 >;
 
-const PROMPT_STEERING_RELEASE = [1, 5, 0] as const;
+const PROMPT_STEERING_RELEASE = [1, 5, 25] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
