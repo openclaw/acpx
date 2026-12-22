@@ -257,7 +257,8 @@ type RunningRuntimeTurn = {
   connected: boolean;
   promptMessageId: string | undefined;
   activeSessionId: string;
-  createdSessionId?: string;
+  /** Session whose updates belong to this turn; unset while a replacement is being created. */
+  updateSessionId: string | undefined;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
   lastPromptResult?: RuntimePromptResult;
@@ -624,12 +625,11 @@ export class AcpRuntimeManager {
   }
 
   private ownsTurnUpdate(turn: RunningRuntimeTurn, notification: SessionNotification): boolean {
-    const owned = notification.sessionId === (turn.createdSessionId ?? turn.activeSessionId);
-    if (!owned && !turn.connected && !turn.createdSessionId) {
-      // A replacement session can send updates before its creation response names it.
+    if (turn.updateSessionId === undefined) {
       turn.owner.pendingSessionUpdates.push(notification);
+      return false;
     }
-    return owned;
+    return notification.sessionId === turn.updateSessionId;
   }
 
   private routeOwnedClientOperation(owner: RuntimeSessionOwner, operation: ClientOperation): void {
@@ -1736,6 +1736,7 @@ export class AcpRuntimeManager {
       connected,
       promptMessageId,
       activeSessionId: record.acpSessionId,
+      updateSessionId: record.acpSessionId,
       acceptingSteers: true,
       steeredPrompts: new Set(),
     };
@@ -1950,9 +1951,11 @@ export class AcpRuntimeManager {
       onConnectedRecord: (connectedRecord) => {
         connectedRecord.lastPromptAt = isoNow();
       },
-      onSessionCreated: (sessionId) => {
-        turn.createdSessionId = sessionId;
-        this.drainPendingSessionUpdates(turn.owner);
+      onSessionReplacement: (sessionId) => {
+        turn.updateSessionId = sessionId;
+        if (sessionId !== undefined) {
+          this.drainPendingSessionUpdates(turn.owner);
+        }
       },
       onSessionIdResolved: (sessionIdValue) => {
         turn.activeSessionId = sessionIdValue;

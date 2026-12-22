@@ -5090,9 +5090,12 @@ test("AcpRuntimeManager keeps only the replacement session's updates while recon
     {
       clientFactory: () =>
         ({
-          start: async () => {},
+          start: async () => {
+            emitCommands("other-session", "foreign-before-creation");
+          },
           close: async () => {},
           createSession: async () => {
+            emitCommands("stale-session", "stale-before-response");
             emitCommands("fresh-session", "before-response");
             emitCommands("other-session", "foreign-before-response");
             queueMicrotask(() => {
