@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.27.2 - 2026-12-22
+
+**Highlights:** Embedded turns no longer pick up another session's messages, tool call IDs reach hosts unchanged, and `sessions prune` rejects impossible dates.
+
 ### Changes
 
 - Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks. Thanks @vincentkoc.
