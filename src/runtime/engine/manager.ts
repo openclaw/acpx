@@ -257,6 +257,8 @@ type RunningRuntimeTurn = {
   connected: boolean;
   promptMessageId: string | undefined;
   activeSessionId: string;
+  /** Session whose updates belong to this turn; unset while a replacement is being created. */
+  updateSessionId: string | undefined;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
   lastPromptResult?: RuntimePromptResult;
@@ -582,6 +584,9 @@ export class AcpRuntimeManager {
     const active = owner.activeTurn;
     if (active) {
       const { task, turn } = active;
+      if (!this.ownsTurnUpdate(turn, notification)) {
+        return;
+      }
       if (turn.connected) {
         turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
         owner.checkpoint.request();
@@ -608,12 +613,23 @@ export class AcpRuntimeManager {
       owner.pendingSessionUpdates.push(notification);
       return;
     }
+    if (notification.sessionId !== projection.record.acpSessionId) {
+      return;
+    }
     projection.record.acpx = recordSessionUpdate(
       projection.conversation,
       projection.record.acpx,
       notification,
     );
     owner.checkpoint.request();
+  }
+
+  private ownsTurnUpdate(turn: RunningRuntimeTurn, notification: SessionNotification): boolean {
+    if (turn.updateSessionId === undefined) {
+      turn.owner.pendingSessionUpdates.push(notification);
+      return false;
+    }
+    return notification.sessionId === turn.updateSessionId;
   }
 
   private routeOwnedClientOperation(owner: RuntimeSessionOwner, operation: ClientOperation): void {
@@ -1720,6 +1736,7 @@ export class AcpRuntimeManager {
       connected,
       promptMessageId,
       activeSessionId: record.acpSessionId,
+      updateSessionId: record.acpSessionId,
       acceptingSteers: true,
       steeredPrompts: new Set(),
     };
@@ -1933,6 +1950,12 @@ export class AcpRuntimeManager {
       onClientAvailable: () => this.publishRuntimeTurnController(task, turn),
       onConnectedRecord: (connectedRecord) => {
         connectedRecord.lastPromptAt = isoNow();
+      },
+      onSessionReplacement: (sessionId) => {
+        turn.updateSessionId = sessionId;
+        if (sessionId !== undefined) {
+          this.drainPendingSessionUpdates(turn.owner);
+        }
       },
       onSessionIdResolved: (sessionIdValue) => {
         turn.activeSessionId = sessionIdValue;

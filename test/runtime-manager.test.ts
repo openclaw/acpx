@@ -1828,9 +1828,9 @@ test("AcpRuntimeManager projects session updates before, during, and after turns
   const store = new InMemorySessionStore();
   let handlers: FakeClientHandlers = {};
   let closeCalls = 0;
-  const emitCommands = (name: string) => {
+  const emitCommands = (name: string, sessionId = "owned-session-id") => {
     handlers.onSessionUpdate?.({
-      sessionId: "owned-session-id",
+      sessionId,
       update: {
         sessionUpdate: "available_commands_update",
         availableCommands: [{ name, description: `${name} command` }],
@@ -1854,6 +1854,7 @@ test("AcpRuntimeManager projects session updates before, during, and after turns
     getAgentLifecycleSnapshot: () => ({ running: true }),
     prompt: async () => {
       emitCommands("during-turn");
+      emitCommands("foreign", "other-session-id");
       return { stopReason: "end_turn" };
     },
     requestCancelActivePrompt: async () => false,
@@ -1911,7 +1912,15 @@ test("AcpRuntimeManager projects session updates before, during, and after turns
     1,
   );
 
+  assert.equal(
+    result.events.some(
+      (event) => event.type === "status" && event.availableCommands?.[0]?.name === "foreign",
+    ),
+    false,
+  );
+
   emitCommands("after-turn");
+  emitCommands("foreign", "other-session-id");
   assert.deepEqual((await manager.getStatus(handle)).availableCommands, [
     { name: "after-turn", description: "after-turn command", hasInput: false },
   ]);
@@ -5056,6 +5065,87 @@ test("AcpRuntimeManager still falls back to a fresh session for oneshot turns", 
   const saved = await store.load("oneshot-session:oneshot:1");
   assert.equal(saved?.acpSessionId, "fresh-session");
   assert.equal(saved?.agentSessionId, "fresh-agent");
+});
+
+test("AcpRuntimeManager keeps only the replacement session's updates while reconnecting", async () => {
+  const record = makeSessionRecord({
+    acpxRecordId: "reconnect-updates:oneshot:1",
+    acpSessionId: "stale-session",
+    agentCommand: "codex --acp",
+    cwd: "/workspace",
+  });
+  const store = new InMemorySessionStore([record]);
+  let handlers: FakeClientHandlers = {};
+  const emitCommands = (sessionId: string, name: string) => {
+    handlers.onSessionUpdate?.({
+      sessionId,
+      update: {
+        sessionUpdate: "available_commands_update",
+        availableCommands: [{ name, description: `${name} command` }],
+      },
+    });
+  };
+  const manager = new AcpRuntimeManager(
+    createRuntimeOptions({ cwd: "/workspace", sessionStore: store }),
+    {
+      clientFactory: () =>
+        ({
+          start: async () => {
+            emitCommands("other-session", "foreign-before-creation");
+          },
+          close: async () => {},
+          createSession: async () => {
+            emitCommands("stale-session", "stale-before-response");
+            emitCommands("fresh-session", "before-response");
+            emitCommands("other-session", "foreign-before-response");
+            queueMicrotask(() => {
+              queueMicrotask(() => emitCommands("other-session", "foreign-after-response"));
+            });
+            return { sessionId: "fresh-session" };
+          },
+          loadSession: async () => ({}),
+          hasReusableSession: () => false,
+          supportsLoadSession: () => false,
+          supportsResumeSession: () => false,
+          loadSessionWithOptions: async () => ({}),
+          getAgentLifecycleSnapshot: () => ({ running: true }),
+          prompt: async () => ({ stopReason: "end_turn" }),
+          requestCancelActivePrompt: async () => false,
+          hasActivePrompt: () => false,
+          setSessionMode: async () => {},
+          setSessionConfigOption: async () => {},
+          clearEventHandlers: () => {
+            handlers = {};
+          },
+          setEventHandlers: (nextHandlers: FakeClientHandlers) => {
+            handlers = nextHandlers;
+          },
+        }) as never,
+    },
+  );
+
+  const { events, result } = await collectTurn(
+    manager.startTurn({
+      handle: createHandle("reconnect-updates", "reconnect-updates:oneshot:1"),
+      text: "hello",
+      mode: "prompt",
+      sessionMode: "oneshot",
+      requestId: "req-reconnect-updates",
+    }),
+  );
+
+  assert.deepEqual(result, { status: "completed", stopReason: "end_turn" });
+  assert.deepEqual(
+    events.flatMap((event) =>
+      event.type === "status" ? (event.availableCommands ?? []).map(({ name }) => name) : [],
+    ),
+    ["before-response"],
+  );
+  const saved = await store.load("reconnect-updates:oneshot:1");
+  assert.equal(saved?.acpSessionId, "fresh-session");
+  assert.deepEqual(saved?.acpx?.available_commands, [
+    { name: "before-response", description: "before-response command", has_input: false },
+  ]);
 });
 
 test("AcpRuntimeManager falls back when a kept-open persistent client is no longer reusable", async () => {

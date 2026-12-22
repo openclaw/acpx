@@ -96,6 +96,8 @@ export type ConnectAndLoadSessionOptions = {
   activeController: ConnectedSessionController;
   onClientAvailable?: (controller: ConnectedSessionController) => void;
   onConnectedRecord?: (record: SessionRecord) => void;
+  /** Runs without an ID when replacement starts, then with the ID before its metadata is applied. */
+  onSessionReplacement?: (sessionId?: string) => void;
   onSessionIdResolved?: (sessionId: string) => void;
 };
 
@@ -523,6 +525,7 @@ export async function connectAndLoadSession(
     authority: options.authority,
     promptRecorded: options.promptRecorded,
     strictResume: options.strictResume,
+    onSessionReplacement: options.onSessionReplacement,
   });
   const {
     resumed,
@@ -848,6 +851,7 @@ async function loadOrCreateRuntimeSession(params: {
   timeoutMs?: number;
   authority?: AcpControlAuthority;
   promptRecorded?: boolean;
+  onSessionReplacement?: (sessionId?: string) => void;
 }): Promise<RuntimeSessionLoadState> {
   if (params.reusingLoadedSession) {
     return {
@@ -891,6 +895,7 @@ async function loadOrCreateRuntimeSession(params: {
     params.record,
     params.timeoutMs,
     params.authority,
+    params.onSessionReplacement,
   );
 }
 
@@ -903,6 +908,7 @@ async function loadRuntimeSession(
     timeoutMs?: number;
     authority?: AcpControlAuthority;
     promptRecorded?: boolean;
+    onSessionReplacement?: (sessionId?: string) => void;
   },
   resume: boolean,
 ): Promise<RuntimeSessionLoadState> {
@@ -954,6 +960,7 @@ async function recoverRuntimeSessionLoadFailure(
     timeoutMs?: number;
     authority?: AcpControlAuthority;
     promptRecorded?: boolean;
+    onSessionReplacement?: (sessionId?: string) => void;
   },
   error: unknown,
 ): Promise<RuntimeSessionLoadState> {
@@ -974,6 +981,7 @@ async function recoverRuntimeSessionLoadFailure(
       params.record,
       params.timeoutMs,
       params.authority,
+      params.onSessionReplacement,
     )),
     loadError,
   };
@@ -1018,8 +1026,11 @@ async function createFreshRuntimeSession(
   record: SessionRecord,
   timeoutMs: number | undefined,
   authority?: AcpControlAuthority,
+  onSessionReplacement?: (sessionId?: string) => void,
 ): Promise<RuntimeSessionLoadState> {
+  onSessionReplacement?.();
   const createdSession = await withTimeout(client.createSession(record.cwd, authority), timeoutMs);
+  onSessionReplacement?.(createdSession.sessionId);
   record.acpx = { ...record.acpx, session_origin: "new" };
   applyConfigOptionsToRecord(record, createdSession);
   return {

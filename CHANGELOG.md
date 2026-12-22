@@ -17,6 +17,7 @@ Repo: https://github.com/openclaw/acpx
 - Embedded runtime: preserve whitespace in tool call IDs so hosts can match updates to the correct call. Thanks @taras and @NekoCCN.
 - Reject impossible `sessions prune --before` dates before they can delete sessions or history past the intended cutoff. Thanks @rome-xi.
 - Report a process helper timeout even when the runtime has already released the child handle, so cleanup cannot crash the host or leave it waiting. Thanks @taras.
+- Embedded runtime: ignore updates that an agent sends for a different session, so they no longer appear in the current turn or its saved state. Thanks @vincentkoc.
 
 ## 0.27.1 - 2026-12-18
 
