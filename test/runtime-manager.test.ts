@@ -6181,6 +6181,30 @@ test("AcpRuntimeManager rejects steering before sending anything when the agent 
   assert.equal((await collected).result.status, "completed");
 });
 
+test("AcpRuntimeManager refuses steering before dispatch for standalone antigravity-acp 1.5.2", async () => {
+  const fake = createSteeringClient({
+    initializeResult: {
+      protocolVersion: 1,
+      agentCapabilities: {
+        _meta: { antigravity: { tier: true, systemPrompt: { append: true } } },
+      },
+      agentInfo: { name: "antigravity-acp", title: "Google Antigravity", version: "1.5.2" },
+    },
+  });
+  const { manager, turn } = createSteeringManager(fake.client);
+  const collected = collectTurn(turn);
+  await fake.promptWritten.promise;
+
+  const handle = createHandle("steer-session");
+  await assert.rejects(manager.steerTurn({ handle, requestId: "req-steer", text: "stop now" }), {
+    code: "ACP_STEERING_UNSUPPORTED",
+  });
+  assert.equal(fake.prompts.length, 1);
+  assert.deepEqual(fake.steerRequests, []);
+  fake.prompts[0].release({});
+  assert.equal((await collected).result.status, "completed");
+});
+
 test("AcpRuntimeManager steers through _session/steering when the agent advertises it", async () => {
   for (const [outcome, expected] of [
     ["injected", undefined],
