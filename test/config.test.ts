@@ -238,7 +238,18 @@ test("agents sharing a session command need equivalent environment policies", as
       assert.doesNotThrow(check(agents, "work"));
       assert.doesNotThrow(check(agents, "kit"));
     }
-    agents = await load({ work: { argv: AGENT_ARGV_REGISTRY.kit, envAllow: [] } });
+    // A restricted alias may already own the exact versioned command. Keep it
+    // usable without letting the default Kit profile or a raw command join it.
+    const kitCommand = "kit acp --protocol-version 1";
+    const restrictedKit = { argv: AGENT_ARGV_REGISTRY.kit, envAllow: [] };
+    for (const work of [restrictedKit, { command: kitCommand, envBlock: ["CI"] }]) {
+      agents = await load({ work });
+      assert.doesNotThrow(check(agents, "work"));
+      assert.throws(check(agents, "kit", kitCommand), /agents\.work sets/u);
+      assert.throws(check(agents, `--agent ${kitCommand}`, kitCommand), /agents\.work sets/u);
+    }
+    // An explicit Kit profile still conflicts in both directions.
+    agents = await load({ work: restrictedKit, kit: { argv: AGENT_ARGV_REGISTRY.kit } });
     assert.throws(check(agents, "work"), /Agents "work" and "kit"/u);
     assert.throws(check(agents, "kit"), /agents\.work sets/u);
 

@@ -311,7 +311,10 @@ function configuredEnvironment(agent: ResolvedAgentConfig): string {
  * Only a configured entry under the built-in's own name replaces it; an alias
  * such as `factory-droid` is a separate agent next to the built-in `droid`.
  */
-function sessionCommandEntries(agents: Record<string, ResolvedAgentConfig>): SessionCommandEntry[] {
+function sessionCommandEntries(
+  agents: Record<string, ResolvedAgentConfig>,
+  agentName: string,
+): SessionCommandEntry[] {
   const configured = Object.entries(agents).map(([name, agent]) => ({
     name,
     commands: new Set([sessionCommand(agent.command)]),
@@ -320,6 +323,9 @@ function sessionCommandEntries(agents: Record<string, ResolvedAgentConfig>): Ses
   const replaced = new Set(Object.keys(agents).map((name) => normalizeAgentName(name)));
   const builtIn = Object.entries(AGENT_ARGV_REGISTRY)
     .filter(([name]) => !replaced.has(name))
+    // Existing aliases may already own Kit's command. Check the new preset
+    // when invoked, but don't let its mere presence disable those aliases.
+    .filter(([name]) => name !== "kit" || agentName === "kit")
     .map(([name, argv]) => ({
       name,
       commands: new Set([argv.join(" "), renderArgvIdentity(argv)].map(sessionCommand)),
@@ -346,7 +352,7 @@ export function assertSessionEnvironmentIsolated(
   agentName: string,
   agentCommand: string,
 ): void {
-  const entries = sessionCommandEntries(agents);
+  const entries = sessionCommandEntries(agents, agentName);
   // A positional name that is neither configured nor built in runs as a raw
   // command, which inherits the whole environment.
   const self = entries.find((entry) => entry.name === agentName) ?? {

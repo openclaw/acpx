@@ -25,5 +25,10 @@ and its own tools. Run acpx in the workspace you want Kit to work in.
 
 The preset selects ACP v1 explicitly. acpx keys sessions by command, so existing
 `kit acp` aliases keep their own sessions and environment settings. Keep using
-the alias to continue its sessions. If an alias already uses the exact versioned
-command, the usual shared-command environment checks apply.
+the alias to continue its sessions.
+
+If an alias already runs `kit acp --protocol-version 1` with a restricted
+process environment, keep using it as before. acpx blocks the default `kit`
+preset from joining those sessions. To use both names for the same sessions,
+configure `agents.kit` with the same command and environment settings as the
+alias.
