@@ -85,6 +85,8 @@ Unsupported mode ids are rejected by the adapter, often as `Invalid params`. `ac
 
 `set-mode` routes through the queue owner when active and falls back to a fresh client connection otherwise.
 
+If a prompt fails because the adapter no longer accepts the saved mode, run `acpx <agent> set-mode <mode>` immediately. The idle queue owner skips the retired mode while applying its replacement. If the adapter rejects the new mode, the saved preference stays in effect and the next prompt retries it.
+
 When reconnect permits a fresh session, an explicit mode change replaces the saved mode without replaying that previous mode first. This lets you replace a mode the adapter no longer supports. Other saved model and config selections still restore before the requested change. The new mode is saved only after the adapter accepts it; rejection keeps the prior mode preference. Imported records always require their original native session. Persistent runtime sessions also require it, with one exception: when the load fails with either an ACP internal error (-32603) or a typed resource-not-found error (-32002) and the session holds no earlier prompt, agent output, or saved resume marker, it is replaced by a fresh one. A prompt turn may hold only the prompt it just recorded; a control must hold none. The error alone does not prove the agent kept nothing.
 
 This persistent-runtime exception also requires a saved record confirming that acpx created the backend with `session/new`. Under same-session-only policy, explicit native resumes and older records without creation provenance retain strict behavior, even when their local history is empty: the remote session may already contain context.
