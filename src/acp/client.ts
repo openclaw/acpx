@@ -71,6 +71,7 @@ import { getUnsupportedPromptContentMessage, textPrompt } from "../prompt-conten
 import {
   buildAgentSpawnCommand,
   buildSpawnCommandOptions,
+  hasSearchDirectory,
   readWindowsEnvValue,
   resolveInstalledExecutable,
 } from "../spawn-command-options.js";
@@ -370,11 +371,11 @@ type AuthSelection = {
   source: "env" | "config" | "agent";
 };
 
-// Without a search path the installed lookup would resolve against the working
-// directory, so a workspace file could replace the configured launch.
+// Without a real search directory the installed lookup would resolve against
+// the working directory, so a workspace file could replace the configured launch.
 function hasCommandSearchPath(env: NodeJS.ProcessEnv): boolean {
   const searchPath = process.platform === "win32" ? readWindowsEnvValue(env, "PATH") : env.PATH;
-  return Boolean(searchPath);
+  return hasSearchDirectory(searchPath);
 }
 
 type AgentLaunchPlan = {

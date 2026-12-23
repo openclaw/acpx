@@ -253,6 +253,25 @@ export function buildTerminalShellSpawnCommand(
   return { command: "/bin/sh", args: ["-c", command], killProcessGroup: true };
 }
 
+/**
+ * Directories named by a PATH value. Empty segments are omitted: a shell would
+ * treat them as the working directory, and this lookup must not.
+ */
+function searchPathDirectories(pathValue: string, separator = path.delimiter): string[] {
+  return pathValue
+    .split(separator)
+    .map((directory) => directory.trim())
+    .filter((directory) => directory.length > 0);
+}
+
+/** Whether PATH names at least one directory. A value of only separators does not. */
+export function hasSearchDirectory(
+  pathValue: string | undefined,
+  separator = path.delimiter,
+): boolean {
+  return pathValue !== undefined && searchPathDirectories(pathValue, separator).length > 0;
+}
+
 /** Finds an installed entrypoint without executing it. */
 export function resolveInstalledExecutable(
   command: string,
@@ -269,9 +288,9 @@ export function resolveInstalledExecutable(
   }
   const candidates = command.includes("/")
     ? [path.resolve(cwd, command)]
-    : (env.PATH ?? "")
-        .split(path.delimiter)
-        .map((directory) => path.resolve(cwd, directory, command));
+    : searchPathDirectories(env.PATH ?? "").map((directory) =>
+        path.resolve(cwd, directory, command),
+      );
   return candidates.find((candidate) => {
     try {
       fs.accessSync(candidate, fs.constants.X_OK);

@@ -3047,14 +3047,19 @@ test(
         makeClient({ agentCommand: defaultArgv.join(" "), agentArgv: defaultArgv, cwd, ...env }),
       ).resolveAgentLaunchPlan?.(0);
     try {
-      for (const env of [{ agentProcessEnvBlock: ["PATH"] }, { agentProcessEnv: { PATH: "" } }]) {
-        const plan = await launchFor(env);
-        assert.equal(plan?.spawnCommand, "npx", JSON.stringify(env));
+      for (const pathValue of ["", ":", "::", " : ", "/no/such/acpx-opencode:"]) {
+        const plan = await launchFor({ agentProcessEnv: { PATH: pathValue } });
+        assert.equal(plan?.spawnCommand, "npx", JSON.stringify(pathValue));
         assert.deepEqual(plan?.args, defaultArgv.slice(1));
       }
-      const plan = await launchFor({ agentProcessEnv: { PATH: bin } });
-      assert.equal(plan?.spawnCommand, path.join(bin, "opencode"));
-      assert.deepEqual(plan?.args, ["acp"]);
+      const blocked = await launchFor({ agentProcessEnvBlock: ["PATH"] });
+      assert.equal(blocked?.spawnCommand, "npx");
+      assert.deepEqual(blocked?.args, defaultArgv.slice(1));
+      for (const pathValue of [bin, `:${bin}`, `${bin}:`, `::${bin}`]) {
+        const plan = await launchFor({ agentProcessEnv: { PATH: pathValue } });
+        assert.equal(plan?.spawnCommand, path.join(bin, "opencode"), JSON.stringify(pathValue));
+        assert.deepEqual(plan?.args, ["acp"]);
+      }
     } finally {
       await fs.rm(cwd, { recursive: true, force: true });
     }
