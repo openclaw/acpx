@@ -141,10 +141,7 @@ function resolveImportedName(parsed: ParsedExportedSession, requestedName: strin
 function assertExpectedAgentCommand(
   parsed: ParsedExportedSession,
   sourceRecord: SessionRecord,
-  options: Pick<
-    ImportSessionOptions,
-    "expectedAgentName" | "expectedAgentCommand" | "expectedAgentArgv"
-  >,
+  options: Pick<ImportSessionOptions, "expectedAgentName" | "expectedAgentCommand">,
 ): void {
   const expectedAgentCommand = options.expectedAgentCommand;
   if (!expectedAgentCommand) {
@@ -174,12 +171,6 @@ function assertExpectedAgentCommand(
       expectedAgentCommand,
     })
   ) {
-    if (options.expectedAgentArgv) {
-      sourceRecord.agentArgv = [...options.expectedAgentArgv];
-    } else if (sourceRecord.agentCommand !== expectedAgentCommand) {
-      // Let the destination command resolve its launch rather than retaining stale argv.
-      sourceRecord.agentArgv = undefined;
-    }
     sourceRecord.agentCommand = expectedAgentCommand;
     return;
   }
@@ -275,10 +266,18 @@ async function assertProviderSessionAvailable(record: SessionRecord): Promise<vo
   );
 }
 
+function importedAcpxState(state: SessionRecord["acpx"]): SessionRecord["acpx"] {
+  if (!state?.session_options?.env) {
+    return state;
+  }
+  const { env: _env, ...sessionOptions } = state.session_options;
+  return { ...state, session_options: sessionOptions };
+}
+
 function buildImportedRecord(
   parsed: ParsedExportedSession,
   sourceRecord: SessionRecord,
-  options: { newRecordId: string; cwd: string; name?: string },
+  options: { newRecordId: string; cwd: string; name?: string; agentArgv?: string[] },
 ): SessionRecord {
   const eventLog = {
     ...defaultSessionEventLog(options.newRecordId),
@@ -289,6 +288,9 @@ function buildImportedRecord(
 
   return {
     ...sourceRecord,
+    // Launch arguments and environment belong to the destination machine.
+    agentArgv: options.agentArgv && [...options.agentArgv],
+    acpx: importedAcpxState(sourceRecord.acpx),
     acpxRecordId: options.newRecordId,
     cwd: options.cwd,
     name: resolveImportedName(parsed, options.name),
@@ -333,6 +335,7 @@ export async function importSession(
     newRecordId,
     cwd,
     name: options.name,
+    agentArgv: options.expectedAgentArgv,
   });
 
   await using scope = await acquireSessionScope({
