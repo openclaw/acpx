@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const UNKNOWN_VERSION = "0.0.0-unknown";
-const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 let cachedVersion: string | null = null;
 
@@ -41,6 +40,14 @@ function resolveVersionFromAncestors(startDir: string): string | null {
   }
 }
 
+function resolveInstalledVersion(): string | null {
+  // A module loaded from a remote URL has no directory above it to search.
+  if (!import.meta.url.startsWith("file:")) {
+    return null;
+  }
+  return resolveVersionFromAncestors(path.dirname(fileURLToPath(import.meta.url)));
+}
+
 export function resolveAcpxVersion(params?: {
   env?: NodeJS.ProcessEnv;
   packageJsonPath?: string;
@@ -54,7 +61,7 @@ export function resolveAcpxVersion(params?: {
     return readPackageVersion(params.packageJsonPath) ?? UNKNOWN_VERSION;
   }
 
-  return resolveVersionFromAncestors(MODULE_DIR) ?? UNKNOWN_VERSION;
+  return resolveInstalledVersion() ?? UNKNOWN_VERSION;
 }
 
 function resolvePackageEnvVersion(env: NodeJS.ProcessEnv): string | null {
