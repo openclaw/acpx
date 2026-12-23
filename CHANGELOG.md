@@ -6,13 +6,17 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.27.3 - 2026-12-23
+
+**Highlights:** Imported sessions use this machine's agent settings, exports omit per-session environment values set by the embedding host, and older Antigravity servers receive one prompt at a time.
+
 ### Fixes
 
-- Embedded runtime: stop sending overlapping prompts to older Antigravity servers that can mix connection errors into replies. Thanks @sguram and @Apartman36.
-- Embedded runtime: preserve surrounding whitespace in message IDs so hosts can distinguish replies and thoughts with different IDs. Thanks @Shizoqua.
-- Sessions: let `set-mode` replace a retired mode immediately after a prompt fails, even while the queue owner is still running. Thanks @KrasimirKralev.
 - Sessions: `sessions import` now always uses the destination's agent arguments and environment instead of values saved in the archive. Model, mode, and other session preferences still carry over.
 - Sessions: `sessions export` leaves out per-session environment values set by the embedding host.
+- Embedded runtime: stop sending overlapping prompts to older Antigravity servers that can mix connection errors into replies. Thanks @sguram and @Apartman36.
+- Sessions: let `set-mode` replace a retired mode immediately after a prompt fails, even while the queue owner is still running. Thanks @KrasimirKralev.
+- Embedded runtime: preserve surrounding whitespace in message IDs so hosts can distinguish replies and thoughts with different IDs. Thanks @Shizoqua.
 
 ## 0.27.2 - 2026-12-22
 
