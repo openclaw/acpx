@@ -10,6 +10,7 @@ import { sessionEventLockPath } from "./event-log.js";
 import { listSessionEvents } from "./events.js";
 import { findSession, listSessions, normalizeName, readSessionRecord } from "./persistence.js";
 import { serializeSessionRecordForDisk } from "./persistence/serialize.js";
+import { portableAcpxState } from "./portable-state.js";
 
 export type ExportedSession = {
   format_version: 1;
@@ -148,6 +149,7 @@ function serializeSessionRecordForArchive(
   cwdRelative: string,
 ): Record<string, unknown> {
   const state = serializeSessionRecordForDisk(record);
+  state.acpx = portableAcpxState(record.acpx);
   state.cwd = cwdRelative;
 
   if (state.event_log && typeof state.event_log === "object" && !Array.isArray(state.event_log)) {

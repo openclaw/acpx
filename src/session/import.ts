@@ -20,6 +20,7 @@ import {
   parseSessionRecord,
   writeSessionRecord,
 } from "./persistence.js";
+import { portableAcpxState } from "./portable-state.js";
 import { acquireSessionImport, acquireSessionScope } from "./turn-ownership.js";
 
 const SUPPORTED_FORMAT_VERSION = 1;
@@ -266,14 +267,6 @@ async function assertProviderSessionAvailable(record: SessionRecord): Promise<vo
   );
 }
 
-function importedAcpxState(state: SessionRecord["acpx"]): SessionRecord["acpx"] {
-  if (!state?.session_options?.env) {
-    return state;
-  }
-  const { env: _env, ...sessionOptions } = state.session_options;
-  return { ...state, session_options: sessionOptions };
-}
-
 function buildImportedRecord(
   parsed: ParsedExportedSession,
   sourceRecord: SessionRecord,
@@ -290,7 +283,7 @@ function buildImportedRecord(
     ...sourceRecord,
     // Launch arguments and environment belong to the destination machine.
     agentArgv: options.agentArgv && [...options.agentArgv],
-    acpx: importedAcpxState(sourceRecord.acpx),
+    acpx: portableAcpxState(sourceRecord.acpx),
     acpxRecordId: options.newRecordId,
     cwd: options.cwd,
     name: resolveImportedName(parsed, options.name),
