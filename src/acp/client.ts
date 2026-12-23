@@ -71,7 +71,6 @@ import { getUnsupportedPromptContentMessage, textPrompt } from "../prompt-conten
 import {
   buildAgentSpawnCommand,
   buildSpawnCommandOptions,
-  readWindowsEnvValue,
   resolveInstalledExecutable,
 } from "../spawn-command-options.js";
 import type {
@@ -369,13 +368,6 @@ type AuthSelection = {
   credential?: string;
   source: "env" | "config" | "agent";
 };
-
-// Without a search path the installed lookup would resolve against the working
-// directory, so a workspace file could replace the configured launch.
-function hasCommandSearchPath(env: NodeJS.ProcessEnv): boolean {
-  const searchPath = process.platform === "win32" ? readWindowsEnvValue(env, "PATH") : env.PATH;
-  return Boolean(searchPath);
-}
 
 type AgentLaunchPlan = {
   spawnCommand: string;
@@ -799,9 +791,7 @@ export class AcpClient {
     const launchCommand =
       resolvedBuiltInLaunch ??
       resolvePreferredInstalledAgentCommand(configuredCommand, (command) =>
-        hasCommandSearchPath(spawnOptions.env)
-          ? resolveInstalledExecutable(command, spawnOptions)
-          : undefined,
+        resolveInstalledExecutable(command, { ...spawnOptions, skipEmptyPathEntries: true }),
       ) ??
       configuredCommand;
     const spawnCommand = launchCommand.command;

@@ -256,7 +256,11 @@ export function buildTerminalShellSpawnCommand(
 /** Finds an installed entrypoint without executing it. */
 export function resolveInstalledExecutable(
   command: string,
-  { env, cwd }: { env: NodeJS.ProcessEnv; cwd: string } = {
+  {
+    env,
+    cwd,
+    skipEmptyPathEntries,
+  }: { env: NodeJS.ProcessEnv; cwd: string; skipEmptyPathEntries?: boolean } = {
     env: process.env,
     cwd: process.cwd(),
   },
@@ -271,6 +275,8 @@ export function resolveInstalledExecutable(
     ? [path.resolve(cwd, command)]
     : (env.PATH ?? "")
         .split(path.delimiter)
+        // Automatic discovery must not treat an empty entry as permission to search the workspace.
+        .filter((directory) => !skipEmptyPathEntries || directory.length > 0)
         .map((directory) => path.resolve(cwd, directory, command));
   return candidates.find((candidate) => {
     try {

@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- OpenCode: skip empty `PATH` entries when looking for the installed CLI so a workspace file cannot replace it by accident. Thanks @SebTardif.
 - Embedded runtime: `doctor()` and `probeAvailability()` now honor a positive `timeoutMs` and stop agents that never finish initialization. Thanks @Shizoqua.
 
 ## 0.27.3 - 2026-12-23
