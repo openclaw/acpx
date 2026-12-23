@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Fixes
+
+- Embedded runtime: `doctor()` and `probeAvailability()` now honor a positive `timeoutMs` and stop agents that never finish initialization. Thanks @Shizoqua.
+
 ## 0.27.3 - 2026-12-23
 
 **Highlights:** Imported sessions use this machine's agent settings, exports omit per-session environment values set by the embedding host, and older Antigravity servers receive one prompt at a time.
