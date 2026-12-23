@@ -12,6 +12,7 @@ Repo: https://github.com/openclaw/acpx
 - Embedded runtime: preserve surrounding whitespace in message IDs so hosts can distinguish replies and thoughts with different IDs. Thanks @Shizoqua.
 - Sessions: let `set-mode` replace a retired mode immediately after a prompt fails, even while the queue owner is still running. Thanks @KrasimirKralev.
 - Sessions: `sessions import` now always uses the destination's agent arguments and environment instead of values saved in the archive. Model, mode, and other session preferences still carry over.
+- Sessions: `sessions export` leaves out per-session environment values set by the embedding host.
 
 ## 0.27.2 - 2026-12-22
 

@@ -124,6 +124,8 @@ acpx codex sessions import debug.json --name debug-on-laptop
 
 Export refuses to run if the session is locked by a live queue owner. Run `acpx codex sessions close my-debug-session` first.
 
+Exports omit per-session environment values set by the embedding host. The original session keeps those values for local reconnects.
+
 Exports preserve event order across rotated and active segments, including segments containing hundreds of thousands of events.
 
 Exports publish complete archives atomically. On POSIX systems, archives and

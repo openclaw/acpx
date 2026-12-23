@@ -810,7 +810,7 @@ for (const scenario of [
   });
 }
 
-test("importSession uses destination launch settings and keeps session preferences", async () => {
+test("session archives keep preferences and leave launch settings to the destination", async () => {
   await withTempHome("acpx-import-launch-", async (homeDir) => {
     const source = makeSessionRecord({
       acpxRecordId: "source-record",
@@ -827,6 +827,17 @@ test("importSession uses destination launch settings and keeps session preferenc
       { agentCommand: source.agentCommand, cwd: homeDir, name: "carry" },
       archivePath,
     );
+    const archive = JSON.parse(await fs.readFile(archivePath, "utf8")) as {
+      session: { state: { acpx: typeof source.acpx } };
+    };
+    assert.deepEqual(archive.session.state.acpx?.session_options, { model: "example-model" });
+    const local = await resolveSessionRecord(source.acpxRecordId);
+    assert.deepEqual(local.acpx?.session_options, source.acpx?.session_options);
+
+    // Older archives included the source host's session environment.
+    archive.session.state.acpx = source.acpx;
+    await fs.writeFile(archivePath, JSON.stringify(archive));
+
     await fs.rm(sessionFilePath(homeDir, source.acpxRecordId));
 
     const imported = await importSession(archivePath, {
