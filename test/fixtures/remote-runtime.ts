@@ -35,15 +35,15 @@ registerHooks({
   },
 });
 
-const [entry, cwd, agent] = process.argv.slice(2);
+const [entry, cwd, agentPath] = process.argv.slice(2);
 const runtimeUrl = entry === "remote" ? `${ORIGIN}runtime.js` : localEntry;
 const runtime = (await import(runtimeUrl)) as typeof import("../../src/runtime.js");
 
 let clientInfo: unknown;
 const options: AcpRuntimeOptions = {
-  cwd: cwd,
+  cwd,
   sessionStore: runtime.createRuntimeStore({ stateDir: path.join(cwd, "state") }),
-  agentRegistry: { resolve: () => agent, list: () => ["mock"] },
+  agentRegistry: { resolve: () => [process.execPath, agentPath], list: () => ["mock"] },
   permissionMode: "deny-all",
   onAcpMessage(direction, message) {
     if (direction === "outbound" && "method" in message && message.method === "initialize") {
@@ -52,17 +52,20 @@ const options: AcpRuntimeOptions = {
   },
 };
 const embedded = runtime.createAcpRuntime(options);
-const handle = await embedded.ensureSession({
-  sessionKey: "remote",
-  agent: "mock",
-  mode: "persistent",
-  cwd: cwd,
-});
-const result = await embedded.startTurn({
-  handle,
-  text: "echo hello",
-  mode: "prompt",
-  requestId: "remote-turn",
-}).result;
-await embedded.shutdown?.();
-process.stdout.write(`${JSON.stringify({ clientInfo, status: result.status })}\n`);
+try {
+  const handle = await embedded.ensureSession({
+    sessionKey: "remote",
+    agent: "mock",
+    mode: "persistent",
+    cwd,
+  });
+  const result = await embedded.startTurn({
+    handle,
+    text: "echo hello",
+    mode: "prompt",
+    requestId: "remote-turn",
+  }).result;
+  process.stdout.write(`${JSON.stringify({ clientInfo, status: result.status })}\n`);
+} finally {
+  await embedded.shutdown?.();
+}

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const HOST = fileURLToPath(new URL("./fixtures/remote-runtime.js", import.meta.url));
-const AGENT = `node ${JSON.stringify(fileURLToPath(new URL("./mock-agent.js", import.meta.url)))}`;
+const MOCK_AGENT_PATH = fileURLToPath(new URL("./mock-agent.js", import.meta.url));
 
 async function runTurn(entry: "local" | "remote"): Promise<unknown> {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-remote-runtime-"));
@@ -18,10 +18,14 @@ async function runTurn(entry: "local" | "remote"): Promise<unknown> {
     // A package script names acpx and its version here, which would hide the module lookup.
     delete env.npm_package_name;
     delete env.npm_package_version;
-    const { stdout } = await promisify(execFile)(process.execPath, [HOST, entry, cwd, AGENT], {
-      env,
-      timeout: 30_000,
-    });
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [HOST, entry, cwd, MOCK_AGENT_PATH],
+      {
+        env,
+        timeout: 30_000,
+      },
+    );
     return JSON.parse(stdout);
   } finally {
     await fs.rm(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
