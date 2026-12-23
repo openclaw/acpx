@@ -136,6 +136,31 @@ test("probeRuntime stringifies non-Error thrown values in details", async () => 
   assert.equal(report.details?.[3], '{"code":"SPAWN_FAILED","reason":"missing binary"}');
 });
 
+test("probeRuntime fails a client that never finishes starting within timeoutMs", async () => {
+  let closed = false;
+  const report = await probeRuntime(
+    createRuntimeOptions({
+      cwd: "/workspace",
+      sessionStore: new InMemorySessionStore(),
+      timeoutMs: 50,
+    }),
+    {
+      clientFactory: () =>
+        ({
+          start: () => new Promise<void>(() => {}),
+          close: async () => {
+            closed = true;
+          },
+        }) as never,
+    },
+  );
+
+  assert.equal(report.ok, false);
+  assert.equal(report.message, "embedded ACP runtime probe failed");
+  assert.equal(report.details?.[3], "Timed out after 50ms");
+  assert.equal(closed, true);
+});
+
 test("formatRuntimeDetail handles primitive, function, and circular values", () => {
   function namedProbeDetail() {}
   const circular: { self?: unknown } = {};

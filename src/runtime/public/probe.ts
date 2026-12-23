@@ -1,7 +1,7 @@
 import { normalizeAgentCommandInput, resolveAgentSessionCwd } from "../../acp/client-process.js";
 import { AcpClient } from "../../acp/client.js";
 import { DEFAULT_AGENT_NAME } from "../../agent-registry.js";
-import { TimeoutError } from "../../async-control.js";
+import { TimeoutError, withTimeout } from "../../async-control.js";
 import type {
   AcpRuntimeDoctorReport,
   AcpRuntimeOptions,
@@ -262,7 +262,9 @@ export async function probeRuntime(
   const client = createProbeClient(options, agentName, agentCommand, deps);
 
   try {
-    await client.start();
+    // Session setup applies the same deadline; a peer that never answers `initialize`
+    // must not leave the probe pending. The `finally` below stops the agent.
+    await withTimeout(client.start(), options.timeoutMs);
     return {
       ok: true,
       message: "embedded ACP runtime ready",

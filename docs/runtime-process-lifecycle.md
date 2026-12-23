@@ -176,3 +176,7 @@ agent does not advertise `sessionCapabilities.list` or
 the diagnostic ACP initialize response. These describe what the agent advertised,
 not verified feature conformance. The probe does not create a session or deliver
 messages to `onAcpMessage`; failed probes omit the snapshots.
+The probe applies the runtime `timeoutMs` to ACP initialization. A peer that does
+not answer `initialize` in time yields a failed report, and acpx stops its process.
+Cleanup can extend beyond the deadline. Omitting the timeout or setting it to zero
+leaves the probe unlimited.

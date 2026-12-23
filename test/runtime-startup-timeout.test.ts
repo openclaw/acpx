@@ -101,6 +101,63 @@ test(
 );
 
 test(
+  "runtime health checks stop a peer that never answers initialize",
+  { skip: process.platform === "win32", timeout: 15_000 },
+  async (t) => {
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-probe-timeout-"));
+    const pidFiles = [path.join(rootDir, "doctor.json"), path.join(rootDir, "availability.json")];
+    t.after(async () => {
+      for (const pidFile of pidFiles) {
+        const pids = JSON.parse(
+          await fs.readFile(pidFile, "utf8").catch(() => "{}"),
+        ) as Partial<FixturePids>;
+        for (const pid of [pids.bridge, pids.descendant]) {
+          if (pid && isRunning(pid)) {
+            process.kill(pid, "SIGKILL");
+          }
+        }
+      }
+      await fs.rm(rootDir, { recursive: true, force: true });
+    });
+    const fixture = path.resolve("dist-test/test/fixtures/process-cleanup-agent.js");
+    const createSilentRuntime = (pidFile: string) =>
+      createAcpRuntime({
+        cwd: rootDir,
+        sessionStore: createFileSessionStore({ stateDir: path.join(rootDir, "state") }),
+        agentRegistry: createAgentRegistry({
+          overrides: { silent: [process.execPath, fixture, "silent", pidFile] },
+        }),
+        probeAgent: "silent",
+        permissionMode: "deny-all",
+        timeoutMs: 1_500,
+      });
+
+    const doctorRuntime = createSilentRuntime(pidFiles[0]);
+    t.after(() => doctorRuntime.shutdown());
+    let startedAt = Date.now();
+    const report = await doctorRuntime.doctor();
+    assert.ok(Date.now() - startedAt < 5_000, "doctor did not fail fast");
+    assert.equal(report.ok, false);
+    assert.equal(report.code, "ACP_BACKEND_UNAVAILABLE");
+    assert.equal(report.details?.at(-1), "Timed out after 1500ms");
+    assert.equal(doctorRuntime.isHealthy(), false);
+
+    const availabilityRuntime = createSilentRuntime(pidFiles[1]);
+    t.after(() => availabilityRuntime.shutdown());
+    startedAt = Date.now();
+    await availabilityRuntime.probeAvailability();
+    assert.ok(Date.now() - startedAt < 5_000, "probeAvailability did not fail fast");
+    assert.equal(availabilityRuntime.isHealthy(), false);
+
+    for (const pidFile of pidFiles) {
+      const pids = JSON.parse(await fs.readFile(pidFile, "utf8")) as FixturePids;
+      await assertStopped(pids.bridge, "agent");
+      await assertStopped(pids.descendant, "forked descendant");
+    }
+  },
+);
+
+test(
   "a client closed before its agent spawns stops the late child instead of adopting it",
   { skip: process.platform === "win32", timeout: 15_000 },
   async (t) => {
