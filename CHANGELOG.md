@@ -11,6 +11,7 @@ Repo: https://github.com/openclaw/acpx
 - Embedded runtime: stop sending overlapping prompts to older Antigravity servers that can mix connection errors into replies. Thanks @sguram and @Apartman36.
 - Embedded runtime: preserve surrounding whitespace in message IDs so hosts can distinguish replies and thoughts with different IDs. Thanks @Shizoqua.
 - Sessions: let `set-mode` replace a retired mode immediately after a prompt fails, even while the queue owner is still running. Thanks @KrasimirKralev.
+- Sessions: `sessions import` now always uses the destination's agent arguments and environment instead of values saved in the archive. Model, mode, and other session preferences still carry over.
 
 ## 0.27.2 - 2026-12-22
 

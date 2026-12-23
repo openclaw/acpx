@@ -775,10 +775,10 @@ for (const scenario of [
     expectedArgv: undefined,
   },
   {
-    name: "keeps archived argv when the destination command is unchanged",
+    name: "resolves an unchanged command-only destination locally",
     target: "npx pi-acp@0.0.1",
     targetArgv: undefined,
-    expectedArgv: ["npx", "pi-acp@0.0.1"],
+    expectedArgv: undefined,
   },
 ]) {
   test(`importSession ${scenario.name}`, async () => {
@@ -809,6 +809,37 @@ for (const scenario of [
     });
   });
 }
+
+test("importSession uses destination launch settings and keeps session preferences", async () => {
+  await withTempHome("acpx-import-launch-", async (homeDir) => {
+    const source = makeSessionRecord({
+      acpxRecordId: "source-record",
+      acpSessionId: "provider-session",
+      agentCommand: "example-agent --acp",
+      agentArgv: ["other-agent", "--saved"],
+      cwd: homeDir,
+      name: "carry",
+      acpx: { session_options: { model: "example-model", env: { EXAMPLE_SETTING: "saved" } } },
+    });
+    await writeSessionRecordFile(homeDir, source);
+    const archivePath = path.join(homeDir, "archive.json");
+    await exportSession(
+      { agentCommand: source.agentCommand, cwd: homeDir, name: "carry" },
+      archivePath,
+    );
+    await fs.rm(sessionFilePath(homeDir, source.acpxRecordId));
+
+    const imported = await importSession(archivePath, {
+      expectedAgentCommand: source.agentCommand,
+    });
+    const record = await resolveSessionRecord(imported.record_id);
+
+    assert.equal(record.agentCommand, source.agentCommand);
+    assert.equal(record.agentArgv, undefined);
+    assert.equal(record.acpx?.session_options?.model, "example-model");
+    assert.equal(record.acpx?.session_options?.env, undefined);
+  });
+});
 
 test("importSession ignores stale agent_name when commands match exactly", async () => {
   await withTempHome("acpx-export-import-", async (homeDir) => {
