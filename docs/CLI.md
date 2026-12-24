@@ -419,15 +419,15 @@ Behavior:
   `nextCursor` in JSON output
 - `sessions list --cursor <cursor>` fetches an agent-side page from an ACP
   cursor returned by a prior list response
-- `sessions list --filter-cwd <dir>` sends the ACP cwd filter; relative values
-  resolve against global `--cwd`
+- `sessions list --filter-cwd <dir>` filters agent sessions and saved records by directory. Relative values resolve against global `--cwd`. Other session commands reject `--filter-cwd`.
+- If the CLI cannot spawn the agent process, list uses saved records and keeps the directory filter. With `--cursor` it exits with code 1 because only the agent can fetch a page. If the process starts and then exits during initialization, the CLI reports the startup error.
 - `sessions list --local` reads saved acpx records for selected `agentCommand`
   instead of contacting the agent
 - when the agent does not support `session/list`, list falls back to local saved
   records unless agent-side list filters were requested
 - `sessions new` creates a fresh cwd-scoped default session; a failed creation leaves the previous session open
 - `sessions new --name <name>` creates a fresh named session for cwd
-- creating a fresh session soft-closes the previous open session in that scope (if present)
+- creating a fresh session soft-closes the previous open session in that scope (if present). With `--verbose`, `new` reports this replacement only when it closes a different record.
 - When `--resume-session <id>` selects an existing local record for the same resolved command, `sessions new` and a creating `sessions ensure` retire that record's owner before loading its associated ACP session, including changes to cwd or name. A successful resume reopens the same record; a failed resume leaves it closed. Resuming a provider session without a matching local record creates a new independent local ID.
 - text and quiet output print the local `acpxRecordId`; JSON output also includes
   `acpxSessionId` and, when the adapter exposes one, `agentSessionId`
@@ -439,7 +439,7 @@ Behavior:
 - `sessions history [name]` displays stored turn history previews (default 20, configurable with `--limit`); images use compact labels with their MIME type when available, without printing encoded image data
 - `sessions watch [-s <name>] [--cursor <cursor>]` replays retained events and follows new ones without affecting the active turn; see [Watching sessions](session-watch.md)
 - `new`, `ensure`, `close`, `show`, `history`, `read`, `watch` and `export` inherit the agent's `-s`/`--session` selection unless they are given their own name.
-- The watch journal cursor comes only from `watch --cursor`, independently of the list pagination cursor on `sessions`.
+- The watch journal cursor comes only from `watch --cursor`, independently of the list pagination cursor on `sessions`. Commands other than list and watch reject a parent `--cursor`.
 - `sessions export [name] --output <path>` writes a portable JSON archive with session state and event history; `--cwd <dir>` selects a different source cwd relative to global `--cwd`
 - Export refuses active sessions or a session checkpoint that changes during history capture, leaving any existing output file untouched; close the source session and retry
 - `sessions import <archive>` writes a fresh local record from a portable archive, reopens it as idle, keeps the provider session id, and clears source-machine process metadata
@@ -449,7 +449,7 @@ Behavior:
 - Imports and CLI/shared session ensures coordinate for the same exact scope: ensure reuses an import that publishes first, while import rejects a scope created by ensure first
 - `sessions prune --dry-run` previews closed sessions that can be deleted
 - `sessions prune` verifies the saved closed status and selected agent before deleting a record; add `--include-history` to delete only that session's active and rotated event files
-- `sessions prune --before <date>` and `--older-than <days>` filter by close time, falling back to last-used time for older records
+- `sessions prune` covers all directories and names for the selected agent. Choose at most one of `--before <date>` and `--older-than <days>` to filter by close time, falling back to last-used time for older records. Combining the two or passing a parent `-s` / `--session` exits with code 2 before deletion.
 - close errors if the target session does not exist
 
 ## `status` command

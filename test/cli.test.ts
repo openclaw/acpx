@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { InvalidArgumentError } from "commander";
+import { renderArgvIdentity } from "../src/acp/client-process.js";
 import { AGENT_REGISTRY } from "../src/agent-registry.js";
 import {
   formatPromptSessionBannerLine,
@@ -2567,6 +2568,168 @@ test("prompt exits with NO_SESSION when no session exists (no auto-create)", asy
         `⚠ No acpx session found \\(searched up to ${escapedCwd}\\)\\.\\nCreate one: acpx --cwd ${escapedCwd} codex sessions new\\n?`,
       ),
     );
+  });
+});
+
+async function configureMissingAgent(homeDir: string): Promise<string> {
+  const argv = [path.join(homeDir, "missing-agent.exe"), "synthetic-argument", "unknown session"];
+  await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+  await fs.writeFile(
+    path.join(homeDir, ".acpx", "config.json"),
+    JSON.stringify({ agents: { ghost: { argv } } }),
+  );
+  return renderArgvIdentity(argv);
+}
+
+test("sessions list keeps the local cwd filter when the configured agent fails to start", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    const chosen = path.join(cwd, "chosen");
+    await fs.mkdir(chosen, { recursive: true });
+    const agentCommand = await configureMissingAgent(homeDir);
+    for (const [id, dir] of [
+      ["keep", chosen],
+      ["drop", cwd],
+    ]) {
+      await writeSessionRecord(homeDir, {
+        acpxRecordId: id,
+        acpSessionId: id,
+        agentCommand,
+        cwd: dir,
+      });
+    }
+    const run = (...args: string[]) =>
+      runCli(["--cwd", cwd, "--format", "json", "ghost", "sessions", ...args], homeDir, {
+        env: { USERPROFILE: homeDir },
+      });
+    const listed = await run("list", "--filter-cwd", "chosen");
+    assert.equal(listed.code, 0, listed.stderr);
+    const rows = JSON.parse(listed.stdout) as SessionRecord[];
+    assert.deepEqual(
+      rows.map((row) => [row.acpxRecordId, row.cwd]),
+      [["keep", chosen]],
+    );
+    const local = await run("--filter-cwd", "chosen", "--local");
+    assert.equal(local.code, 0, local.stderr);
+    assert.deepEqual(rows, JSON.parse(local.stdout));
+    const all = await run("list");
+    assert.equal(all.code, 0, all.stderr);
+    assert.equal((JSON.parse(all.stdout) as SessionRecord[]).length, 2);
+  });
+});
+
+test("sessions list rejects an agent cursor on spawn failure without echoing arguments", async () => {
+  await withTempHome(async (homeDir) => {
+    await configureMissingAgent(homeDir);
+    for (const format of ["text", "json"]) {
+      const result = await runCli(
+        ["--cwd", homeDir, "--format", format, "ghost", "sessions", "--cursor", "next", "list"],
+        homeDir,
+        { env: { USERPROFILE: homeDir } },
+      );
+      assert.equal(result.code, 1, result.stdout + result.stderr);
+      let message = result.stderr;
+      if (format === "json") {
+        const error = parseSingleAcpErrorLine(result.stdout);
+        assert.equal(error.data?.detailCode, "AGENT_SPAWN_ENOENT");
+        message = error.message ?? "";
+      }
+      assert.match(message, /failed to start.*--cursor/);
+      assert.doesNotMatch(result.stdout + result.stderr, /synthetic-argument|missing-agent/);
+    }
+  });
+});
+
+test("sessions list reports an agent that exits during initialization instead of falling back", async () => {
+  await withTempHome(async (homeDir) => {
+    const agent = `${JSON.stringify(process.execPath)} --eval "process.exit(1)"`;
+    const result = await runCli(
+      [
+        "--cwd",
+        homeDir,
+        "--agent",
+        agent,
+        "--format",
+        "json",
+        "sessions",
+        "list",
+        "--filter-cwd",
+        ".",
+      ],
+      homeDir,
+      { env: { USERPROFILE: homeDir } },
+    );
+    assert.equal(result.code, 1, result.stdout + result.stderr);
+    assert.equal(parseSingleAcpErrorLine(result.stdout).data?.detailCode, "AGENT_STARTUP_FAILED");
+  });
+});
+
+test("sessions subcommands reject ignored filters before reading, closing or pruning records", async () => {
+  await withTempHome(async (homeDir) => {
+    const other = path.join(homeDir, "other");
+    await fs.mkdir(other);
+    for (const [id, cwd] of [
+      ["active", homeDir],
+      ["closed", other],
+    ]) {
+      await writeSessionRecord(homeDir, {
+        acpxRecordId: id,
+        acpSessionId: id,
+        agentCommand: AGENT_REGISTRY.codex,
+        cwd,
+        closed: id === "closed",
+      });
+    }
+    const paths = ["active", "closed"].map((id) => sessionFilePath(homeDir, id));
+    const contents = () => Promise.all(paths.map((file) => fs.readFile(file, "utf8")));
+    const original = await contents();
+    for (const args of [
+      ["sessions", "--filter-cwd", "other", "show"],
+      ["codex", "sessions", "--filter-cwd", "other", "close"],
+      ["codex", "sessions", "--filter-cwd", ".", "prune"],
+      ["codex", "sessions", "--cursor", "next", "prune"],
+      ["codex", "-s", "other", "sessions", "prune"],
+      ["sessions", "prune", "--older-than", "10000", "--before", "2099-01-01"],
+    ]) {
+      const result = await runCli(["--cwd", homeDir, "--format", "json", ...args], homeDir, {
+        env: { USERPROFILE: homeDir },
+      });
+      assert.equal(result.code, 2, args.join(" "));
+      assert.equal(parseSingleAcpErrorLine(result.stdout).data?.acpxCode, "USAGE");
+      assert.deepEqual(await contents(), original);
+    }
+  });
+});
+
+test("sessions new --verbose only reports a soft close when replacing a different record", async () => {
+  await withTempHome(async (homeDir) => {
+    const run = (...args: string[]) =>
+      runCli(
+        [
+          "--cwd",
+          homeDir,
+          "--agent",
+          MOCK_AGENT_WITH_LOAD_RUNTIME_SESSION_ID,
+          "--format",
+          "json",
+          "--verbose",
+          "sessions",
+          "new",
+          ...args,
+        ],
+        homeDir,
+        { env: { USERPROFILE: homeDir } },
+      );
+    const created = await run();
+    assert.equal(created.code, 0, created.stderr);
+    const id = (JSON.parse(created.stdout) as SessionRecord).acpxRecordId;
+    const resumed = await run("--resume-session", id);
+    assert.equal(resumed.code, 0, resumed.stderr);
+    assert.equal((JSON.parse(resumed.stdout) as SessionRecord).acpxRecordId, id);
+    assert.doesNotMatch(resumed.stderr, /soft-closed prior session/);
+    const replaced = await run();
+    assert.equal(replaced.code, 0, replaced.stderr);
+    assert.ok(replaced.stderr.includes(`soft-closed prior session: ${id}`));
   });
 });
 

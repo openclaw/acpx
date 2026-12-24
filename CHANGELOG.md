@@ -6,6 +6,11 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Fixes
+
+- CLI: `sessions list` keeps `--filter-cwd` on saved records and exits with code 1 for `--cursor` if the agent process cannot be spawned. Verbose `sessions new` no longer reports a replacement when resuming the same record. Thanks @SebTardif.
+- CLI: reject misplaced session list filters before commands such as `show`, `close` or `prune` can target unintended records. Prune also rejects a parent `-s` and conflicting age filters.
+
 ## 0.27.4 - 2026-12-23
 
 **Highlights:** `acpx codex -s <name> sessions close` now closes the named session and leaves the default session running. Codex reports provider failures, health checks respect timeouts, and OpenCode skips empty `PATH` entries that could run a program from the current directory.
