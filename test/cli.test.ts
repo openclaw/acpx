@@ -2570,6 +2570,50 @@ test("prompt exits with NO_SESSION when no session exists (no auto-create)", asy
   });
 });
 
+test("sessions subcommands use the session selected with -s before sessions", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+    await fs.writeFile(
+      path.join(homeDir, ".acpx", "config.json"),
+      `${JSON.stringify({ agents: { codex: { command: MOCK_AGENT_COMMAND } } })}\n`,
+      "utf8",
+    );
+    const sessions = async (selected: string[], ...args: string[]) => {
+      const result = await runCli(
+        ["--cwd", cwd, "--format", "json", "codex", ...selected, "sessions", ...args],
+        homeDir,
+      );
+      assert.equal(result.code, 0, `${args.join(" ")}: ${result.stderr}`);
+      return JSON.parse(result.stdout.trim()) as Record<string, unknown>;
+    };
+    const api = ["-s", "api"];
+
+    const defaultId = (await sessions([], "new")).acpxRecordId;
+    const created = await sessions(api, "new");
+    assert.equal(created.name, "api");
+    const apiId = created.acpxRecordId;
+    assert.notEqual(apiId, defaultId);
+
+    const ensured = await sessions(api, "ensure");
+    assert.deepEqual([ensured.created, ensured.acpxRecordId], [false, apiId]);
+    assert.equal((await sessions(api, "show")).acpxRecordId, apiId);
+    assert.equal((await sessions(api, "history")).id, apiId);
+    assert.equal((await sessions(api, "read")).id, apiId);
+    assert.equal((await sessions(["-s", "other"], "show", "api")).acpxRecordId, apiId);
+
+    assert.equal((await sessions(api, "close")).acpxRecordId, apiId);
+    const archivePath = path.join(homeDir, "api.json");
+    await sessions(api, "export", "--output", archivePath);
+    const archive = JSON.parse(await fs.readFile(archivePath, "utf8")) as {
+      session: { name: string | null };
+    };
+    assert.equal(archive.session.name, "api");
+    assert.equal((await sessions([], "show")).closed, false);
+  });
+});
+
 test("a missing scoped session exits the same whatever its name says", async () => {
   await withTempHome(async (homeDir) => {
     const results = new Map<string, { code: number | null; stderr: string }>();
