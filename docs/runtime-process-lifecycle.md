@@ -31,6 +31,13 @@ returns that error. An exit during admission is delivered after the admission
 callback settles, so a late successful write cannot overwrite an earlier exit
 observation.
 
+The embedding host chooses and verifies its runtime modules. If a host loads
+the in-process runtime from a non-file URL, acpx skips the local package
+search and reports `0.0.0-unknown` unless the acpx package environment supplies
+a version. Use a pinned dependency or verified vendored files. acpx does not
+fetch modules or verify their origin. The CLI and detached queue owner still
+require a local installation.
+
 For embedded runtime session creation, a positive `timeoutMs` separately bounds ACP
 initialization and the following `session/new`, `session/load` or `session/resume`
 request. Each phase receives the full timeout; time spent initializing does not
