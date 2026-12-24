@@ -152,33 +152,6 @@ function buildSessionStartOptions(params: {
   };
 }
 
-function resolveSessionListFilterCwd(
-  flags: Pick<SessionsListFlags, "filterCwd">,
-  agentCwd: string,
-): string | undefined {
-  return flags.filterCwd ? path.resolve(agentCwd, flags.filterCwd) : undefined;
-}
-
-function cwdForLocalSessionList(
-  spawnFailed: boolean,
-  flags: Pick<SessionsListFlags, "cursor" | "filterCwd">,
-  agentCommand: string,
-  filterCwd: string | undefined,
-): string | undefined {
-  if (spawnFailed) {
-    if (flags.cursor) {
-      throw new Error(`Agent command "${agentCommand}" failed to start; cannot use --cursor`);
-    }
-    return filterCwd;
-  }
-  if (flags.cursor || flags.filterCwd) {
-    throw new Error(
-      `Agent command "${agentCommand}" does not advertise sessionCapabilities.list; cannot use agent-side session/list filters`,
-    );
-  }
-  return undefined;
-}
-
 async function printLocalSessionsList(
   agentCommand: string,
   filterCwd: string | undefined,
@@ -716,26 +689,38 @@ async function tryListAgentSessions(
   flags: SessionsListFlags,
   globalFlags: ReturnType<typeof resolveGlobalFlags>,
   config: ResolvedAcpxConfig,
-): Promise<SessionListResult | "spawn-failed"> {
+): Promise<SessionListResult> {
   const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
   const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const { listAgentSessions } = await loadSessionModule();
   try {
-    return await listAgentSessions({
+    const result = await listAgentSessions({
       ...sessionConnectionOptions(globalFlags, config, agent),
       agentCommand: agent.agentCommand,
       agentArgv: agent.agentArgv,
       cwd: agent.cwd,
       cursor: flags.cursor,
-      filterCwd: resolveSessionListFilterCwd(flags, agent.cwd),
+      filterCwd: flags.filterCwd,
       permissionMode,
       permissionPolicy,
     });
-  } catch (error) {
-    if (error instanceof AgentSpawnError) {
-      return "spawn-failed";
+    if (!result && (flags.cursor || flags.filterCwd)) {
+      throw new Error(
+        "The agent does not advertise sessionCapabilities.list. Use --local without --cursor to list saved sessions.",
+      );
     }
-    throw error;
+    return result;
+  } catch (error) {
+    if (!(error instanceof AgentSpawnError)) {
+      throw error;
+    }
+    if (flags.cursor) {
+      throw new AcpxOperationalError(
+        "The agent failed to start. Use --local without --cursor to list saved sessions.",
+        { cause: error, detailCode: error.detailCode },
+      );
+    }
+    return undefined;
   }
 }
 
@@ -748,31 +733,26 @@ export async function handleSessionsList(
   const listFlags = resolveSessionsListFlags(flags, command);
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
-  const filterCwd = resolveSessionListFilterCwd(listFlags, agent.cwd);
-
-  if (listFlags.local) {
-    if (listFlags.cursor) {
-      throw new InvalidArgumentError("--cursor cannot be combined with --local");
-    }
-    await printLocalSessionsList(agent.agentCommand, filterCwd, globalFlags.format);
-    return;
+  const filterCwd = listFlags.filterCwd ? path.resolve(agent.cwd, listFlags.filterCwd) : undefined;
+  if (listFlags.local && listFlags.cursor) {
+    throw new InvalidArgumentError("--cursor cannot be combined with --local");
   }
 
-  const [result, { printAgentSessionsByFormat }] = await Promise.all([
-    tryListAgentSessions(agent, listFlags, globalFlags, config),
-    loadOutputRenderModule(),
-  ]);
-
-  if (!result || result === "spawn-failed") {
-    await printLocalSessionsList(
-      agent.agentCommand,
-      cwdForLocalSessionList(result === "spawn-failed", listFlags, agent.agentCommand, filterCwd),
-      globalFlags.format,
+  if (!listFlags.local) {
+    const result = await tryListAgentSessions(
+      agent,
+      { ...listFlags, filterCwd },
+      globalFlags,
+      config,
     );
-    return;
+    if (result) {
+      const { printAgentSessionsByFormat } = await loadOutputRenderModule();
+      printAgentSessionsByFormat(result, globalFlags.format);
+      return;
+    }
   }
 
-  printAgentSessionsByFormat(result, globalFlags.format);
+  await printLocalSessionsList(agent.agentCommand, filterCwd, globalFlags.format);
 }
 
 export async function handleSessionsClose(
@@ -1183,6 +1163,14 @@ export async function handleSessionsPrune(
   command: Command,
   config: ResolvedAcpxConfig,
 ): Promise<void> {
+  if (resolveSessionNameFromFlags({}, command)) {
+    throw new InvalidArgumentError(
+      "sessions prune applies to all names. Remove -s or --session to continue.",
+    );
+  }
+  if (flags.before && flags.olderThan != null) {
+    throw new InvalidArgumentError("Use only one of --before or --older-than");
+  }
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
   const [{ pruneSessions }, { printPruneResultByFormat }] = await Promise.all([

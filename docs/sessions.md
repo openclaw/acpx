@@ -51,9 +51,18 @@ Top-level `acpx sessions …` defaults to `codex`.
 `sessions list` prefers the agent-side ACP `session/list` method when the
 selected agent advertises `sessionCapabilities.list`. JSON output includes the
 agent's `SessionInfo` fields, any `_meta` metadata, and `nextCursor` for manual
-pagination. Use `--filter-cwd <dir>` to send the ACP cwd filter; relative paths
-resolve against global `--cwd`. Use `--local` when you specifically want the
-saved `~/.acpx/sessions` records.
+pagination. Use `--filter-cwd <dir>` to filter by working directory. Relative
+paths resolve against global `--cwd`.
+
+If the CLI cannot spawn the agent process, it lists saved records for that agent, as
+`--local` does. Both paths match the exact directory when you pass `--filter-cwd`
+and return a JSON array in JSON mode. A cursor belongs to an agent page, so a
+spawn failure with `--cursor` exits with code 1. If the process starts and then
+exits during initialization, the CLI reports `AGENT_STARTUP_FAILED`. If the agent
+initializes but lacks `session/list`, only an unfiltered request falls back to saved records.
+
+Use global `--cwd` to select the directory for `sessions show` or `sessions close`.
+Passing the list option `--filter-cwd` to another session command exits with code 2.
 
 ## Auto-resume by directory walk
 
@@ -170,6 +179,10 @@ acpx codex sessions prune --before 2026-01-01
 # Also remove the per-session event-stream files
 acpx codex sessions prune --include-history
 ```
+
+Pruning covers all directories and names for the chosen agent, even with global
+`--cwd`. To avoid deleting more than intended, preview with `--dry-run`. The CLI
+rejects a parent `-s` / `--session` and rejects using both age filters together.
 
 Use a calendar date such as `2026-01-01` or an ISO timestamp such as
 `2026-01-01T00:00:00Z` for `--before`. An impossible date such as
