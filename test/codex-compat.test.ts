@@ -160,7 +160,25 @@ test("Codex speed replay respects the available tiers and the other legacy toggl
     desired: { "ultrafast-mode": "off" },
     deferred: mixed,
   });
+  const hidden = selector("off", "off", "ultrafast");
+  const early = [{ ...old[0], category: "model_config" }];
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, early, enabled), { desired: enabled });
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, hidden, disabled, { previous: early }), {
+    desired: disabled,
+    retireSpeedToggle: true,
+  });
   const accepted = { "fast-mode": "ultrafast" };
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, undefined, accepted, {
+      previous: ultra,
+      currentVersion: "2.16.0",
+    }),
+    { desired: accepted },
+  );
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, [], accepted, { previous: ultra, currentVersion: "2.16.0" }),
+    { desired: {} },
+  );
   assert.deepEqual(
     codexSpeedForReplay(CODEX_AGENT, [], disabled, { previous: ultra, currentVersion: "2.14.1" }),
     { desired: {}, deferred: disabled },
@@ -190,16 +208,15 @@ test("Codex speed replay respects the available tiers and the other legacy toggl
       deferred: combined,
     });
   }
-  assert.deepEqual(
-    codexSpeedForReplay(CODEX_AGENT, ultra, disabled, {
-      previous: [],
-      previousAgent: {
-        name: CODEX_AGENT,
-        version: "2.15.0",
-      },
-    }),
-    { desired: {}, retireSpeedToggle: true },
-  );
+  for (const version of ["1.13.1", "2.13.0", "2.14.1", "2.15.0"]) {
+    assert.deepEqual(
+      codexSpeedForReplay(CODEX_AGENT, ultra, disabled, {
+        previous: [],
+        previousAgent: { name: CODEX_AGENT, version },
+      }),
+      { desired: {}, retireSpeedToggle: true },
+    );
+  }
   assert.deepEqual(
     codexSpeedForReplay(CODEX_AGENT, [{ ...old[0], id: "ultrafast-mode" }], unavailable),
     { desired: unavailable },
@@ -245,7 +262,7 @@ test("Codex speed replay respects the available tiers and the other legacy toggl
   );
   assert.deepEqual(
     codexSpeedForReplay(CODEX_AGENT, [...old, ...ultraOnly], disabled, { pending: "selector" }),
-    { desired: bothOff, deferred: disabled },
+    { desired: bothOff },
   );
   assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, ultraOnly, disabled, { pending: "selector" }), {
     desired: { "ultrafast-mode": "off" },

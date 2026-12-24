@@ -55,7 +55,8 @@ type ReplayOptions = {
 function speedChoices(options: SessionConfigOption[]) {
   const speed = options.find(
     (option) =>
-      (option.id === "fast-mode" || option.id === "ultrafast-mode") && option.category === "speed",
+      (option.id === "fast-mode" || option.id === "ultrafast-mode") &&
+      (option.category === "speed" || option.category === "model_config"),
   );
   if (speed?.type !== "select") {
     return { current: "off", values: new Set<string>() };
@@ -123,7 +124,7 @@ export function codexSpeedForReplay(
   if (!pending) {
     const combined = combinedChoice(desired["fast-mode"], desired["ultrafast-mode"], legacy);
     if (combined) {
-      return replayCombinedChoice(live, desired, modelAcknowledged, currentVersion);
+      return replayCombinedChoice(options, desired, modelAcknowledged, currentVersion);
     }
     // With no migration in progress a legacy peer owns its original toggle acknowledgements.
     if (usesLegacyToggles(live, currentVersion)) {
@@ -139,23 +140,31 @@ function usesLegacyToggles(options: SessionConfigOption[], version?: string) {
 }
 
 function replayCombinedChoice(
-  options: SessionConfigOption[],
+  options: SessionConfigOption[] | undefined,
   desired: Record<string, string>,
   modelAcknowledged?: boolean,
   currentVersion?: string,
 ): ReplayOptions {
   const { "fast-mode": value, ...rest } = desired;
-  const speed = speedChoices(options);
-  if (usesLegacyToggles(options, currentVersion)) {
-    return combinedOnLegacy(options, desired, rest);
+  const live = options ?? [];
+  if (usesLegacyToggles(live, currentVersion)) {
+    return combinedOnLegacy(live, desired, rest);
   }
+  if (options === undefined) {
+    return { desired };
+  }
+  const speed = speedChoices(options);
   // A startup snapshot alone cannot erase an accepted value. A subsequent control
   // acknowledgement still reconciles it, just like other saved selections.
   return { desired: modelAcknowledged || speed.values.has(value) ? desired : rest };
 }
 
 function isToggleRelease(version?: string): boolean {
-  return /^2\.(?:14|15)\./u.test(version ?? "");
+  // Before 2.16, a saved Fast setting could only describe the independent toggle.
+  const parts = /^(\d+)\.(\d+)\.\d+/u.exec(version ?? "");
+  return (
+    parts !== null && (Number(parts[1]) < 2 || (Number(parts[1]) === 2 && Number(parts[2]) < 16))
+  );
 }
 
 function legacyCatalog(
@@ -191,6 +200,11 @@ function combinedChoice(fast: string | undefined, ultra: string | undefined, leg
   );
 }
 
+function shouldDisableSpeed(speed: ReturnType<typeof speedChoices>, disabled: string): boolean {
+  // Codex can report Off for a retained tier hidden by the current model.
+  return speed.current === disabled || (speed.current === "off" && !speed.values.has(disabled));
+}
+
 function replayAvailableSpeed(
   options: SessionConfigOption[],
   desired: Record<string, string>,
@@ -208,7 +222,7 @@ function replayAvailableSpeed(
   if (disabled && speed.values.size > 0) {
     // Apply the old disable once. A saved combined Off would also disable the other tier later.
     return {
-      desired: speed.current === disabled ? { "fast-mode": "off", ...rest } : rest,
+      desired: shouldDisableSpeed(speed, disabled) ? { "fast-mode": "off", ...rest } : rest,
       retireSpeedToggle: true,
     };
   }
@@ -261,8 +275,10 @@ function combinedOnLegacy(
   const toggles = options.filter(
     (option) => option.id === "fast-mode" || option.id === "ultrafast-mode",
   );
-  return {
-    desired: { ...Object.fromEntries(toggles.map((option) => [option.id, "off"])), ...rest },
-    deferred: { "fast-mode": "off" },
-  };
+  const controls = Object.fromEntries(toggles.map((option) => [option.id, "off"]));
+  const replay = { ...controls, ...rest };
+  if (Object.hasOwn(controls, "fast-mode") && Object.hasOwn(controls, "ultrafast-mode")) {
+    return { desired: replay };
+  }
+  return { desired: replay, deferred: { "fast-mode": "off" } };
 }
