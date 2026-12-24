@@ -1546,19 +1546,24 @@ export class AcpRuntimeManager {
       this.recordSteerSubmission(turn, prompt, input.requestId);
       return;
     }
+    const { requestId } = input;
     const written = createDeferred<void>();
     let delivered = false;
-    const promptMessageId = this.recordSteerSubmission(turn, prompt, input.requestId);
+    let promptMessageId: string | undefined;
     const steered = runPromptTurn({
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
-      promptMessageId,
+      // Usage and timeout recovery need the ID assigned when the transport writes the prompt.
+      get promptMessageId() {
+        return promptMessageId;
+      },
       onPromptRequestWritten: () => {
         delivered = true;
         written.resolve();
+        promptMessageId = this.recordSteerSubmission(turn, prompt, requestId);
       },
       onElicitation: task.input.onElicitation,
       onPermissionRequest: task.input.onPermissionRequest,
