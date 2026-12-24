@@ -636,6 +636,15 @@ test("importSession rejects unsupported archive format versions", async () => {
   });
 });
 
+test("importSession names an archive path that is a directory", async () => {
+  await withTempHome("acpx-export-import-", async (homeDir) => {
+    await assert.rejects(importSession(homeDir), {
+      code: "EISDIR",
+      message: `Session archive is not a file: ${homeDir}`,
+    });
+  });
+});
+
 test("importSession rejects archives that do not match the expected agent", async () => {
   await withTempHome("acpx-export-import-", async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");

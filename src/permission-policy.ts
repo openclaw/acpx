@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileReadError } from "./errors.js";
 import {
   PERMISSION_POLICY_ACTIONS,
   type PermissionPolicy,
@@ -98,6 +99,11 @@ export async function loadPermissionPolicySpec(
   }
 
   const policyPath = path.resolve(cwd, trimmed);
-  const raw = await fs.readFile(policyPath, "utf8");
+  let raw: string;
+  try {
+    raw = await fs.readFile(policyPath, "utf8");
+  } catch (error) {
+    throw fileReadError(error, "Permission policy file", policyPath);
+  }
   return parsePermissionPolicy(JSON.parse(raw), policyPath);
 }

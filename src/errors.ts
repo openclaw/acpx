@@ -101,6 +101,14 @@ export function describeSpawnEnoent(
   });
 }
 
+// Node's EISDIR read error omits the path. Map the failed read so inputs such as pipes still work.
+export function fileReadError(error: unknown, label: string, filePath: string): unknown {
+  if (error instanceof Error && "code" in error && error.code === "EISDIR") {
+    error.message = `${label} is not a file: ${filePath}`;
+  }
+  return error;
+}
+
 export class AgentSpawnError extends AcpxOperationalError {
   readonly agentCommand: string;
 
