@@ -11,6 +11,7 @@ import { makeSessionRecord, withTempHome, writeSessionRecordFile } from "./runti
 const CLI_PATH = fileURLToPath(
   new URL(`../src/cli${path.extname(fileURLToPath(import.meta.url))}`, import.meta.url),
 );
+const MOCK_AGENT_PATH = fileURLToPath(new URL("./mock-agent.js", import.meta.url));
 
 async function runCli(
   args: string[],
@@ -102,6 +103,94 @@ test("sessions list keeps the cwd filter when the configured agent fails to star
     } finally {
       await fs.rm(cwdA, { recursive: true, force: true });
       await fs.rm(cwdB, { recursive: true, force: true });
+    }
+  });
+});
+
+test("sessions new --verbose reports a soft close only when the prior record is closed", async () => {
+  await withTempHome("acpx-new-verbose-", async (homeDir) => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-new-cwd-"));
+    try {
+      await fs.mkdir(path.join(homeDir, ".acpx"), { recursive: true });
+      await fs.writeFile(
+        path.join(homeDir, ".acpx", "config.json"),
+        `${JSON.stringify({
+          agents: {
+            ghost: {
+              argv: [
+                process.execPath,
+                MOCK_AGENT_PATH,
+                "--supports-load-session",
+                "--supports-resume-session",
+              ],
+            },
+          },
+        })}\n`,
+      );
+      const created = await runCli(
+        ["--approve-all", "--format", "json", "--cwd", cwd, "ghost", "sessions", "new"],
+        homeDir,
+      );
+      assert.equal(created.code, 0, created.stdout + created.stderr);
+      const createdId = (JSON.parse(created.stdout) as { acpxRecordId?: string }).acpxRecordId;
+      assert.equal(typeof createdId, "string");
+
+      const resumed = await runCli(
+        [
+          "--approve-all",
+          "--verbose",
+          "--format",
+          "json",
+          "--cwd",
+          cwd,
+          "ghost",
+          "sessions",
+          "new",
+          "--resume-session",
+          createdId ?? "",
+        ],
+        homeDir,
+      );
+      assert.equal(resumed.code, 0, resumed.stdout + resumed.stderr);
+      assert.doesNotMatch(resumed.stderr, /soft-closed prior session/);
+
+      const named = await runCli(
+        [
+          "--approve-all",
+          "--verbose",
+          "--format",
+          "json",
+          "--cwd",
+          cwd,
+          "ghost",
+          "sessions",
+          "new",
+          "--name",
+          "docs",
+        ],
+        homeDir,
+      );
+      assert.equal(named.code, 0, named.stdout + named.stderr);
+      const replaced = await runCli(
+        [
+          "--approve-all",
+          "--verbose",
+          "--format",
+          "json",
+          "--cwd",
+          cwd,
+          "ghost",
+          "sessions",
+          "new",
+          "--name",
+          "docs",
+        ],
+        homeDir,
+      );
+      assert.equal(replaced.code, 0, replaced.stdout + replaced.stderr);
+      assert.match(replaced.stderr, /soft-closed prior session/);
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
     }
   });
 });

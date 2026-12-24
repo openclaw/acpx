@@ -836,10 +836,8 @@ export async function handleSessionsNew(
     }),
   );
 
-  if (replaced) {
-    if (!resumesSameRecord) {
-      await closeSession(replaced.acpxRecordId);
-    }
+  if (replaced && !resumesSameRecord) {
+    await closeSession(replaced.acpxRecordId);
     if (globalFlags.verbose) {
       process.stderr.write(`[acpx] soft-closed prior session: ${replaced.acpxRecordId}\n`);
     }
