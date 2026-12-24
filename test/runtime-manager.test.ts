@@ -6253,7 +6253,7 @@ test("AcpRuntimeManager keeps the active turn when a steer fails before it is se
     initializeResult: antigravityInitializeResult,
     rejectSteerBeforeWrite: true,
   });
-  const { manager, turn } = createSteeringManager(fake.client);
+  const { store, manager, turn } = createSteeringManager(fake.client);
   const collected = collectTurn(turn);
   await fake.promptWritten.promise;
 
@@ -6263,6 +6263,16 @@ test("AcpRuntimeManager keeps the active turn when a steer fails before it is se
   );
   fake.prompts[0].release({});
   assert.deepEqual((await collected).result, { status: "completed", stopReason: "end_turn" });
+  const saved = await store.load("steer-session");
+  assert.equal(saved?.lastRequestId, "req-first");
+  assert.deepEqual(
+    saved?.messages.flatMap((message) =>
+      typeof message === "object" && "User" in message
+        ? message.User.content.flatMap((block) => ("Text" in block ? [block.Text] : []))
+        : [],
+    ),
+    ["write facts"],
+  );
 });
 
 test("AcpRuntimeManager rejects steering when no turn is active", async () => {

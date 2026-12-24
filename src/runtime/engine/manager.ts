@@ -1548,15 +1548,19 @@ export class AcpRuntimeManager {
     }
     const written = createDeferred<void>();
     let delivered = false;
-    const promptMessageId = this.recordSteerSubmission(turn, prompt, input.requestId);
+    let promptMessageId: string | undefined;
     const steered = runPromptTurn({
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
-      promptMessageId,
+      get promptMessageId() {
+        return promptMessageId;
+      },
       onPromptRequestWritten: () => {
+        // Same point as the _session/steering path: the agent has the request.
+        promptMessageId = this.recordSteerSubmission(turn, prompt, input.requestId);
         delivered = true;
         written.resolve();
       },
