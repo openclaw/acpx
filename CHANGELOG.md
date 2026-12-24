@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Embedded runtime: allow hosts that load modules by URL to start a turn without a local `package.json` lookup. Thanks @taras.
 - Embedded runtime: failed turns now include the ACP error code, message and selected diagnostic text so hosts can explain a generic prompt failure. Thanks @taras.
 - CLI: name the path when a config file, permission policy or session archive points to a directory. Thanks @KrasimirKralev.
 - Codex: the built-in npm fallback now reports provider failures such as overload and unavailable models as errors. Previous launch commands and saved speed choices keep working with the new Speed selector. Update separately installed adapters too. Thanks @odrobnik and @BassemZouari.
