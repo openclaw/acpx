@@ -12,7 +12,9 @@ Repo: https://github.com/openclaw/acpx
 
 ### Before you update
 
-If you installed or pinned the Codex adapter yourself, **update `@agentclientprotocol/codex-acp` to 2.16.0 or later**. The built-in npm fallback already does this. Scripts should handle exit code `1` for provider failures such as overload or an unknown model. These failures previously looked like success.
+If you installed or pinned the Codex adapter yourself, **update `@agentclientprotocol/codex-acp` to 2.16.0 or later**. The built-in npm fallback requests a compatible version automatically. Before upgrading offline, cache a 2.x release at or above 2.16.0 or install it locally.
+
+Scripts should handle exit code `1` for provider failures such as overload or an unknown model. These failures previously looked like success.
 
 Existing sessions need no migration. If you validate session files against a strict schema, allow the optional `acpx.pending_codex_speed` field. It keeps a saved speed choice until the adapter can apply it.
 
