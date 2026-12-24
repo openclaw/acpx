@@ -14,6 +14,10 @@
 - Legacy `models` metadata may encode both values in a combined id such as `gpt-5.6-sol[max]`; ACPX uses that form only when the adapter does not advertise the newer model config option.
 - When the adapter returns `_meta.codex.turnConfiguration`, ACPX preserves the opaque metadata in direct, queued, compare, and embedded-runtime results. Structured CLI output also retains the raw ACP prompt response.
 
+## Provider errors
+
+The built-in npm fallback uses an adapter that rejects the prompt on terminal provider errors such as overload or an unavailable model. The CLI exits 1 and `--format json` preserves the ACP error data. If you supply your own adapter or have one installed locally, update it separately. Older adapters can send the same message as ordinary text followed by a successful `end_turn`. acpx follows the protocol response and does not infer a failure from the text.
+
 ## Permission refusals
 
 For the identified Codex ACP adapter, acpx prefers an offered `decline` or `reject_permissions` one-time refusal over cancellation. Permission kinds still determine approval and persistence behavior, and host callbacks receive the original request. If the selected refusal uses Codex cancellation, or no matching option exists, acpx keeps the safe cancellation and explains that it can end the turn. Text output shows a permission notice, quiet mode writes it to stderr, JSON retains it in the permission response's `_meta.acpx.permissionNotice`, and embedded runtimes emit a client-operation status. Explicit caller cancellation remains cancellation.

@@ -24,6 +24,8 @@ export const LEGACY_AGENT_COMMANDS: Readonly<Record<string, readonly string[]>> 
     "npx -y @agentclientprotocol/codex-acp@^1.1.4",
     "npx -y @agentclientprotocol/codex-acp@^1.1.5",
     "npx -y --package=@agentclientprotocol/codex-acp@^1.1.5 -- codex-acp",
+    "npx -y @agentclientprotocol/codex-acp@^2.14.1",
+    "npx -y --package=@agentclientprotocol/codex-acp@^2.14.1 -- codex-acp",
   ],
   claude: [
     "npx @zed-industries/claude-agent-acp",
