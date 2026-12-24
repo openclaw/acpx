@@ -110,6 +110,12 @@ Closing during a turn preserves its final cancellation output, usage and configu
 - Closed sessions can still be loaded explicitly through embedding APIs.
 - `sessions prune` is the explicit way to delete closed records.
 
+## Selecting a session before the subcommand
+
+`acpx codex -s backend sessions close` closes the named session and leaves the default session alone. If `backend` is missing, the command fails. An explicit subcommand name takes precedence, so `acpx codex -s backend sessions show api` shows `api`.
+
+Older versions ignored the parent selector for several session commands. Remove it from scripts that intend to act on the default session. Use `sessions import --name` to choose a destination name for an archive.
+
 ## Export / import
 
 `acpx` persists sessions per cwd in `~/.acpx/sessions/`. To move a session between machines or share one with a teammate:

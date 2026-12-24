@@ -758,12 +758,13 @@ export async function handleSessionsList(
 
 export async function handleSessionsClose(
   explicitAgentName: string | undefined,
-  sessionName: string | undefined,
+  name: string | undefined,
   command: Command,
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const sessionName = resolveSessionNameFromFlags({ session: name }, command);
   const [{ closeSession }, { printClosedSessionByFormat }] = await Promise.all([
     loadSessionModule(),
     loadOutputRenderModule(),
@@ -793,13 +794,14 @@ export async function handleSessionsNew(
   const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
   const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
+  const name = resolveSessionNameFromFlags({ session: flags.name }, command);
   const [{ createSession, closeSession }, { printCreatedSessionBanner, printNewSessionByFormat }] =
     await Promise.all([loadSessionModule(), loadOutputRenderModule()]);
 
   const replaced = await findSession({
     agentCommand: agent.agentCommand,
     cwd: agent.cwd,
-    name: flags.name,
+    name,
   });
 
   const resumesSameRecord = replaced != null && replaced.acpxRecordId === flags.resumeSession;
@@ -807,7 +809,7 @@ export async function handleSessionsNew(
   const created = await createSession(
     buildSessionStartOptions({
       agent,
-      flags,
+      flags: { ...flags, name },
       globalFlags,
       config,
       permissionMode,
@@ -832,7 +834,7 @@ export async function handleSessionsNew(
   );
 
   if (globalFlags.verbose) {
-    const scope = flags.name ? `named session "${flags.name}"` : "cwd session";
+    const scope = name ? `named session "${name}"` : "cwd session";
     process.stderr.write(`[acpx] created ${scope}: ${created.acpxRecordId}\n`);
   }
 
@@ -849,12 +851,13 @@ export async function handleSessionsEnsure(
   const permissionMode = resolvePermissionMode(globalFlags, config.defaultPermissions);
   const permissionPolicy = await resolvePermissionPolicyFromFlags(globalFlags);
   const agent = resolveSessionAgentInvocation(explicitAgentName, globalFlags, config);
+  const name = resolveSessionNameFromFlags({ session: flags.name }, command);
   const [{ ensureSession }, { printCreatedSessionBanner, printEnsuredSessionByFormat }] =
     await Promise.all([loadSessionModule(), loadOutputRenderModule()]);
   const result = await ensureSession(
     buildSessionStartOptions({
       agent,
-      flags,
+      flags: { ...flags, name },
       globalFlags,
       config,
       permissionMode,
@@ -1029,12 +1032,13 @@ function printSessionHistoryByFormat(
 
 export async function handleSessionsShow(
   explicitAgentName: string | undefined,
-  sessionName: string | undefined,
+  name: string | undefined,
   command: Command,
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const sessionName = resolveSessionNameFromFlags({ session: name }, command);
   const record = await findScopedSessionOrThrow(agent, sessionName);
 
   printSessionDetailsByFormat(record, globalFlags.format);
@@ -1042,13 +1046,14 @@ export async function handleSessionsShow(
 
 export async function handleSessionsHistory(
   explicitAgentName: string | undefined,
-  sessionName: string | undefined,
+  name: string | undefined,
   flags: SessionsHistoryFlags,
   command: Command,
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const sessionName = resolveSessionNameFromFlags({ session: name }, command);
   const record = await findScopedSessionOrThrow(agent, sessionName);
 
   printSessionHistoryByFormat(record, flags.limit, globalFlags.format);
@@ -1083,13 +1088,14 @@ export async function handleSessionsWatch(
 
 export async function handleSessionsExport(
   explicitAgentName: string | undefined,
-  sessionName: string | undefined,
+  name: string | undefined,
   flags: SessionsExportFlags,
   command: Command,
   config: ResolvedAcpxConfig,
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  const sessionName = resolveSessionNameFromFlags({ session: name }, command);
   const cwd = flags.sourceCwd ? path.resolve(agent.cwd, flags.sourceCwd) : agent.cwd;
 
   await exportSession(
