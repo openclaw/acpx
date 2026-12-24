@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import type { PromptResponse } from "@agentclientprotocol/sdk/unstable";
 import { AcpClient, type SessionCreateResult } from "../../acp/client.js";
 import {
   extractAcpError,
@@ -1292,7 +1293,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
 export async function runOnce(
   options: RunOnceOptions,
   control?: DirectExecutionControl,
-): Promise<RunPromptResult> {
+): Promise<RunPromptResult & Pick<PromptResponse, "usage">> {
   const authority = { signal: control?.signal };
   const output = options.outputFormatter;
   const shouldMarkAcpErrorsEmitted = rendersAcpErrors(options.errorEmissionPolicy);
@@ -1463,13 +1464,16 @@ export async function runOnce(
 
         const response = await runExecPromptWithRetries(sessionId);
         promptTurnActive = false;
-        return toPromptResult(
-          response.stopReason,
-          sessionId,
-          client,
-          permissionStatsBefore,
-          response._meta,
-        );
+        return {
+          ...toPromptResult(
+            response.stopReason,
+            sessionId,
+            client,
+            permissionStatsBefore,
+            response._meta,
+          ),
+          ...(response.usage == null ? {} : { usage: response.usage }),
+        };
       },
       handleInterrupt: async () => {
         await client.cancelActivePrompt(INTERRUPT_CANCEL_WAIT_MS);

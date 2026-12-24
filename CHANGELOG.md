@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- CLI: show token counts in `compare` when an agent reports usage in the final prompt response. Thanks @ksuvar.
 - CLI: honor `-s` before `sessions` so closing or replacing a named session leaves the default session running. A name on the subcommand still wins. Thanks @ksuvar.
 - Embedded runtime: allow hosts that load modules by URL to start a turn without a local `package.json` lookup. Thanks @taras.
 - Embedded runtime: failed turns now include the ACP error code, message and selected diagnostic text so hosts can explain a generic prompt failure. Thanks @taras.
