@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Codex: the built-in npm fallback now reports provider failures such as overload and unavailable models as errors. Existing sessions still resolve. Update separately installed adapters too. Thanks @odrobnik and @BassemZouari.
 - OpenCode: ignore empty POSIX `PATH` entries when locating the installed CLI or its npm launcher, including during built-in CLI inspection. Thanks @SebTardif.
 - Embedded runtime: `doctor()` and `probeAvailability()` now honor a positive `timeoutMs` and stop agents that never finish initialization. Thanks @Shizoqua.
 

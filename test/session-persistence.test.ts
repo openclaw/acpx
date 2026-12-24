@@ -198,6 +198,12 @@ test("parseSessionRecord migrates records saved under earlier built-in commands"
       ["npx", "-y", "--package=@agentclientprotocol/codex-acp@^1.1.5", "--", "codex-acp"],
       "codex",
     ],
+    ["npx -y @agentclientprotocol/codex-acp@^2.14.1", undefined, "codex"],
+    [
+      "npx -y --package=@agentclientprotocol/codex-acp@^2.14.1 -- codex-acp",
+      ["npx", "-y", "--package=@agentclientprotocol/codex-acp@^2.14.1", "--", "codex-acp"],
+      "codex",
+    ],
     ["npx -y @agentclientprotocol/claude-agent-acp@^0.95.0", undefined, "claude"],
     [
       "npx -y --package=@agentclientprotocol/claude-agent-acp@^0.95.0 -- claude-agent-acp",
