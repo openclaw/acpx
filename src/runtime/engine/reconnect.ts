@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import type { AcpClient } from "../../acp/client.js";
+import { codexSpeedForReplay } from "../../acp/codex-compat.js";
 import {
   extractAcpError,
   formatErrorMessage,
@@ -36,6 +37,7 @@ import {
 } from "../../session/config-options.js";
 import { cloneSessionAcpxState } from "../../session/conversation-model.js";
 import {
+  clearDesiredConfigOption,
   getDesiredConfigOptions,
   getDesiredModeId,
   getDesiredModelId,
@@ -396,14 +398,14 @@ async function replayDesiredConfigOptions(params: {
   desiredConfigOptions: Record<string, string>;
   replay: ReplayState;
   acceptedConfigOptions?: SessionConfigOption[];
-  replacingConfigOption?: ConnectAndLoadSessionOptions["replacingConfigOption"];
+  replacingKey?: string;
   previousSessionId: string;
   timeoutMs?: number;
   verbose?: boolean;
 }): Promise<ConfigReplayResult> {
   let result: ConfigReplayResult = { replayed: false };
   let acceptedConfigOptions = params.acceptedConfigOptions;
-  const replacingKey = resolveReplacingConfigOptionId(params.replacingConfigOption, params.record);
+  const replacingKey = params.replacingKey;
   for (const [configId, value] of Object.entries(params.desiredConfigOptions)) {
     // Each acknowledgement can retire later selections. Startup snapshots alone
     // must not replace saved preferences with the adapter's defaults.
@@ -557,6 +559,7 @@ export async function connectAndLoadSession(
     originalAcpx,
     desiredModeId,
     reportedModeId: loadState.reportedModeId,
+    configOptionsPresent: loadState.configOptionsPresent,
     desiredModelId,
     desiredConfigOptions,
     sessionModels,
@@ -728,6 +731,7 @@ type ReplaySessionPreferencesOptions = {
   originalSessionId: string;
   originalAgentSessionId: string | undefined;
   originalAcpx: SessionRecord["acpx"];
+  configOptionsPresent: boolean;
   desiredModeId: string | undefined;
   reportedModeId: string | undefined;
   desiredModelId: string | undefined;
@@ -738,6 +742,54 @@ type ReplaySessionPreferencesOptions = {
   suppressWarnings?: boolean;
   authority?: AcpControlAuthority;
 };
+
+function replayCatalog(
+  params: ReplaySessionPreferencesOptions,
+  modeMetadata: PreferenceReplayResult["modeMetadata"],
+  modelReplay: ModelReplayResult,
+): SessionConfigOption[] | undefined {
+  return (
+    modelReplay.configOptions ??
+    (params.configOptionsPresent || modeMetadata?.configOptionsPresent
+      ? params.record.acpx?.config_options
+      : undefined)
+  );
+}
+
+function isSpeedReplacement(key: string | undefined): boolean {
+  return key === "fast-mode" || key === "ultrafast-mode";
+}
+
+function configForReplay(
+  params: ReplaySessionPreferencesOptions,
+  modelReplay: ModelReplayResult,
+  modeMetadata: PreferenceReplayResult["modeMetadata"],
+  replacingModel: boolean,
+) {
+  const replacingKey = replacingModel
+    ? undefined
+    : resolveReplacingConfigOptionId(params.replacingConfigOption, params.record);
+  // An omitted load catalog leaves the cached one on the record. Only translate against live options.
+  const liveOptions = replayCatalog(params, modeMetadata, modelReplay);
+  const agent = params.client.initializeResult?.agentInfo;
+  const original = params.originalAcpx ?? {};
+  return {
+    replacingKey,
+    ...codexSpeedForReplay(
+      agent?.name,
+      replacingModel ? undefined : liveOptions,
+      params.desiredConfigOptions,
+      {
+        previous: original.config_options,
+        pending: original.pending_codex_speed,
+        previousAgent: params.record.agentInfo,
+        currentVersion: agent?.version,
+        replacingSpeed: isSpeedReplacement(replacingKey),
+        modelAcknowledged: replacingModel || modelReplay.configOptions !== undefined,
+      },
+    ),
+  };
+}
 
 async function replaySessionPreferences(
   params: ReplaySessionPreferencesOptions,
@@ -785,18 +837,20 @@ async function replaySessionPreferences(
       verbose: params.verbose,
       suppressWarnings: params.suppressWarnings,
     });
+    const config = configForReplay(params, modelReplay, modeMetadata, replacingModel);
     configReplay = await replayDesiredConfigOptions({
       client: params.client,
       record: params.record,
       sessionId: params.sessionId,
-      desiredConfigOptions: replacingModel ? {} : params.desiredConfigOptions,
+      desiredConfigOptions: replacingModel ? {} : config.desired,
       replay,
       acceptedConfigOptions: modelReplay.configOptions,
-      replacingConfigOption: replacingModel ? undefined : params.replacingConfigOption,
+      replacingKey: config.replacingKey,
       previousSessionId: params.originalSessionId,
       timeoutMs: params.timeoutMs,
       verbose: params.verbose,
     });
+    reconcileReplayOptions(params.record, config);
   } catch (error) {
     settleFailedReplay(params, replay, error);
     if (params.verbose) {
@@ -808,6 +862,34 @@ async function replaySessionPreferences(
   params.record.acpSessionId = params.sessionId;
   params.record.agentSessionId = params.pendingAgentSessionId;
   return { modelReplay, configReplay, modeMetadata };
+}
+
+function deferredSpeedKey(deferred: Record<string, string>, fastDisable?: boolean) {
+  if (fastDisable || deferred["fast-mode"] === "on") {
+    return "fast-mode";
+  }
+  if (deferred["ultrafast-mode"] !== undefined) {
+    return "ultrafast-mode";
+  }
+  return "selector";
+}
+
+function reconcileReplayOptions(
+  record: SessionRecord,
+  { deferred, retireSpeedToggle, pendingFastDisable }: ReturnType<typeof codexSpeedForReplay>,
+): void {
+  if (retireSpeedToggle && record.acpx) {
+    delete record.acpx.pending_codex_speed;
+    clearDesiredConfigOption(record.acpx, "fast-mode");
+    clearDesiredConfigOption(record.acpx, "ultrafast-mode");
+  }
+  if (deferred && record.acpx) {
+    clearDesiredConfigOption(record.acpx, "fast-mode");
+    clearDesiredConfigOption(record.acpx, "ultrafast-mode");
+    record.acpx.pending_codex_speed = deferredSpeedKey(deferred, pendingFastDisable);
+    // A model or sibling acknowledgement can remove choices unavailable on this connection.
+    record.acpx.desired_config_options = { ...record.acpx.desired_config_options, ...deferred };
+  }
 }
 
 function settleFailedReplay(

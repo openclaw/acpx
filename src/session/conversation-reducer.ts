@@ -557,6 +557,15 @@ function cloneUsageCost(cost: SessionUsageCost | undefined): SessionUsageCost | 
   return cost ? { ...cost } : undefined;
 }
 
+function cloneDesiredOptions(state: SessionAcpxState) {
+  return {
+    ...(state.pending_codex_speed ? { pending_codex_speed: state.pending_codex_speed } : {}),
+    desired_config_options: state.desired_config_options
+      ? { ...state.desired_config_options }
+      : undefined,
+  };
+}
+
 export function cloneSessionAcpxState(
   state: SessionAcpxState | undefined,
 ): SessionAcpxState | undefined {
@@ -568,9 +577,7 @@ export function cloneSessionAcpxState(
     ...(state.session_origin ? { session_origin: state.session_origin } : {}),
     current_mode_id: state.current_mode_id,
     desired_mode_id: state.desired_mode_id,
-    desired_config_options: state.desired_config_options
-      ? { ...state.desired_config_options }
-      : undefined,
+    ...cloneDesiredOptions(state),
     current_model_id: state.current_model_id,
     available_models: state.available_models ? [...state.available_models] : undefined,
     ...(state.available_model_names
