@@ -70,6 +70,23 @@ The shared normalization layer calls the machine classification `code` and keeps
 the original ACP error in `acp`. Those internal fields are projected into the
 JSON-RPC response; the CLI does not emit a separate `type: "error"` envelope.
 
+## Runtime turn results
+
+When `AcpRuntimeTurn.result` has status `failed`, its `error` keeps the existing
+`message`, `code`, `detailCode`, and `retryable` fields. Both embedded runtimes
+include `origin` when the layer that classified the failure is known.
+
+For an ACP error, `error.acp` carries its numeric `code` and original `message`.
+If present, `error.acp.data` contains only a nonblank string `message`, a string
+`details` (including an empty string), or both. A host can use the nested message
+to explain a generic protocol error. Treat these strings as untrusted agent
+output that can contain sensitive information. Apply the host's usual display
+limits and redaction before logging or sharing them.
+
+The result omits other protocol data and never derives an error from streamed
+assistant text. The compatibility `error` event from `runTurn(...)` keeps its
+existing fields.
+
 ## Top-level `acpx` codes
 
 - `NO_SESSION`: session missing/invalid (including ACP resource-not-found).
