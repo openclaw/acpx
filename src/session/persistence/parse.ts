@@ -442,6 +442,20 @@ function hasValidConversationCore(record: Record<string, unknown>): record is Re
   );
 }
 
+function assignDesiredOptions(state: SessionAcpxState, record: Record<string, unknown>): void {
+  const desiredConfigOptions = parseStringMap(record.desired_config_options);
+  if (desiredConfigOptions) {
+    state.desired_config_options = desiredConfigOptions;
+    if (
+      record.pending_codex_speed === "fast-mode" ||
+      record.pending_codex_speed === "ultrafast-mode" ||
+      record.pending_codex_speed === "selector"
+    ) {
+      state.pending_codex_speed = record.pending_codex_speed;
+    }
+  }
+}
+
 function parseAcpxState(raw: unknown): SessionAcpxState | undefined {
   const record = asRecord(raw);
   if (!record) {
@@ -460,10 +474,7 @@ function parseAcpxState(raw: unknown): SessionAcpxState | undefined {
   assignStringState(state, "current_mode_id", record.current_mode_id);
   assignStringState(state, "desired_mode_id", record.desired_mode_id);
 
-  const desiredConfigOptions = parseStringMap(record.desired_config_options);
-  if (desiredConfigOptions) {
-    state.desired_config_options = desiredConfigOptions;
-  }
+  assignDesiredOptions(state, record);
 
   const modelNames = parseStringMap(record.available_model_names, true);
   if (modelNames) {

@@ -339,6 +339,8 @@ test("resolveBuiltInAgentLaunch accepts the previous positional npx defaults", (
   const npmCliPath = path.join(os.tmpdir(), "acpx-test-positional-npm-cli.js");
   for (const [name, previousCommand] of [
     ["codex", "npx -y @agentclientprotocol/codex-acp@^2.16.0"],
+    ["codex", "npx -y @agentclientprotocol/codex-acp@^2.14.1"],
+    ["codex", "npx -y --package=@agentclientprotocol/codex-acp@^2.14.1 -- codex-acp"],
     ["claude", "npx -y @agentclientprotocol/claude-agent-acp@^0.100.0"],
   ] as const) {
     const launch = resolveBuiltInAgentLaunch(previousCommand, {

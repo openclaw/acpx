@@ -2033,3 +2033,116 @@ for (const connection of ["load", "resume"] as const) {
     });
   });
 }
+
+function replacementForSpeedTest(scenario: string | boolean) {
+  if (scenario === "model-first") {
+    return { key: "model" };
+  }
+  if (scenario === "replace-first") {
+    return { key: "fast-mode" };
+  }
+  return undefined;
+}
+
+test("Codex reconnect migrates the old speed toggles only for a live Speed selector", async () => {
+  const codex = "@agentclientprotocol/codex-acp";
+  const speed = (currentValue: string) => ({
+    id: "fast-mode",
+    category: "speed",
+    name: "Speed",
+    type: "select" as const,
+    currentValue,
+    options: ["off", "fast", "ultrafast"].map((value) => ({ name: value, value })),
+  });
+  for (const [agent, advertised, saved, expected] of [
+    [codex, true, { "fast-mode": "on" }, "fast"],
+    [codex, true, { "fast-mode": "off", "ultrafast-mode": "on" }, "ultrafast"],
+    [codex, true, { "ultrafast-mode": "off", "fast-mode": "on" }, "fast"],
+    [codex, true, { "ultrafast-mode": "off" }, undefined],
+    [codex, "active-first", { "ultrafast-mode": "off" }, undefined],
+    [codex, "replace-first", { "fast-mode": "off" }, undefined],
+    [codex, "model-first", { "fast-mode": "off" }, undefined],
+    [codex, "no-speed-first", { "fast-mode": "off" }, undefined],
+    [codex, true, { "fast-mode": "off" }, undefined],
+    ["other", true, { "fast-mode": "on" }, "on"],
+    [codex, false, { "fast-mode": "on" }, "on"],
+  ] as const) {
+    const calls: string[] = [];
+    const prior = {
+      ...speed("off"),
+      options: ["off", "on"].map((value) => ({ name: value, value })),
+    };
+    const live = speed(
+      expected === undefined ? ("fast-mode" in saved ? "ultrafast" : "fast") : "off",
+    );
+    let loads = 0;
+    const record = makeSessionRecord({
+      acpxRecordId: "speed",
+      acpSessionId: "same",
+      agentCommand: "fixture",
+      cwd: process.cwd(),
+      acpx: { desired_config_options: { ...saved }, config_options: [prior] },
+    });
+    const client = {
+      initializeResult: { agentInfo: { name: agent } },
+      hasReusableSession: () => false,
+      start: async () => {},
+      getAgentLifecycleSnapshot: () => ({ running: true }),
+      supportsResumeSession: () => false,
+      supportsLoadSession: () => true,
+      loadSessionWithOptions: async () => {
+        if (!advertised) {
+          return {};
+        }
+        loads++;
+        let configOptions = [live];
+        if (loads === 1 && advertised === "no-speed-first") {
+          configOptions = [];
+        }
+        if (loads === 1 && advertised === "active-first") {
+          configOptions = [speed("ultrafast")];
+        }
+        return { configOptions, configOptionsPresent: true };
+      },
+      setSessionConfigOption: async (id: string, key: string, value: string) => {
+        assert.equal(id, "same");
+        assert.equal(key, "fast-mode");
+        assert.equal(value, advertised === "active-first" ? "off" : expected);
+        calls.push(value);
+        return { configOptions: [speed(value)] };
+      },
+    };
+    for (const attempt of [1, 2]) {
+      await connectAndLoadSession({
+        client: client as never,
+        record,
+        activeController: ACTIVE_CONTROLLER,
+        replacingConfigOption: attempt === 1 ? replacementForSpeedTest(advertised) : undefined,
+      });
+      assert.equal(
+        calls.length,
+        advertised === "active-first" ? 1 : expected === undefined || !advertised ? 0 : attempt,
+      );
+      if (!advertised) {
+        assert.equal(calls.length, 0);
+        assert.deepEqual(record.acpx?.desired_config_options, saved);
+        continue;
+      }
+      if (
+        (advertised === "no-speed-first" ||
+          advertised === "model-first" ||
+          advertised === "replace-first") &&
+        attempt === 1
+      ) {
+        assert.deepEqual(record.acpx?.desired_config_options, saved);
+        assert.equal(record.acpx?.pending_codex_speed, "fast-mode");
+      } else {
+        assert.equal(record.acpx?.pending_codex_speed, undefined);
+        assert.deepEqual(
+          record.acpx?.desired_config_options,
+          expected === undefined ? undefined : { "fast-mode": expected },
+        );
+      }
+    }
+  }
+});

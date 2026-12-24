@@ -274,3 +274,115 @@ test("a rejected subsequent config mode selection preserves the last acknowledge
   assert.deepEqual(f.record.acpx, before);
   assert.equal(f.checkpoints, 1, "a rejected selection must not checkpoint a new preference");
 });
+
+test("a sibling config change preserves a pending Codex Fast disable until explicit replacement", () => {
+  const pending = applyConfigOptionSelection(
+    { desired_config_options: { "fast-mode": "off" }, pending_codex_speed: "fast-mode" },
+    "verbosity",
+    "normal",
+    { configOptions: [selectOption("verbosity", "normal")] },
+  );
+  assert.equal(pending.desired_config_options?.["fast-mode"], "off");
+  assert.equal(pending.pending_codex_speed, "fast-mode");
+  const selected = applyConfigOptionSelection(pending, "fast-mode", "fast", {
+    configOptions: [selectOption("fast-mode", "fast", "speed")],
+  });
+  assert.equal(selected.desired_config_options?.["fast-mode"], "fast");
+  assert.equal(selected.pending_codex_speed, undefined);
+});
+
+test("a deferred Ultrafast enable survives unrelated acknowledgements until a speed change", () => {
+  const pending = applyConfigOptionSelection(
+    { desired_config_options: { "ultrafast-mode": "on" }, pending_codex_speed: "ultrafast-mode" },
+    "verbosity",
+    "normal",
+    {
+      configOptions: [
+        selectOption("verbosity", "normal"),
+        selectOption("fast-mode", "off", "speed"),
+      ],
+    },
+  );
+  assert.equal(pending.desired_config_options?.["ultrafast-mode"], "on");
+  const selected = applyConfigOptionSelection(pending, "fast-mode", "fast", {
+    configOptions: [selectOption("fast-mode", "fast", "speed")],
+  });
+  assert.deepEqual(selected.desired_config_options, { "fast-mode": "fast" });
+  assert.equal(selected.pending_codex_speed, undefined);
+});
+
+test("acknowledging a legacy Codex toggle preserves a pending sibling disable", () => {
+  const response = {
+    configOptions: [
+      {
+        id: "ultrafast-mode",
+        category: "speed",
+        type: "select" as const,
+        name: "Ultrafast",
+        currentValue: "off",
+        options: [
+          { value: "off", name: "Off" },
+          { value: "on", name: "On" },
+        ],
+      },
+    ],
+  };
+  const selected = applyConfigOptionSelection(
+    { desired_config_options: { "fast-mode": "off" }, pending_codex_speed: "fast-mode" },
+    "ultrafast-mode",
+    "off",
+    response,
+  );
+  assert.equal(selected.desired_config_options?.["fast-mode"], "off");
+  assert.equal(selected.desired_config_options?.["ultrafast-mode"], "off");
+  const acknowledged = applyConfigOptionSelection(selected, "fast-mode", "on", {
+    configOptions: [
+      ...response.configOptions,
+      { ...response.configOptions[0], id: "fast-mode", currentValue: "on" },
+    ],
+  });
+  const refreshed = applyConfigOptionSelection(selected, "verbosity", "normal", {
+    configOptions: [selectOption("verbosity", "normal")],
+  });
+  assert.deepEqual(refreshed.desired_config_options, { "fast-mode": "off", verbosity: "normal" });
+  assert.equal(acknowledged.pending_codex_speed, undefined);
+  const superseded = applyConfigOptionSelection(
+    { pending_codex_speed: "selector", desired_config_options: { "fast-mode": "on" } },
+    "ultrafast-mode",
+    "on",
+    { configOptions: [{ ...response.configOptions[0], currentValue: "on" }] },
+  );
+  assert.equal(superseded.pending_codex_speed, undefined);
+  assert.deepEqual(superseded.desired_config_options, { "ultrafast-mode": "on" });
+  assert.equal(acknowledged.desired_config_options?.["fast-mode"], "on");
+});
+
+test("a Fast acknowledgement does not change the pending Ultrafast key", () => {
+  const fast = {
+    id: "fast-mode",
+    category: "speed",
+    type: "select" as const,
+    name: "Fast",
+    currentValue: "off",
+    options: [
+      { value: "off", name: "Off" },
+      { value: "on", name: "On" },
+    ],
+  };
+  const pending = applyConfigOptionSelection(
+    { pending_codex_speed: "ultrafast-mode", desired_config_options: { "ultrafast-mode": "off" } },
+    "fast-mode",
+    "off",
+    { configOptions: [fast] },
+  );
+  const combined = applyConfigOptionSelection(
+    { pending_codex_speed: "selector", desired_config_options: { "fast-mode": "ultrafast" } },
+    "fast-mode",
+    "off",
+    { configOptions: [fast] },
+  );
+  assert.equal(combined.pending_codex_speed, "ultrafast-mode");
+  assert.equal(combined.desired_config_options?.["ultrafast-mode"], "on");
+  assert.equal(pending.pending_codex_speed, "ultrafast-mode");
+  assert.equal(pending.desired_config_options?.["ultrafast-mode"], "off");
+});

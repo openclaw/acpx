@@ -3,6 +3,7 @@ import type {
   SetSessionConfigOptionResponse,
 } from "@agentclientprotocol/sdk/unstable";
 import type { SessionCreateResult, SessionLoadResult } from "../acp/client.js";
+import { hasLegacyCodexSpeedOptions } from "../acp/codex-compat.js";
 import { modelStateFromConfigOptions } from "../acp/model-support.js";
 import type { SessionAcpxState, SessionRecord } from "../types.js";
 import { cloneSessionAcpxState } from "./conversation-model.js";
@@ -76,6 +77,14 @@ function applyAcceptedConfigOptions(
   return next;
 }
 
+function retainPendingSpeed(entries: Array<[string, string]>, state: SessionAcpxState) {
+  const key = pendingSpeedKey(state);
+  const value = state.desired_config_options?.[key];
+  if (value !== undefined) {
+    entries.push([key, value]);
+  }
+}
+
 function reconcileDesiredConfigOptions(
   state: SessionAcpxState,
   configOptions: SessionConfigOption[],
@@ -93,6 +102,10 @@ function reconcileDesiredConfigOptions(
     ) {
       desiredEntries.push([option.id, option.currentValue]);
     }
+  }
+  // A sibling acknowledgement cannot resolve a speed choice deferred by reconnect.
+  if (state.pending_codex_speed) {
+    retainPendingSpeed(desiredEntries, state);
   }
   if (desiredEntries.length > 0) {
     state.desired_config_options = Object.fromEntries(desiredEntries);
@@ -141,6 +154,43 @@ export function applyConfigOptionSelection(
     return applyModelSelection(state, value, response, resolvedValue);
   }
   const next = cloneSessionAcpxState(state) ?? {};
+  replacePendingSpeed(next, configId, value, response?.configOptions);
   next.desired_config_options = { ...next.desired_config_options, [configId]: value };
   return applyAcceptedConfigOptions(next, response, { configId, value });
+}
+
+function replacePendingSpeed(
+  state: SessionAcpxState,
+  key: string,
+  value: string,
+  options?: SessionConfigOption[],
+): void {
+  if (!state.pending_codex_speed || !["fast-mode", "ultrafast-mode"].includes(key)) {
+    return;
+  }
+  // Enabling a legacy tier supersedes the other one. Disabling it is independent.
+  if (value === "off" && hasLegacyCodexSpeedOptions(options ?? state.config_options)) {
+    acknowledgeToggleOff(state, key);
+    return;
+  }
+  delete state.pending_codex_speed;
+  clearDesiredConfigOption(state, "fast-mode");
+  clearDesiredConfigOption(state, "ultrafast-mode");
+}
+
+function pendingSpeedKey(state: SessionAcpxState) {
+  return state.pending_codex_speed === "ultrafast-mode" ? "ultrafast-mode" : "fast-mode";
+}
+
+function acknowledgeToggleOff(state: SessionAcpxState, key: string): void {
+  // A deferred combined Ultrafast choice uses the Fast key until we encounter a legacy control.
+  const desired = state.desired_config_options;
+  if (state.pending_codex_speed === "selector" && desired?.["fast-mode"] === "ultrafast") {
+    delete desired["fast-mode"];
+    desired["ultrafast-mode"] = "on";
+    state.pending_codex_speed = "ultrafast-mode";
+  }
+  if (key === pendingSpeedKey(state)) {
+    delete state.pending_codex_speed;
+  }
 }

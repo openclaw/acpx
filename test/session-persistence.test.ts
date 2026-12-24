@@ -171,6 +171,18 @@ function serializeWithAgent(
   return serialized;
 }
 
+test("a deferred legacy Codex Fast disable survives a session round trip", () => {
+  const record = makeSessionRecord({
+    acpxRecordId: "old-speed",
+    acpSessionId: "old-speed",
+    agentCommand: AGENT_REGISTRY.codex,
+    cwd: process.cwd(),
+    acpx: { desired_config_options: { "fast-mode": "off" }, pending_codex_speed: "fast-mode" },
+  });
+  const parsed = parseSessionRecord(serializeSessionRecordForDisk(record));
+  assert.equal(parsed?.acpx?.pending_codex_speed, "fast-mode");
+});
+
 test("parseSessionRecord migrates records saved under earlier built-in commands", () => {
   for (const [agentCommand, agentArgv, name] of [
     [

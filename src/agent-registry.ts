@@ -80,6 +80,8 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
       preferredBinName: "codex-acp",
       legacyFallbackCommands: [
         `npx -y @agentclientprotocol/codex-acp@${ACP_ADAPTER_PACKAGE_RANGES.codex}`,
+        "npx -y @agentclientprotocol/codex-acp@^2.14.1",
+        "npx -y --package=@agentclientprotocol/codex-acp@^2.14.1 -- codex-acp",
       ],
     },
     packageExecFallback: true,

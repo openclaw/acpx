@@ -443,6 +443,8 @@ export type SessionAcpxState = {
   current_mode_id?: string;
   desired_mode_id?: string;
   desired_config_options?: Record<string, string>;
+  /** Keep deferred speed choices and distinguish a legacy Fast disable from combined Off. */
+  pending_codex_speed?: "fast-mode" | "ultrafast-mode" | "selector";
   current_model_id?: string;
   available_models?: string[];
   available_model_names?: Record<string, string>;

@@ -7,6 +7,7 @@ import type {
 } from "@agentclientprotocol/sdk/unstable";
 import {
   codexPermissionNotice,
+  codexSpeedForReplay,
   isLegacyZedCodexAcpInvocation,
   preferCodexPermissionRefusal,
 } from "../src/acp/codex-compat.js";
@@ -122,4 +123,162 @@ test("codexPermissionNotice stays silent when the cancel option is not a reject_
   ]);
 
   assert.equal(codexPermissionNotice(request, selected("cancel"), CODEX_AGENT), undefined);
+});
+
+test("Codex speed replay respects the available tiers and the other legacy toggle", () => {
+  const selector = (currentValue: string, ...values: string[]) => [
+    {
+      id: "fast-mode",
+      name: "Speed",
+      type: "select" as const,
+      category: "speed",
+      currentValue,
+      options: values.map((value) => ({ name: value, value })),
+    },
+  ];
+  const old = selector("off", "off", "on");
+  const fast = selector("fast", "off", "fast");
+  const ultra = selector("ultrafast", "off", "ultrafast");
+  const disabled = { "fast-mode": "off" };
+  const enabled = { "fast-mode": "on" };
+  const ultraOnly = [{ ...old[0], id: "ultrafast-mode" }];
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, ultraOnly, enabled, { pending: "selector" }), {
+    desired: {},
+    deferred: enabled,
+  });
+  assert.deepEqual(
+    codexSpeedForReplay(
+      CODEX_AGENT,
+      [],
+      { "fast-mode": "off", "ultrafast-mode": "off" },
+      { previous: old },
+    ),
+    { desired: {}, deferred: disabled },
+  );
+  const mixed = { "fast-mode": "on", "ultrafast-mode": "off" };
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, ultraOnly, mixed, { pending: "fast-mode" }), {
+    desired: { "ultrafast-mode": "off" },
+    deferred: mixed,
+  });
+  const hidden = selector("off", "off", "ultrafast");
+  const early = [{ ...old[0], category: "model_config" }];
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, early, enabled), { desired: enabled });
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, hidden, disabled, { previous: early }), {
+    desired: disabled,
+    retireSpeedToggle: true,
+  });
+  const accepted = { "fast-mode": "ultrafast" };
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, undefined, accepted, {
+      previous: ultra,
+      currentVersion: "2.16.0",
+    }),
+    { desired: accepted },
+  );
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, [], accepted, { previous: ultra, currentVersion: "2.16.0" }),
+    { desired: {} },
+  );
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, [], disabled, { previous: ultra, currentVersion: "2.14.1" }),
+    { desired: {}, deferred: disabled },
+  );
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, undefined, accepted, {
+      previous: ultra,
+      modelAcknowledged: true,
+    }),
+    { desired: accepted },
+  );
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, fast, accepted, { previous: ultra }), {
+    desired: {},
+  });
+  const migration = codexSpeedForReplay(
+    CODEX_AGENT,
+    fast,
+    { effort: "high", "fast-mode": "off" },
+    { previous: old },
+  );
+  assert.deepEqual(Object.keys(migration.desired), ["fast-mode", "effort"]);
+  const unavailable = { "ultrafast-mode": "on" };
+  for (const value of ["fast", "ultrafast"]) {
+    const combined = { "fast-mode": value };
+    assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, old, combined), {
+      desired: {},
+      deferred: combined,
+    });
+  }
+  for (const version of ["1.13.1", "2.13.0", "2.14.1", "2.15.0"]) {
+    assert.deepEqual(
+      codexSpeedForReplay(CODEX_AGENT, ultra, disabled, {
+        previous: [],
+        previousAgent: { name: CODEX_AGENT, version },
+      }),
+      { desired: {}, retireSpeedToggle: true },
+    );
+  }
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, [{ ...old[0], id: "ultrafast-mode" }], unavailable),
+    { desired: unavailable },
+  );
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, old, enabled, { previous: old, replacingSpeed: true }),
+    {
+      desired: enabled,
+    },
+  );
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, old, enabled), { desired: enabled });
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, [], enabled), {
+    desired: {},
+    deferred: enabled,
+  });
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, fast, { ...unavailable, effort: "high" }), {
+    desired: { effort: "high" },
+    deferred: unavailable,
+  });
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, fast, { "ultrafast-mode": "off" }, { previous: old }),
+    {
+      desired: {},
+      retireSpeedToggle: true,
+    },
+  );
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, ultra, disabled, { previous: old }), {
+    desired: {},
+    retireSpeedToggle: true,
+  });
+  const bothOff = { "fast-mode": "off", "ultrafast-mode": "off" };
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, [...old, ...ultraOnly], bothOff, { previous: old }),
+    { desired: bothOff },
+  );
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, undefined, enabled, {
+      previous: old,
+      currentVersion: "2.14.1",
+      modelAcknowledged: true,
+    }),
+    { desired: enabled },
+  );
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, [...old, ...ultraOnly], disabled, { pending: "selector" }),
+    { desired: bothOff },
+  );
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, ultraOnly, disabled, { pending: "selector" }), {
+    desired: { "ultrafast-mode": "off" },
+    deferred: disabled,
+  });
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, old, disabled, { previous: ultra }), {
+    desired: disabled,
+    deferred: disabled,
+  });
+  assert.deepEqual(
+    codexSpeedForReplay(CODEX_AGENT, ultra, disabled, { previous: old, pending: "selector" }),
+    {
+      desired: disabled,
+    },
+  );
+  assert.deepEqual(codexSpeedForReplay(CODEX_AGENT, ultra, disabled, { previous: ultra }), {
+    desired: disabled,
+  });
 });
