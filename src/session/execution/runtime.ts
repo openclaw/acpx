@@ -1463,13 +1463,16 @@ export async function runOnce(
 
         const response = await runExecPromptWithRetries(sessionId);
         promptTurnActive = false;
-        return toPromptResult(
-          response.stopReason,
-          sessionId,
-          client,
-          permissionStatsBefore,
-          response._meta,
-        );
+        return {
+          ...toPromptResult(
+            response.stopReason,
+            sessionId,
+            client,
+            permissionStatsBefore,
+            response._meta,
+          ),
+          usage: response.usage,
+        };
       },
       handleInterrupt: async () => {
         await client.cancelActivePrompt(INTERRUPT_CANCEL_WAIT_MS);

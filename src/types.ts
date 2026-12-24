@@ -6,6 +6,7 @@ import type {
   ElicitationContentValue,
   JsonRpcId,
   McpServer,
+  PromptResponse,
   RequestPermissionRequest,
   SessionNotification,
   SessionConfigOption,
@@ -515,6 +516,7 @@ export type RunPromptResult = {
   stopReason: StopReason;
   permissionStats: PermissionStats;
   sessionId: string;
+  usage?: PromptResponse["usage"];
   _meta?: Record<string, unknown> | null;
 };
 
