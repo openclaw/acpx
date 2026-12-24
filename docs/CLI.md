@@ -495,6 +495,8 @@ Config files:
 - global: `~/.acpx/config.json`
 - project: `<cwd>/.acpxrc.json` (merged on top of global)
 
+Missing global and project files are skipped. If a path points to a directory, the error identifies the input and its path, for example `Config file is not a file: <path>`. The same applies to `--mcp-config`, `--permission-policy` and `sessions import`.
+
 Supported keys:
 
 ```json

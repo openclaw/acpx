@@ -11,6 +11,7 @@ import {
   loadResolvedConfig,
   toConfigDisplay,
 } from "../src/cli/config.js";
+import { loadPermissionPolicySpec } from "../src/permission-policy.js";
 
 test("config preserves prototype property names through loading and display", async () => {
   await withTempEnv(async ({ homeDir }) => {
@@ -441,6 +442,37 @@ test("loadResolvedConfig treats config paths under a regular file as absent", as
       () => loadResolvedConfig(homeDir, { mcpConfigPath: "workspace-file/mcp.json" }),
       /MCP config file not found: .*workspace-file[\\/]mcp\.json/,
     );
+  });
+});
+
+test("config and policy paths that are directories name the path", async () => {
+  await withTempEnv(async ({ homeDir }) => {
+    const cwd = path.join(homeDir, "workspace");
+    const globalPath = path.join(homeDir, ".acpx", "config.json");
+    const projectPath = path.join(cwd, ".acpxrc.json");
+    const dirPath = path.join(cwd, "dir.json");
+    for (const target of [globalPath, projectPath, dirPath]) {
+      await fs.mkdir(target, { recursive: true });
+    }
+
+    await assert.rejects(() => loadResolvedConfig(homeDir), {
+      code: "EISDIR",
+      message: `Config file is not a file: ${globalPath}`,
+    });
+    await fs.rm(globalPath, { recursive: true });
+    await assert.rejects(() => loadResolvedConfig(cwd), {
+      code: "EISDIR",
+      message: `Config file is not a file: ${projectPath}`,
+    });
+    await fs.rm(projectPath, { recursive: true });
+    await assert.rejects(() => loadResolvedConfig(cwd, { mcpConfigPath: "dir.json" }), {
+      code: "EISDIR",
+      message: `MCP config file is not a file: ${dirPath}`,
+    });
+    await assert.rejects(() => loadPermissionPolicySpec("dir.json", cwd), {
+      code: "EISDIR",
+      message: `Permission policy file is not a file: ${dirPath}`,
+    });
   });
 });
 

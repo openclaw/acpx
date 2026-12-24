@@ -7,6 +7,7 @@ import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
 import { renderArgvIdentity } from "../acp/client-process.js";
 import { agentEnvironmentIdentity, isEnvName } from "../acp/inherited-env.js";
 import { AGENT_ARGV_REGISTRY, DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
+import { fileReadError } from "../errors.js";
 import { parseMcpServers } from "../mcp-servers.js";
 import type {
   AuthPolicy,
@@ -509,7 +510,10 @@ function parseDisableExec(value: unknown, sourcePath: string): boolean | undefin
   return value;
 }
 
-async function readConfigFile(filePath: string): Promise<ConfigFileShape | undefined> {
+async function readConfigFile(
+  filePath: string,
+  label: string,
+): Promise<ConfigFileShape | undefined> {
   try {
     const payload = await fs.readFile(filePath, "utf8");
     let parsed: unknown;
@@ -531,7 +535,7 @@ async function readConfigFile(filePath: string): Promise<ConfigFileShape | undef
     if (code === "ENOENT" || code === "ENOTDIR") {
       return undefined;
     }
-    throw error;
+    throw fileReadError(error, label, filePath);
   }
 }
 
@@ -542,7 +546,7 @@ async function loadExplicitMcpConfig(
     return undefined;
   }
 
-  const config = await readConfigFile(configuredPath);
+  const config = await readConfigFile(configuredPath, "MCP config file");
   if (config === undefined) {
     throw new Error(`MCP config file not found: ${configuredPath}`);
   }
@@ -560,8 +564,8 @@ export async function loadResolvedConfig(
     : undefined;
 
   const [globalConfig, projectConfig, mcpConfig] = await Promise.all([
-    readConfigFile(globalPath),
-    readConfigFile(projectPath),
+    readConfigFile(globalPath, "Config file"),
+    readConfigFile(projectPath, "Config file"),
     loadExplicitMcpConfig(mcpConfigPath),
   ]);
 
