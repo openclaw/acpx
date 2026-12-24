@@ -186,7 +186,12 @@ if (steer) {
   `_session/steering`. acpx asks such agents to refuse rather than start a
   separate turn when nothing is running.
 
-`steerTurn()` resolves once the agent accepted the input. It rejects with
+For a concurrent prompt, `steerTurn()` resolves when the transport writes the
+request. This does not confirm that the agent processed it. If the client
+rejects the prompt before writing it, the session history and last request ID
+stay unchanged. For `_session/steering`, the agent must confirm injection.
+
+`steerTurn()` rejects with
 `ACP_TURN_NOT_ACTIVE` when no turn is running on the handle, and with
 `ACP_STEERING_UNSUPPORTED`, before anything is sent, when the agent supports
 neither form. acpx never cancels and re-prompts to emulate steering.

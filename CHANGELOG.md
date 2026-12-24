@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Embedded runtime: preserve session history and the last request ID when the client rejects a steer before sending it. Thanks @SebTardif.
 - CLI: show token counts in `compare` when an agent reports usage in the final prompt response. Thanks @ksuvar.
 - CLI: honor `-s` before `sessions` so closing or replacing a named session leaves the default session running. A name on the subcommand still wins. Thanks @ksuvar.
 - Embedded runtime: allow hosts that load modules by URL to start a turn without a local `package.json` lookup. Thanks @taras.
