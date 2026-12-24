@@ -159,6 +159,26 @@ function resolveSessionListFilterCwd(
   return flags.filterCwd ? path.resolve(agentCwd, flags.filterCwd) : undefined;
 }
 
+function cwdForLocalSessionList(
+  spawnFailed: boolean,
+  flags: Pick<SessionsListFlags, "cursor" | "filterCwd">,
+  agentCommand: string,
+  filterCwd: string | undefined,
+): string | undefined {
+  if (spawnFailed) {
+    if (flags.cursor) {
+      throw new Error(`Agent command "${agentCommand}" failed to start; cannot use --cursor`);
+    }
+    return filterCwd;
+  }
+  if (flags.cursor || flags.filterCwd) {
+    throw new Error(
+      `Agent command "${agentCommand}" does not advertise sessionCapabilities.list; cannot use agent-side session/list filters`,
+    );
+  }
+  return undefined;
+}
+
 async function printLocalSessionsList(
   agentCommand: string,
   filterCwd: string | undefined,
@@ -744,12 +764,11 @@ export async function handleSessionsList(
   ]);
 
   if (!result || result === "spawn-failed") {
-    if (result !== "spawn-failed" && (listFlags.cursor || listFlags.filterCwd)) {
-      throw new Error(
-        `Agent command "${agent.agentCommand}" does not advertise sessionCapabilities.list; cannot use agent-side session/list filters`,
-      );
-    }
-    await printLocalSessionsList(agent.agentCommand, undefined, globalFlags.format);
+    await printLocalSessionsList(
+      agent.agentCommand,
+      cwdForLocalSessionList(result === "spawn-failed", listFlags, agent.agentCommand, filterCwd),
+      globalFlags.format,
+    );
     return;
   }
 
