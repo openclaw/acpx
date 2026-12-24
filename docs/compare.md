@@ -88,18 +88,19 @@ Text output includes one row per agent:
 | `agent`         | Agent name or raw command token.                             |
 | `status`        | `ok`, `cancelled`, `permission_denied`, or `error`.          |
 | `wall_ms`       | Wall-clock runtime in milliseconds.                          |
-| `input`         | Input token count from the latest `usage_update`.            |
-| `output`        | Output token count from the latest `usage_update`.           |
-| `total`         | Total token count from the latest `usage_update`.            |
+| `input`         | Input token count reported by the agent.                     |
+| `output`        | Output token count reported by the agent.                    |
+| `total`         | Total token count reported by the agent.                     |
 | `permissions`   | Denied-or-cancelled permission requests over total requests. |
 | `stop_reason`   | ACP `session/prompt` stop reason, such as `end_turn`.        |
 | `final_message` | First 200 characters of assistant text output.               |
 | `error`         | Error preview for failed runs.                               |
 
-Token counts use explicitly reported input, output, and total fields from the
-latest `usage_update`. Context occupancy (`used`) and capacity (`size`) are not
-token totals. Missing counts appear as `-` in text output and `null` in JSON;
-a missing total is not calculated from input and output counts.
+If the final `session/prompt` response reports any input, output, or total
+token count, `compare` uses only that response, including zero counts. Otherwise
+it uses the latest `usage_update`. Missing counts appear as `-` in text output
+and `null` in JSON. The CLI never adds input and output to infer a missing
+total or uses context occupancy (`used`) or capacity (`size`) as token counts.
 
 `--format json` emits an array of rows:
 

@@ -143,6 +143,7 @@ for (const outcome of ["success", "prompt", "close", "prompt-and-close", "flush"
             assert.equal(result.value.stopReason, "end_turn");
             assert.equal(result.value.sessionId, "permission-lifecycle-session");
             assert.equal(result.value._meta, meta);
+            assert.equal(Object.hasOwn(result.value, "usage"), false);
             assert.deepEqual(result.value.permissionStats, beforeClose);
             assert.notEqual(result.value.permissionStats, observerArguments[0]);
           }

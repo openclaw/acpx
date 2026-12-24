@@ -248,6 +248,28 @@ class CompareAgent {
       return { stopReason: "end_turn" };
     }
 
+    if (mode.startsWith("usage-response")) {
+      const usage = {
+        "usage-response": { inputTokens: 1200, outputTokens: 340, totalTokens: 1540 },
+        "usage-response-zero": { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        "usage-response-partial": { inputTokens: 10, outputTokens: 20 },
+        "usage-response-empty": {},
+      }[mode];
+      if (mode === "usage-response") {
+        return { stopReason: "end_turn", usage };
+      }
+      await this.connection.notify(methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "usage_update",
+          used: 50,
+          size: 200000,
+          _meta: { usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 } },
+        },
+      });
+      return { stopReason: "end_turn", usage };
+    }
+
     const delay = mode === "slow" ? 1200 : 10;
     await sleep(delay);
     await this.connection.notify(methods.client.session.update, {
@@ -313,6 +335,19 @@ async function writeCompareConfig(homeDir: string, agentPath: string): Promise<v
           "usage-context": { command: process.execPath, args: [agentPath, "usage-context"] },
           "usage-partial": { command: process.execPath, args: [agentPath, "usage-partial"] },
           "usage-zero": { command: process.execPath, args: [agentPath, "usage-zero"] },
+          "usage-response": { command: process.execPath, args: [agentPath, "usage-response"] },
+          "usage-response-zero": {
+            command: process.execPath,
+            args: [agentPath, "usage-response-zero"],
+          },
+          "usage-response-partial": {
+            command: process.execPath,
+            args: [agentPath, "usage-response-partial"],
+          },
+          "usage-response-empty": {
+            command: process.execPath,
+            args: [agentPath, "usage-response-empty"],
+          },
           slow: { command: process.execPath, args: [agentPath, "slow"] },
           error: { command: process.execPath, args: [agentPath, "error"] },
           permission: { command: process.execPath, args: [agentPath, "permission"] },
@@ -430,6 +465,40 @@ test("compare reports explicit token counts without inventing totals from contex
         { agent: "usage-partial", status: "ok", input: 10, output: 20, total: null },
         { agent: "usage-zero", status: "ok", input: 0, output: 0, total: 0 },
         { agent: "fast", status: "ok", input: 10, output: 20, total: 30 },
+      ],
+    );
+  });
+});
+
+test("compare displays token counts with no usage updates in text output", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = await setupCompareFixture(homeDir);
+    const result = await runCli(["compare", "usage-response", "summarize"], homeDir, cwd);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /usage-response\s+ok\s+\d+\s+1200\s+340\s+1540\s+/);
+  });
+});
+
+test("compare prefers token counts from the prompt response unless it has none", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = await setupCompareFixture(homeDir);
+    const agents = [
+      "usage-response",
+      "usage-response-zero",
+      "usage-response-partial",
+      "usage-response-empty",
+    ];
+    const result = await runCli(["compare", ...agents, "--json", "summarize"], homeDir, cwd);
+
+    assert.equal(result.code, 0, result.stderr);
+    const rows = JSON.parse(result.stdout) as CompareRow[];
+    assert.deepEqual(
+      rows.map((row) => [row.agent, row.input_tokens, row.output_tokens, row.total_tokens]),
+      [
+        ["usage-response", 1200, 340, 1540],
+        ["usage-response-zero", 0, 0, 0],
+        ["usage-response-partial", 10, 20, null],
+        ["usage-response-empty", 1, 2, 3],
       ],
     );
   });

@@ -127,14 +127,24 @@ function splitCompareArgs(
   };
 }
 
-function captureUsage(update: Record<string, unknown>, capture: RunCapture): void {
-  const usageMeta = asRecord(asRecord(update._meta)?.usage);
-  const source = usageMeta ?? update;
-  capture.usage = {
+function tokenCounts(source: Record<string, unknown> | undefined): SessionTokenUsage {
+  return {
     input_tokens: numberField(source, ["input_tokens", "inputTokens"]) ?? undefined,
     output_tokens: numberField(source, ["output_tokens", "outputTokens"]) ?? undefined,
     total_tokens: numberField(source, ["total_tokens", "totalTokens"]) ?? undefined,
   };
+}
+
+function captureUsage(update: Record<string, unknown>, capture: RunCapture): void {
+  const usageMeta = asRecord(asRecord(update._meta)?.usage);
+  capture.usage = tokenCounts(usageMeta ?? update);
+}
+
+function captureResponseUsage(usage: unknown, capture: RunCapture): void {
+  const counts = tokenCounts(asRecord(usage));
+  if (Object.values(counts).some((count) => count !== undefined)) {
+    capture.usage = counts;
+  }
 }
 
 function captureSessionUpdate(notification: SessionNotification, capture: RunCapture): void {
@@ -218,6 +228,7 @@ async function runAgentForCompare(params: {
     status = rowStatusFromResult(result);
     stopReason = result.stopReason;
     meta = result._meta;
+    captureResponseUsage(result.usage, capture);
   } catch (caught) {
     permissionStats = capture.permissionStats;
     status = rowStatusFromError(caught);
