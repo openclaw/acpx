@@ -71,7 +71,7 @@ import { getUnsupportedPromptContentMessage, textPrompt } from "../prompt-conten
 import {
   buildAgentSpawnCommand,
   buildSpawnCommandOptions,
-  resolveInstalledExecutable,
+  resolvePreferredExecutable,
 } from "../spawn-command-options.js";
 import type {
   AcpClientOptions,
@@ -791,7 +791,7 @@ export class AcpClient {
     const launchCommand =
       resolvedBuiltInLaunch ??
       resolvePreferredInstalledAgentCommand(configuredCommand, (command) =>
-        resolveInstalledExecutable(command, { ...spawnOptions, skipEmptyPathEntries: true }),
+        resolvePreferredExecutable(command, spawnOptions),
       ) ??
       configuredCommand;
     const spawnCommand = launchCommand.command;

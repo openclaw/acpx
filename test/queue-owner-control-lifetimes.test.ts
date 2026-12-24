@@ -263,7 +263,8 @@ test(
     await fixture("timeout", async (f) => {
       const warm = f.send("warm");
       await warm.result;
-      const control = f.setMode(300);
+      // The deadline includes IPC admission. Give the peer time to log the request before it stalls.
+      const control = f.setMode(2_000);
       await until(async () => (await f.rows()).some((row) => row.method === "session/set_mode"));
       await assert.rejects(control, /timed out/i);
       const next = f.send("next");

@@ -52,7 +52,9 @@ test("parseAcpJsonMessageLine preserves object-shaped protocol values", () => {
 });
 
 type ClientInternals = {
-  resolveAgentLaunchPlan?: (epoch: number) => Promise<{ spawnCommand: string; args: string[] }>;
+  resolveAgentLaunchPlan?: (
+    epoch: number,
+  ) => Promise<{ spawnCommand: string; args: string[]; spawnOptions: { env: NodeJS.ProcessEnv } }>;
   createTappedStream?: (base: {
     readable: ReadableStream<AnyMessage>;
     writable: WritableStream<AnyMessage>;
@@ -3048,13 +3050,21 @@ test(
         makeClient({ agentCommand: defaultArgv.join(" "), agentArgv: defaultArgv, cwd, ...env }),
       ).resolveAgentLaunchPlan?.(0);
     try {
-      for (const pathValue of ["", ":", "::", " : ", "/no/such/acpx-opencode:"]) {
+      for (const [pathValue, expected] of [
+        ["", "/usr/bin:/bin"],
+        [":", "/usr/bin:/bin"],
+        ["::", "/usr/bin:/bin"],
+        [" : ", " : "],
+        [":missing::also-missing:", "missing:also-missing"],
+      ] as const) {
         const plan = await launchFor({ agentProcessEnv: { PATH: pathValue } });
         assert.equal(plan?.spawnCommand, "npx", JSON.stringify(pathValue));
         assert.deepEqual(plan?.args, defaultArgv.slice(1));
+        assert.equal(plan?.spawnOptions.env.PATH, expected);
       }
       const blocked = await launchFor({ agentProcessEnvBlock: ["PATH"] });
       assert.equal(blocked?.spawnCommand, "npx");
+      assert.equal(blocked?.spawnOptions.env.PATH, undefined);
       assert.deepEqual(blocked?.args, defaultArgv.slice(1));
       for (const [pathValue, expected] of [
         [bin, bin],

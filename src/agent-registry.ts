@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { splitCommandLine } from "./acp/client-process.js";
-import { resolveInstalledExecutable } from "./spawn-command-options.js";
+import { resolveInstalledExecutable, resolvePreferredExecutable } from "./spawn-command-options.js";
 
 // Changing a range changes the built-in command saved in session records: add the
 // previous command to LEGACY_AGENT_COMMANDS in src/acp/builtin-command-migration.ts.
@@ -232,7 +232,7 @@ function inspectAgent(
   const spec = definition.package
     ? { ...definition.package, fallbackCommand: definition.argv.join(" ") }
     : undefined;
-  const launch = inspectLaunch(argv, spec, options);
+  const launch = inspectLaunch(argv, spec, options, definition.preferInstalled);
   return {
     id,
     name: definition.name,
@@ -262,8 +262,12 @@ function inspectLaunch(
   argv: string[],
   spec: BuiltInAgentPackageSpec | undefined,
   options: AcpAgentInspectionOptions,
+  preferInstalled?: boolean,
 ): AcpAgentInspection["launch"] {
-  const command = (options.resolveExecutable ?? resolveInstalledExecutable)(argv[0]);
+  const resolve =
+    options.resolveExecutable ??
+    (preferInstalled ? resolvePreferredExecutable : resolveInstalledExecutable);
+  const command = resolve(argv[0]);
   if (command) {
     return { kind: "installed", argv: [command, ...argv.slice(1)] };
   }
