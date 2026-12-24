@@ -1,10 +1,13 @@
+import type { NormalizedOutputError } from "../../acp/error-normalization.js";
 import type { PromptInput } from "../../prompt-content.js";
 import type {
   AcpRuntimeEvent,
   AcpRuntimeTurnAttachment,
   AcpRuntimeTurnResult,
+  AcpRuntimeTurnResultError,
 } from "../public/contract.js";
 import { AcpRuntimeError } from "../public/errors.js";
+import { isRecord } from "../public/shared.js";
 
 export type Deferred<T> = {
   promise: Promise<T>;
@@ -117,6 +120,35 @@ export function toPromptInput(
     );
   }
   return blocks;
+}
+
+/**
+ * Selects the failure facts a terminal turn result adds beside its message and
+ * classification. Only string `data.message` and `data.details` leave the ACP
+ * error: agents can put credentials or provider internals in other data fields.
+ */
+export function selectedTurnFailureFacts(
+  normalized: NormalizedOutputError,
+): Pick<AcpRuntimeTurnResultError, "origin" | "acp"> {
+  return {
+    ...(normalized.origin ? { origin: normalized.origin } : {}),
+    ...(normalized.acp ? { acp: selectedAcpFacts(normalized.acp) } : {}),
+  };
+}
+
+function selectedAcpFacts(
+  acp: NonNullable<NormalizedOutputError["acp"]>,
+): NonNullable<AcpRuntimeTurnResultError["acp"]> {
+  const data = isRecord(acp.data) ? acp.data : {};
+  const selected = {
+    ...(typeof data.message === "string" && data.message.trim() ? { message: data.message } : {}),
+    ...(typeof data.details === "string" ? { details: data.details } : {}),
+  };
+  return {
+    code: acp.code,
+    message: acp.message,
+    ...(Object.keys(selected).length > 0 ? { data: selected } : {}),
+  };
 }
 
 export function legacyTerminalEventFromTurnResult(result: AcpRuntimeTurnResult): AcpRuntimeEvent {

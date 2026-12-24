@@ -32,6 +32,7 @@ import {
   AsyncEventQueue,
   createDeferred,
   legacyTerminalEventFromTurnResult,
+  selectedTurnFailureFacts,
   toPromptInput,
 } from "./engine/turn.js";
 import type {
@@ -111,6 +112,7 @@ function turnFailure(error: unknown): AcpRuntimeTurnResult {
       code: normalized.code,
       detailCode: normalized.detailCode,
       retryable: normalized.retryable,
+      ...selectedTurnFailureFacts(normalized),
     },
   };
 }

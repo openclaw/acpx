@@ -1169,6 +1169,16 @@ class MockAgent {
       }
     }
 
+    if (text.startsWith("prompt-error ")) {
+      try {
+        return await this.failPrompt(params.sessionId, text.slice("prompt-error ".length));
+      } finally {
+        if (session.pendingPrompt === promptAbort) {
+          session.pendingPrompt = undefined;
+        }
+      }
+    }
+
     try {
       const response =
         text === "inspect-prompt"
@@ -1356,6 +1366,28 @@ class MockAgent {
         },
       },
     });
+  }
+
+  /**
+   * `prompt-error {"streamText"?, "code", "message", "data"?}` optionally streams
+   * assistant text, then fails the prompt with exactly that JSON-RPC error.
+   */
+  private async failPrompt(sessionId: SessionId, spec: string): Promise<never> {
+    const parsed: unknown = JSON.parse(spec);
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("code" in parsed) ||
+      typeof parsed.code !== "number" ||
+      !("message" in parsed) ||
+      typeof parsed.message !== "string"
+    ) {
+      throw new Error(`Invalid prompt-error spec: ${spec}`);
+    }
+    if ("streamText" in parsed && typeof parsed.streamText === "string") {
+      await this.sendAssistantMessage(sessionId, parsed.streamText);
+    }
+    throw new RequestError(parsed.code, parsed.message, "data" in parsed ? parsed.data : undefined);
   }
 
   private async sendAvailableCommands(sessionId: SessionId): Promise<void> {

@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Embedded runtime: failed turns now include the ACP error code, message and selected diagnostic text so hosts can explain a generic prompt failure. Thanks @taras.
 - CLI: name the path when a config file, permission policy or session archive points to a directory. Thanks @KrasimirKralev.
 - Codex: the built-in npm fallback now reports provider failures such as overload and unavailable models as errors. Previous launch commands and saved speed choices keep working with the new Speed selector. Update separately installed adapters too. Thanks @odrobnik and @BassemZouari.
 - OpenCode: ignore empty POSIX `PATH` entries when locating the installed CLI or its npm launcher, including during built-in CLI inspection. Thanks @SebTardif.
