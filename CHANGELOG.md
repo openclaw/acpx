@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- OpenCode: ignore empty POSIX `PATH` entries when locating the installed CLI or its npm launcher, including during built-in CLI inspection. Thanks @SebTardif.
 - Embedded runtime: `doctor()` and `probeAvailability()` now honor a positive `timeoutMs` and stop agents that never finish initialization. Thanks @Shizoqua.
 
 ## 0.27.3 - 2026-12-23

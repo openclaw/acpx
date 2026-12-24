@@ -382,6 +382,36 @@ test("resolveBuiltInAgentLaunch accepts the legacy Claude npm exec default", () 
   });
 });
 
+test(
+  "OpenCode inspection ignores empty PATH entries without changing other agents",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acpx-inspect-path-"));
+    const cwd = process.cwd();
+    const original = process.env.PATH;
+    t.after(() => {
+      process.chdir(cwd);
+      if (original === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = original;
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    for (const name of ["opencode", "goose"]) {
+      fs.writeFileSync(path.join(dir, name), "#!/bin/sh\n", { mode: 0o755 });
+    }
+    process.chdir(dir);
+    process.env.PATH = ":missing";
+    const registry = createAgentRegistry();
+    assert.equal(registry.inspect("opencode")?.launch.kind, "missing");
+    assert.equal(process.env.PATH, ":missing");
+    assert.equal(registry.inspect("goose")?.launch.kind, "installed");
+    process.env.PATH = ".";
+    assert.equal(registry.inspect("opencode")?.launch.kind, "installed");
+  },
+);
+
 test("public inspection reports installed and missing direct agents", () => {
   const registry = createAgentRegistry({
     resolveExecutable: (command) => (command === "opencode" ? "/fixture/bin/opencode" : undefined),

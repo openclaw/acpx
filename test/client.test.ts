@@ -52,7 +52,9 @@ test("parseAcpJsonMessageLine preserves object-shaped protocol values", () => {
 });
 
 type ClientInternals = {
-  resolveAgentLaunchPlan?: (epoch: number) => Promise<{ spawnCommand: string; args: string[] }>;
+  resolveAgentLaunchPlan?: (
+    epoch: number,
+  ) => Promise<{ spawnCommand: string; args: string[]; spawnOptions: { env: NodeJS.ProcessEnv } }>;
   createTappedStream?: (base: {
     readable: ReadableStream<AnyMessage>;
     writable: WritableStream<AnyMessage>;
@@ -3036,9 +3038,10 @@ test(
   async () => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-opencode-path-"));
     const bin = path.join(cwd, "bin");
+    const spaced = path.join(cwd, "bin ");
     await fs.mkdir(bin);
-    // A workspace-local executable must never stand in for the installed CLI.
-    for (const dir of [cwd, bin]) {
+    await fs.mkdir(spaced);
+    for (const dir of [cwd, bin, spaced]) {
       await fs.writeFile(path.join(dir, "opencode"), "#!/bin/sh\n", { mode: 0o755 });
     }
     const defaultArgv = ["npx", "-y", "--package=opencode-ai", "--", "opencode", "acp"];
@@ -3047,14 +3050,38 @@ test(
         makeClient({ agentCommand: defaultArgv.join(" "), agentArgv: defaultArgv, cwd, ...env }),
       ).resolveAgentLaunchPlan?.(0);
     try {
-      for (const env of [{ agentProcessEnvBlock: ["PATH"] }, { agentProcessEnv: { PATH: "" } }]) {
-        const plan = await launchFor(env);
-        assert.equal(plan?.spawnCommand, "npx", JSON.stringify(env));
+      for (const [pathValue, expected] of [
+        ["", "/usr/bin:/bin"],
+        [":", "/usr/bin:/bin"],
+        ["::", "/usr/bin:/bin"],
+        [" : ", " : "],
+        [":missing::also-missing:", "missing:also-missing"],
+      ] as const) {
+        const plan = await launchFor({ agentProcessEnv: { PATH: pathValue } });
+        assert.equal(plan?.spawnCommand, "npx", JSON.stringify(pathValue));
         assert.deepEqual(plan?.args, defaultArgv.slice(1));
+        assert.equal(plan?.spawnOptions.env.PATH, expected);
       }
-      const plan = await launchFor({ agentProcessEnv: { PATH: bin } });
-      assert.equal(plan?.spawnCommand, path.join(bin, "opencode"));
-      assert.deepEqual(plan?.args, ["acp"]);
+      const blocked = await launchFor({ agentProcessEnvBlock: ["PATH"] });
+      assert.equal(blocked?.spawnCommand, "npx");
+      assert.equal(blocked?.spawnOptions.env.PATH, undefined);
+      assert.deepEqual(blocked?.args, defaultArgv.slice(1));
+      for (const [pathValue, expected] of [
+        [bin, bin],
+        [`:${bin}`, bin],
+        [`${bin}:`, bin],
+        [`missing::${bin}`, bin],
+        [`:${spaced}:${bin}`, spaced],
+        [`.:${bin}`, cwd],
+      ]) {
+        const plan = await launchFor({ agentProcessEnv: { PATH: pathValue } });
+        assert.equal(
+          plan?.spawnCommand,
+          path.join(expected, "opencode"),
+          JSON.stringify(pathValue),
+        );
+        assert.deepEqual(plan?.args, ["acp"]);
+      }
     } finally {
       await fs.rm(cwd, { recursive: true, force: true });
     }

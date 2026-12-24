@@ -253,6 +253,25 @@ export function buildTerminalShellSpawnCommand(
   return { command: "/bin/sh", args: ["-c", command], killProcessGroup: true };
 }
 
+// Automatic discovery must not search the workspace implicitly. Apply the same
+// rule to the fallback launcher, but never add PATH if the host blocked it.
+export function resolvePreferredExecutable(
+  command: string,
+  { env, cwd } = { env: { ...process.env }, cwd: process.cwd() },
+): string | undefined {
+  if (process.platform !== "win32") {
+    if (env.PATH === undefined) {
+      return undefined;
+    }
+    const searchPath = env.PATH.split(":").filter(Boolean).join(":");
+    env.PATH = searchPath || "/usr/bin:/bin";
+    if (!searchPath) {
+      return undefined;
+    }
+  }
+  return resolveInstalledExecutable(command, { env, cwd });
+}
+
 /** Finds an installed entrypoint without executing it. */
 export function resolveInstalledExecutable(
   command: string,
