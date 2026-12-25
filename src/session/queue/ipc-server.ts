@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import net from "node:net";
 import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { normalizeOutputError } from "../../acp/error-normalization.js";
@@ -15,6 +16,7 @@ import {
   type QueueOwnerErrorMessage,
   type QueueOwnerMessage,
   type QueueRequest,
+  type QueueSubmitRequest,
 } from "./messages.js";
 import { QueueRequestReader, queueRequestByteLimit } from "./request-limit.js";
 import { QueueOutputBudget, QueueSocketOutput } from "./socket-output.js";
@@ -92,6 +94,40 @@ export type QueueTask = {
   close: () => void;
 };
 
+type SubmissionObserver = {
+  socket: net.Socket;
+  reportPromptStarted?: boolean;
+};
+
+type TerminalMessage = Extract<QueueOwnerMessage, { type: "result" | "error" }>;
+
+/** Remembers an admitted request ID for the owner's lifetime, so a retry never runs it again. */
+type Submission = {
+  promptDigest: string;
+  /** The original submitter first, then retries; emptied once settled. */
+  observers: SubmissionObserver[];
+  promptStarted: boolean;
+  settled: boolean;
+  outcome?: TerminalMessage;
+};
+
+function promptDigest(request: QueueSubmitRequest): string {
+  const prompt = request.prompt ?? textPrompt(request.message);
+  return createHash("sha256")
+    .update(JSON.stringify([request.message, prompt]))
+    .digest("hex");
+}
+
+// Every result carries the whole conversation; retaining it per request would
+// grow a long-lived owner quadratically.
+function withoutHistory(message: TerminalMessage): TerminalMessage {
+  if (message.type === "error") {
+    return message;
+  }
+  const record = { ...message.result.record, messages: [], request_token_usage: {} };
+  return { ...message, result: { ...message.result, record } };
+}
+
 export type QueueOwnerControlHandlers = {
   cancelPrompt: () => Promise<boolean>;
   steerPrompt: (prompt: PromptInput, requestId: string) => Promise<void>;
@@ -124,6 +160,7 @@ export class SessionQueueOwner {
   private readonly onQueueDepthChanged?: (queueDepth: number) => void;
   private readonly pending: QueueTask[] = [];
   private activeTask?: QueueTask;
+  private readonly submissions = new Map<string, Submission>();
   private readonly waiters: Array<(task: QueueTask | undefined) => void> = [];
   private readonly sockets = new Set<net.Socket>();
   private readonly taskSockets = new Set<net.Socket>();
@@ -184,18 +221,16 @@ export class SessionQueueOwner {
     }
 
     for (const task of this.pending.splice(0)) {
-      if (task.waitForCompletion) {
-        task.send(
-          makeQueueOwnerError(
-            task.requestId,
-            "Queue owner shutting down before prompt execution",
-            "QUEUE_OWNER_SHUTTING_DOWN",
-            {
-              retryable: true,
-            },
-          ),
-        );
-      }
+      task.send(
+        makeQueueOwnerError(
+          task.requestId,
+          "Queue owner shutting down before prompt execution",
+          "QUEUE_OWNER_SHUTTING_DOWN",
+          {
+            retryable: true,
+          },
+        ),
+      );
       task.close();
     }
     for (const socket of this.sockets) {
@@ -304,24 +339,6 @@ export class SessionQueueOwner {
   }
 
   private enqueue(task: QueueTask): boolean {
-    if (
-      this.activeTask?.requestId === task.requestId ||
-      this.pending.some((queued) => queued.requestId === task.requestId)
-    ) {
-      task.send(
-        makeQueueOwnerError(
-          task.requestId,
-          "Request is already queued or active",
-          "QUEUE_REQUEST_DUPLICATE",
-          {
-            retryable: false,
-          },
-        ),
-      );
-      task.close();
-      return false;
-    }
-
     const waiter = this.waiters.shift();
     if (waiter) {
       this.activeTask = task;
@@ -356,11 +373,7 @@ export class SessionQueueOwner {
     run: () => Promise<TMessage>;
   }): void {
     this.taskSockets.add(options.socket);
-    this.writeQueueMessage(options.socket, {
-      type: "accepted",
-      requestId: options.requestId,
-      ownerGeneration: this.ownerGeneration,
-    });
+    this.writeAccepted(options.socket, options.requestId);
 
     void options
       .run()
@@ -451,7 +464,8 @@ export class SessionQueueOwner {
   }
 
   private rejectClosedOwner(socket: net.Socket, request: QueueRequest): boolean {
-    if (!this.closed) {
+    const isRetry = request.type === "submit_prompt" && this.submissions.has(request.requestId);
+    if (!this.closed || isRetry) {
       return false;
     }
     this.writeQueueMessage(socket, {
@@ -563,11 +577,93 @@ export class SessionQueueOwner {
     return false;
   }
 
-  private enqueuePromptRequest(
+  private writeAccepted(socket: net.Socket, requestId: string): void {
+    this.writeQueueMessage(socket, {
+      type: "accepted",
+      requestId,
+      ownerGeneration: this.ownerGeneration,
+    });
+  }
+
+  private attachRetry(
     socket: net.Socket,
-    request: Extract<QueueRequest, { type: "submit_prompt" }>,
+    request: QueueSubmitRequest,
+    submission: Submission,
   ): void {
+    if (submission.promptDigest !== promptDigest(request)) {
+      this.failRequest(
+        socket,
+        request.requestId,
+        "Request ID was already used for a different prompt",
+        "QUEUE_REQUEST_DUPLICATE",
+      );
+      return;
+    }
     this.taskSockets.add(socket);
+    this.writeAccepted(socket, request.requestId);
+    if (request.waitForCompletion && !submission.settled) {
+      this.observeSubmission(socket, request, submission);
+      return;
+    }
+    if (request.waitForCompletion && submission.outcome) {
+      this.writeQueueMessage(socket, submission.outcome);
+    }
+    this.endSocket(socket);
+  }
+
+  private observeSubmission(
+    socket: net.Socket,
+    request: QueueSubmitRequest,
+    submission: Submission,
+  ): void {
+    const { requestId, reportPromptStarted } = request;
+    submission.observers.push({ socket, reportPromptStarted });
+    if (submission.promptStarted && reportPromptStarted) {
+      this.writeQueueMessage(socket, {
+        type: "prompt_started",
+        requestId,
+        ownerGeneration: this.ownerGeneration,
+      });
+    }
+  }
+
+  private publishTaskMessage(submission: Submission, taskMessage: QueueOwnerMessage): void {
+    const message = { ...taskMessage, ownerGeneration: this.ownerGeneration };
+    let observers = submission.observers;
+    if (message.type === "prompt_started") {
+      submission.promptStarted = true;
+      observers = observers.filter((observer) => observer.reportPromptStarted);
+    } else if (message.type === "result" || message.type === "error") {
+      submission.outcome = withoutHistory(message);
+    } else {
+      // Streamed output is not replayed, so retries would only see a partial stream.
+      observers = observers.slice(0, 1);
+    }
+    for (const { socket } of observers) {
+      this.writeQueueMessage(socket, message);
+    }
+  }
+
+  private settleSubmission(submission: Submission): void {
+    submission.settled = true;
+    for (const { socket } of submission.observers.splice(0)) {
+      this.endSocket(socket);
+    }
+  }
+
+  private enqueuePromptRequest(socket: net.Socket, request: QueueSubmitRequest): void {
+    const known = this.submissions.get(request.requestId);
+    if (known) {
+      this.attachRetry(socket, request, known);
+      return;
+    }
+    this.taskSockets.add(socket);
+    const submission: Submission = {
+      promptDigest: promptDigest(request),
+      observers: [{ socket, reportPromptStarted: request.reportPromptStarted }],
+      promptStarted: false,
+      settled: false,
+    };
     const task: QueueTask = {
       requestId: request.requestId,
       message: request.message,
@@ -583,15 +679,8 @@ export class SessionQueueOwner {
       waitForCompletion: request.waitForCompletion,
       reportPromptStarted: request.reportPromptStarted,
       enqueuedAt: Date.now(),
-      send: (message) => {
-        this.writeQueueMessage(socket, {
-          ...message,
-          ownerGeneration: this.ownerGeneration,
-        });
-      },
-      close: () => {
-        this.endSocket(socket);
-      },
+      send: (message) => this.publishTaskMessage(submission, message),
+      close: () => this.settleSubmission(submission),
     };
 
     const enqueued = this.enqueue(task);
@@ -599,13 +688,11 @@ export class SessionQueueOwner {
       return;
     }
 
-    this.writeQueueMessage(socket, {
-      type: "accepted",
-      requestId: request.requestId,
-      ownerGeneration: this.ownerGeneration,
-    });
+    this.submissions.set(request.requestId, submission);
+    this.writeAccepted(socket, request.requestId);
     if (!request.waitForCompletion) {
-      task.close();
+      // Later task output is dropped for an ended socket but still recorded for retries.
+      this.endSocket(socket);
     }
   }
 

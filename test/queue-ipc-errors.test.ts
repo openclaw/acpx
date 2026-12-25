@@ -121,14 +121,10 @@ test(
         );
         assert.equal(activeCancels, 0);
 
-        for (const requestId of ["active", "removed"]) {
-          const duplicate = submit(requestId);
-          submissions.push(duplicate);
-          await assert.rejects(duplicate.result, {
-            detailCode: "QUEUE_REQUEST_DUPLICATE",
-            retryable: false,
-          });
-        }
+        const activeRetry = submit("active");
+        const removedRetry = submit("removed");
+        submissions.push(activeRetry, removedRetry);
+        await Promise.all([activeRetry.accepted, removedRetry.accepted]);
         assert.equal(owner.queueDepth(), 2);
 
         assert.equal(
@@ -136,10 +132,12 @@ test(
           true,
         );
         assert.equal(activeCancels, 0, "cancelling a queued turn must not cancel the active turn");
-        await assert.rejects(removed.result, {
-          detailCode: "QUEUE_REQUEST_CANCELLED",
-          retryable: false,
-        });
+        for (const { result } of [removed, removedRetry]) {
+          await assert.rejects(result, {
+            detailCode: "QUEUE_REQUEST_CANCELLED",
+            retryable: false,
+          });
+        }
         assert.equal(owner.queueDepth(), 1);
 
         retained.abort.abort(new Error("observer detached"));
