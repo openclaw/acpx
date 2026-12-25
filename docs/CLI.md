@@ -30,7 +30,7 @@ acpx [global_options] cancel [-s <name>]
 acpx [global_options] steer [-s <name>] [text...]
 acpx [global_options] set-mode <mode> [-s <name>]
 acpx [global_options] set <key> <value> [-s <name>]
-acpx [global_options] status [-s <name>]
+acpx [global_options] status [-s <name> | --all]
 acpx [global_options] sessions [list | new [--name <name>] | ensure [--name <name>] | close [name] | show [name] | history [name] [--limit <count>] | watch [-s <name>] [--cursor <cursor>] | export [name] --output <path> | import <archive> [--name <name>] [--cwd <dir>]]
 acpx [global_options] config [show | init]
 
@@ -41,7 +41,7 @@ acpx [global_options] <agent> cancel [-s <name>]
 acpx [global_options] <agent> steer [-s <name>] [text...]
 acpx [global_options] <agent> set-mode <mode> [-s <name>]
 acpx [global_options] <agent> set <key> <value> [-s <name>]
-acpx [global_options] <agent> status [-s <name>]
+acpx [global_options] <agent> status [-s <name> | --all]
 acpx [global_options] <agent> sessions [list | new [--name <name>] | ensure [--name <name>] | close [name] | show [name] | history [name] [--limit <count>] | watch [-s <name>] [--cursor <cursor>] | export [name] --output <path> | import <archive> [--name <name>] [--cwd <dir>]]
 ```
 
@@ -457,8 +457,10 @@ Behavior:
 ```bash
 acpx [global_options] <agent> status
 acpx [global_options] <agent> status -s <name>
+acpx [global_options] <agent> status --all
 acpx [global_options] status
 acpx [global_options] status -s <name>
+acpx [global_options] status --all
 ```
 
 Shows local process status for the cwd-scoped session:
@@ -480,6 +482,15 @@ session.
 
 Status checks are local and PID-based (`kill(pid, 0)` semantics). Cached session
 PIDs are not reported unless a live queue-owner lease ties them to the session.
+
+`status --all` prints that same status for every open saved session of the
+selected agent, including other directories and names. Closed records are
+omitted. With no open records it prints the same `no-session` result as a
+single status check. When sessions are open, `--format json` uses
+`action: "status_list"` and a `sessions` array of the single-session
+snapshots. `--format quiet` prints `<acpxRecordId>\t<status>` on each line,
+newest `lastUsedAt` first. `--all` cannot be combined with `-s` or
+`--session`.
 
 ## `config` command
 

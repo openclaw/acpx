@@ -31,7 +31,7 @@ Core capabilities:
 - Config files with global+project merge and `config show|init`
 - Session metadata/history inspection (`sessions show`, `sessions history`)
 - Passive replay and live observation (`sessions watch -s <name> --cursor <cursor>`; omit the cursor for retained history)
-- Local agent process checks via `status`
+- Local agent process checks via `status`, or `status --all` for every open saved session
 - Stable ACP client methods for filesystem and terminal requests; filesystem paths preserve symlink/parent traversal order within the working directory
 - Stable ACP `authenticate` handshake via env/config credentials
 - Structured streaming output (`text`, `json`, `quiet`) with optional `--suppress-reads`
@@ -64,7 +64,7 @@ acpx [global_options] cancel [-s <name>]
 acpx [global_options] steer [-s <name>] [text...]
 acpx [global_options] set-mode <mode> [-s <name>]
 acpx [global_options] set <key> <value> [-s <name>]
-acpx [global_options] status [-s <name>]
+acpx [global_options] status [-s <name> | --all]
 acpx [global_options] sessions [list | new [--name <name>] | ensure [--name <name>] | close [name] | show [name] | history [name] [--limit <count>] | watch [-s <name>] [--cursor <cursor>] | export [name] --output <path> | import <archive> [--name <name>] [--cwd <dir>] | prune [--dry-run] [--before <date> | --older-than <days>] [--include-history]]
 acpx [global_options] config [show | init]
 acpx [global_options] flow run <file> [--input-json '<json>' | --input-file <path>] [--default-agent <name>]
@@ -76,7 +76,7 @@ acpx [global_options] <agent> cancel [-s <name>]
 acpx [global_options] <agent> steer [-s <name>] [text...]
 acpx [global_options] <agent> set-mode <mode> [-s <name>]
 acpx [global_options] <agent> set <key> <value> [-s <name>]
-acpx [global_options] <agent> status [-s <name>]
+acpx [global_options] <agent> status [-s <name> | --all]
 acpx [global_options] <agent> sessions [list | new [--name <name>] | ensure [--name <name>] | close [name] | show [name] | history [name] [--limit <count>] | watch [-s <name>] [--cursor <cursor>] | export [name] --output <path> | import <archive> [--name <name>] [--cwd <dir>] | prune [--dry-run] [--before <date> | --older-than <days>] [--include-history]]
 ```
 
@@ -266,6 +266,7 @@ acpx sessions import backend-session.json --name backend-restored
 acpx sessions prune --dry-run --older-than 7
 acpx sessions prune --older-than 30 --include-history
 acpx status
+acpx status --all
 
 acpx codex sessions
 acpx codex sessions new --name backend
@@ -277,6 +278,7 @@ acpx codex sessions export backend --output backend-session.json
 acpx codex sessions import backend-session.json --name backend-restored
 acpx codex sessions prune --before 2026-04-01 --include-history
 acpx codex status
+acpx codex status --all
 ```
 
 Behavior:
@@ -303,6 +305,7 @@ Behavior:
   - `--dry-run` previews what would be deleted without touching disk
   - `--older-than <days>` and `--before <date>` filter by close time, falling back to last-used time when a record was never explicitly closed
   - `--include-history` also removes per-session event stream files (otherwise only the JSON record is removed)
+- `status` reports one cwd or named session. `status --all` reports every open saved session for that agent, newest first, and rejects `-s`
 
 ## Global options
 

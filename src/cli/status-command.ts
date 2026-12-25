@@ -1,5 +1,5 @@
-import { Command } from "commander";
-import { findSession } from "../session/persistence.js";
+import { Command, InvalidArgumentError } from "commander";
+import { findSession, listSessionsForAgent } from "../session/persistence.js";
 import { probeQueueOwnerHealth } from "../session/queue/ipc.js";
 import type { SessionRecord } from "../types.js";
 import type { ResolvedAcpxConfig } from "./config.js";
@@ -74,6 +74,12 @@ export async function handleStatus(
 ): Promise<void> {
   const globalFlags = resolveGlobalFlags(command, config);
   const agent = resolveAgentInvocation(explicitAgentName, globalFlags, config);
+  if (flags.all) {
+    rejectStatusAllWithSessionName(flags, command);
+    await printAllSessionStatuses(agent.agentCommand, globalFlags.format);
+    return;
+  }
+
   const record = await findSession({
     agentCommand: agent.agentCommand,
     cwd: agent.cwd,
@@ -115,26 +121,89 @@ function printMissingStatus(format: ResolvedAcpxConfig["format"], agentCommand: 
   process.stdout.write("lastPromptTime: -\n");
 }
 
-async function printSessionStatus(
-  record: SessionRecord,
-  format: ResolvedAcpxConfig["format"],
-): Promise<void> {
+function rejectStatusAllWithSessionName(flags: StatusFlags, command: Command): void {
+  if (resolveSessionNameFromFlags(flags, command)) {
+    throw new InvalidArgumentError("--all cannot be combined with -s or --session");
+  }
+}
+
+type StatusView = {
+  payload: StatusPayload;
+  json: Record<string, unknown>;
+  dead: boolean;
+};
+
+async function loadStatusView(record: SessionRecord): Promise<StatusView> {
   const health = await probeQueueOwnerHealth(record.acpxRecordId);
   const statusState = resolveStatusState(record, health);
   const payload = createStatusPayload(record, health, statusState);
   const running = statusState === "running";
   const dead = statusState === "dead";
+  return {
+    payload,
+    dead,
+    json: statusJsonPayload(record, payload, statusState, running, dead),
+  };
+}
 
-  if (emitJsonResult(format, statusJsonPayload(record, payload, statusState, running, dead))) {
+async function printSessionStatus(
+  record: SessionRecord,
+  format: ResolvedAcpxConfig["format"],
+): Promise<void> {
+  const view = await loadStatusView(record);
+  if (emitJsonResult(format, view.json)) {
     return;
   }
 
   if (format === "quiet") {
-    process.stdout.write(`${payload.status}\n`);
+    process.stdout.write(`${view.payload.status}\n`);
     return;
   }
 
-  printTextStatus(payload, dead);
+  printTextStatus(view.payload, view.dead);
+}
+
+async function printAllSessionStatuses(
+  agentCommand: string,
+  format: ResolvedAcpxConfig["format"],
+): Promise<void> {
+  const openSessions = (await listSessionsForAgent(agentCommand)).filter(
+    (session) => !session.closed,
+  );
+  if (openSessions.length === 0) {
+    printMissingStatus(format, agentCommand);
+    return;
+  }
+
+  const views: StatusView[] = [];
+  for (const session of openSessions) {
+    views.push(await loadStatusView(session));
+  }
+  printStatusViews(views, format);
+}
+
+function printStatusViews(views: StatusView[], format: ResolvedAcpxConfig["format"]): void {
+  if (format === "json") {
+    emitJsonResult(format, {
+      action: "status_list",
+      sessions: views.map((view) => view.json),
+    });
+    return;
+  }
+
+  if (format === "quiet") {
+    for (const view of views) {
+      process.stdout.write(`${view.payload.sessionId}\t${view.payload.status}\n`);
+    }
+    return;
+  }
+
+  for (const [index, view] of views.entries()) {
+    if (index > 0) {
+      process.stdout.write("\n");
+    }
+    printTextStatus(view.payload, view.dead);
+  }
 }
 
 function createStatusPayload(
@@ -262,6 +331,7 @@ export function registerStatusCommand(
 ): void {
   const statusCommand = parent.command("status").description(description);
   addSessionNameOption(statusCommand);
+  statusCommand.option("--all", "Show status for every open saved session for this agent");
   statusCommand.action(async function (this: Command, flags: StatusFlags) {
     await handleStatus(explicitAgentName, flags, this, config);
   });
