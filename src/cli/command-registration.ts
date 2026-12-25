@@ -1,4 +1,4 @@
-import { Command, Option } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { DEFAULT_HISTORY_LIMIT } from "../session/persistence.js";
 import {
   handleCancel,
@@ -94,6 +94,19 @@ export function registerSessionsCommand(
     .command("sessions")
     .description("List, ensure, create, or close sessions for this agent");
   addSessionsListOptions(sessionsCommand);
+  sessionsCommand.hook("preAction", (sessions, action) => {
+    if (action === sessions || action.name() === "list") {
+      return;
+    }
+    const { filterCwd, cursor } = sessions.opts<SessionsListFlags>();
+    if (filterCwd) {
+      throw new InvalidArgumentError("--filter-cwd only applies to sessions list");
+    }
+    // Watch has its own journal cursor, independent of the parent list cursor.
+    if (cursor && action.name() !== "watch") {
+      throw new InvalidArgumentError("--cursor on sessions only applies to sessions list");
+    }
+  });
 
   sessionsCommand.action(async function (this: Command, flags: SessionsListFlags) {
     await handleSessionsList(explicitAgentName, flags, this, config);
