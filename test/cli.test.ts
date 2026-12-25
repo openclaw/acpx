@@ -3273,6 +3273,104 @@ test("status reports idle for resumable sessions without a live queue owner", as
   });
 });
 
+test("status --all reports every open saved session and skips closed records", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    const other = path.join(homeDir, "other");
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.mkdir(other, { recursive: true });
+    const records = [
+      ["older-open", cwd, "2026-01-01T00:00:00.000Z", false, "alpha", AGENT_REGISTRY.codex],
+      ["newer-open", other, "2026-02-01T00:00:00.000Z", false, "beta", AGENT_REGISTRY.codex],
+      ["closed-open", cwd, "2026-03-01T00:00:00.000Z", true, "gone", AGENT_REGISTRY.codex],
+      ["other-agent", cwd, "2026-04-01T00:00:00.000Z", false, "gamma", AGENT_REGISTRY.claude],
+    ] as const;
+    for (const [id, dir, lastUsedAt, closed, name, agentCommand] of records) {
+      await writeSessionRecord(homeDir, {
+        acpxRecordId: id,
+        acpSessionId: id,
+        agentCommand,
+        cwd: dir,
+        name,
+        createdAt: lastUsedAt,
+        lastUsedAt,
+        closed,
+      });
+    }
+
+    await writeSessionRecord(homeDir, {
+      acpxRecordId: "cwd-current",
+      acpSessionId: "cwd-current",
+      agentCommand: AGENT_REGISTRY.codex,
+      cwd,
+      createdAt: "2026-01-15T00:00:00.000Z",
+      lastUsedAt: "2026-01-15T00:00:00.000Z",
+      closed: false,
+    });
+
+    const current = await runCli(["--cwd", cwd, "--format", "json", "codex", "status"], homeDir);
+    assert.equal(current.code, 0, current.stderr);
+    const currentPayload = JSON.parse(current.stdout) as {
+      action: string;
+      acpxRecordId?: string;
+      status: string;
+    };
+    assert.equal(currentPayload.action, "status_snapshot");
+    assert.equal(currentPayload.acpxRecordId, "cwd-current");
+    assert.equal(currentPayload.status, "idle");
+
+    const empty = await runCli(
+      ["--cwd", cwd, "--format", "json", "gemini", "status", "--all"],
+      homeDir,
+    );
+    assert.equal(empty.code, 0, empty.stderr);
+    const emptyPayload = JSON.parse(empty.stdout) as { action: string; status: string };
+    assert.equal(emptyPayload.action, "status_snapshot");
+    assert.equal(emptyPayload.status, "no-session");
+
+    const listed = await runCli(
+      ["--cwd", cwd, "--format", "json", "codex", "status", "--all"],
+      homeDir,
+    );
+    assert.equal(listed.code, 0, listed.stderr);
+    const payload = JSON.parse(listed.stdout) as {
+      action: string;
+      sessions: Array<{ acpxRecordId: string; status: string }>;
+    };
+    assert.equal(payload.action, "status_list");
+    assert.deepEqual(
+      payload.sessions.map((session) => [session.acpxRecordId, session.status]),
+      [
+        ["newer-open", "idle"],
+        ["cwd-current", "idle"],
+        ["older-open", "idle"],
+      ],
+    );
+
+    const text = await runCli(["--cwd", cwd, "codex", "status", "--all"], homeDir);
+    assert.equal(text.code, 0, text.stderr);
+    assert.match(
+      text.stdout,
+      /session: newer-open[\s\S]*status: idle[\s\S]*session: cwd-current[\s\S]*status: idle[\s\S]*session: older-open/,
+    );
+    assert.doesNotMatch(text.stdout, /closed-open|other-agent/);
+
+    const quiet = await runCli(
+      ["--cwd", cwd, "--format", "quiet", "codex", "status", "--all"],
+      homeDir,
+    );
+    assert.equal(quiet.code, 0, quiet.stderr);
+    assert.equal(quiet.stdout, "newer-open\tidle\ncwd-current\tidle\nolder-open\tidle\n");
+
+    const conflict = await runCli(
+      ["--cwd", cwd, "--format", "json", "codex", "-s", "alpha", "status", "--all"],
+      homeDir,
+    );
+    assert.equal(conflict.code, 2, conflict.stdout + conflict.stderr);
+    assert.equal(parseSingleAcpErrorLine(conflict.stdout).data?.acpxCode, "USAGE");
+  });
+});
+
 test("set-mode resolves named session when -s is before subcommand", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
@@ -4568,6 +4666,7 @@ async function runCli(
       env: {
         ...process.env,
         HOME: homeDir,
+        ...(process.platform === "win32" ? { USERPROFILE: homeDir } : {}),
         ...options.env,
       },
       cwd: options.cwd,
