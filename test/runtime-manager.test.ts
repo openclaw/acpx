@@ -6013,12 +6013,14 @@ function createSteeringClient(options: {
   initializeResult: Record<string, unknown>;
   steerOutcome?: string;
   rejectSteerBeforeWrite?: boolean;
+  heldDrains?: ReadonlyMap<number, Promise<void>>;
 }) {
   let handlers: FakeClientHandlers = {};
+  let drains = 0;
   const prompts: Array<{
     text: string;
     steer: boolean;
-    release: (usage: Record<string, unknown>) => void;
+    release: (usage: Record<string, unknown>, stopReason?: string) => void;
   }> = [];
   const promptWritten = createDeferred<void>();
   const steerRequests: unknown[] = [];
@@ -6045,9 +6047,13 @@ function createSteeringClient(options: {
       if (promptOptions?.steer && options.rejectSteerBeforeWrite) {
         throw new Error("unsupported steer content");
       }
-      const response = createDeferred<Record<string, unknown>>();
+      const response = createDeferred<{ usage: Record<string, unknown>; stopReason: string }>();
       const text = typeof input === "string" ? input : JSON.stringify(input);
-      prompts.push({ text, steer: promptOptions?.steer === true, release: response.resolve });
+      prompts.push({
+        text,
+        steer: promptOptions?.steer === true,
+        release: (usage, stopReason = "end_turn") => response.resolve({ usage, stopReason }),
+      });
       await onRequestWritten?.();
       promptWritten.resolve();
       handlers.onSessionUpdate?.({
@@ -6057,14 +6063,16 @@ function createSteeringClient(options: {
           content: { type: "text", text: `reply:${text}` },
         },
       });
-      const usage = await response.promise;
-      return { stopReason: "end_turn", usage };
+      return await response.promise;
     },
     steer: async (sessionId: string, prompt: unknown) => {
       steerRequests.push({ sessionId, prompt });
       return options.steerOutcome;
     },
-    waitForSessionUpdatesIdle: async () => {},
+    waitForSessionUpdatesIdle: async () => {
+      drains += 1;
+      await options.heldDrains?.get(drains);
+    },
     requestCancelActivePrompt: async () => false,
     hasActivePrompt: () => prompts.length > 0,
     setSessionMode: async () => {},
@@ -6162,6 +6170,59 @@ test("AcpRuntimeManager steers an active turn with a concurrent prompt and settl
     manager.steerTurn({ handle: createHandle("steer-session"), requestId: "late", text: "x" }),
     { code: "ACP_TURN_NOT_ACTIVE" },
   );
+});
+
+test("AcpRuntimeManager settles a steered turn with the last prompt when it finishes during the first drain", async () => {
+  const firstDrain = createDeferred<void>();
+  const fake = createSteeringClient({
+    initializeResult: antigravityInitializeResult,
+    heldDrains: new Map([[1, firstDrain.promise]]),
+  });
+  const { manager, turn } = createSteeringManager(fake.client);
+  const collected = collectTurn(turn);
+  await fake.promptWritten.promise;
+  await manager.steerTurn({
+    handle: createHandle("steer-session"),
+    requestId: "req-steer",
+    text: "stop now",
+  });
+
+  fake.prompts[0].release({}, "cancelled");
+  await nextTurn();
+  await nextTurn();
+  fake.prompts[1].release({});
+  await nextTurn();
+  await nextTurn();
+  firstDrain.resolve();
+
+  assert.deepEqual((await collected).result, { status: "completed", stopReason: "end_turn" });
+});
+
+test("AcpRuntimeManager settles a twice-steered turn with the last steer when an earlier steer drains late", async () => {
+  const secondDrain = createDeferred<void>();
+  const fake = createSteeringClient({
+    initializeResult: antigravityInitializeResult,
+    heldDrains: new Map([[2, secondDrain.promise]]),
+  });
+  const { manager, turn } = createSteeringManager(fake.client);
+  const collected = collectTurn(turn);
+  await fake.promptWritten.promise;
+  const handle = createHandle("steer-session");
+  await manager.steerTurn({ handle, requestId: "req-steer-1", text: "first steer" });
+  fake.prompts[0].release({}, "cancelled");
+  await nextTurn();
+  await nextTurn();
+  await manager.steerTurn({ handle, requestId: "req-steer-2", text: "second steer" });
+
+  fake.prompts[1].release({}, "cancelled");
+  await nextTurn();
+  await nextTurn();
+  fake.prompts[2].release({});
+  await nextTurn();
+  await nextTurn();
+  secondDrain.resolve();
+
+  assert.deepEqual((await collected).result, { status: "completed", stopReason: "end_turn" });
 });
 
 test("AcpRuntimeManager rejects steering before sending anything when the agent cannot steer", async () => {
