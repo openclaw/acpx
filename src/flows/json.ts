@@ -59,8 +59,20 @@ function parseFencedJsonIfAllowed(
   if (mode !== "fenced" && mode !== "compat") {
     return { ok: false };
   }
-  const fencedText = extractFencedJsonText(text);
-  return fencedText === null ? { ok: false } : tryParse(fencedText);
+  let opening = text.indexOf("```");
+  while (opening !== -1) {
+    const start = fenceContentStart(text, opening);
+    const closing = findClosingJsonFence(text, start);
+    if (closing === -1) {
+      break;
+    }
+    const parsed = tryParse(text.slice(start, closing).trim());
+    if (parsed.ok) {
+      return parsed;
+    }
+    opening = text.indexOf("```", closing + 3);
+  }
+  return { ok: false };
 }
 
 const COMPAT_JSON_WORK_MULTIPLIER = 8;
@@ -123,12 +135,7 @@ function tryParse(text: string): { ok: true; value: unknown } | { ok: false } {
   }
 }
 
-function extractFencedJsonText(text: string): string | null {
-  const openingFenceIndex = text.indexOf("```");
-  if (openingFenceIndex === -1) {
-    return null;
-  }
-
+function fenceContentStart(text: string, openingFenceIndex: number): number {
   let contentStart = openingFenceIndex + 3;
   if (
     text.slice(contentStart, contentStart + 4).toLowerCase() === "json" &&
@@ -141,12 +148,7 @@ function extractFencedJsonText(text: string): string | null {
     contentStart += 1;
   }
 
-  const closingFenceIndex = findClosingJsonFence(text, contentStart);
-  if (closingFenceIndex === -1) {
-    return null;
-  }
-
-  return text.slice(contentStart, closingFenceIndex).trim();
+  return contentStart;
 }
 
 function findClosingJsonFence(text: string, contentStart: number): number {
@@ -154,7 +156,12 @@ function findClosingJsonFence(text: string, contentStart: number): number {
   let escaped = false;
   for (let index = contentStart; index < text.length; index += 1) {
     const char = text[index];
-    if (inString) {
+    // A literal newline cannot continue a JSON string. A quote in an earlier
+    // shell example should not hide the end of its block.
+    if (char === "\n" || char === "\r") {
+      inString = false;
+      escaped = false;
+    } else if (inString) {
       const next = scanStringChar(char, escaped);
       escaped = next.escaped;
       inString = next.inString;

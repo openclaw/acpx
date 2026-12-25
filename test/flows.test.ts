@@ -3427,3 +3427,23 @@ for (const omitted of ["catalog", "option", "non-list catalog"] as const) {
     });
   });
 }
+
+test("fenced JSON skips earlier code and malformed blocks", () => {
+  const text = [
+    "```ts",
+    'const options = {}; // "unfinished',
+    "```",
+    "```json",
+    '{"broken":}',
+    "```",
+    "```json",
+    '{"route":"bug"}',
+    "```",
+    "```",
+    '{"route":"other"}',
+    "```",
+  ].join("\n");
+  assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { route: "bug" });
+  assert.deepEqual(extractJsonObject(text), { route: "bug" });
+  assert.throws(() => parseStrictJsonObject(text), /Could not parse JSON/);
+});

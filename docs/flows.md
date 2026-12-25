@@ -49,8 +49,8 @@ The CLI resolves `acpx/flows` in the entry module and its imported helpers witho
 ## Parsing JSON output
 
 `extractJsonObject(text)` and `parseJsonObject(text, { mode: "compat" })` try
-direct JSON, then a fenced JSON block, then balanced objects or arrays embedded
-in prose. Compatibility recovery parses candidates as it finds them and bounds
+direct JSON, then the first fenced block with valid JSON, then balanced objects
+or arrays embedded in prose. Compatibility recovery parses candidates as it finds them and bounds
 the total scanning and parsing work relative to the input length. Large output
 or many separate malformed candidates do not by themselves prevent extraction.
 
