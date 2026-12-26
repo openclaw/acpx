@@ -153,6 +153,13 @@ test("numeric flag parsers reject non-finite and out-of-range values", () => {
   assert.throws(() => parsePromptRetries("1.5"), /non-negative integer/);
 });
 
+test("--ttl and --prompt-retries reject an empty value instead of reading it as 0", () => {
+  for (const value of ["", " ", "\t"]) {
+    assert.throws(() => parseTtlSeconds(value), /non-negative number/);
+    assert.throws(() => parsePromptRetries(value), /non-negative integer/);
+  }
+});
+
 test("string list flag parsers normalize valid values and reject empty entries", () => {
   assert.equal(parseSessionName(" docs "), "docs");
   assert.throws(() => parseSessionName(" "), /must not be empty/);
