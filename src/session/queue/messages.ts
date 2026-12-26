@@ -39,6 +39,7 @@ export type QueueSubmitRequest = {
   promptRetries?: number;
   waitForCompletion: boolean;
   reportPromptStarted?: boolean;
+  rejoinOnDuplicate?: boolean;
   sessionOptions?: QueueSessionOptions;
 };
 
@@ -538,6 +539,7 @@ type ParsedSubmitRequestFields = Pick<
   | "promptRetries"
   | "waitForCompletion"
   | "reportPromptStarted"
+  | "rejoinOnDuplicate"
   | "sessionOptions"
 >;
 
@@ -559,6 +561,7 @@ function parseSubmitRequestFields(
     waitForCompletion:
       typeof request.waitForCompletion === "boolean" ? request.waitForCompletion : null,
     reportPromptStarted: parseOptionalBoolean(request.reportPromptStarted),
+    rejoinOnDuplicate: parseOptionalBoolean(request.rejoinOnDuplicate),
     sessionOptions: parseSessionOptions(request.sessionOptions),
   };
   if (Object.values(parsed).some((value) => value === null)) {

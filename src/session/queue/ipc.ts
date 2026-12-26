@@ -337,6 +337,7 @@ export type SubmitToQueueOwnerOptions = {
   sessionId: string;
   requestId?: string;
   requireSharedRuntime?: boolean;
+  rejoinOnDuplicate?: boolean;
   signal?: AbortSignal;
   message: string;
   prompt?: PromptInput;
@@ -444,6 +445,7 @@ async function submitToQueueOwner(
     promptRetries: options.promptRetries ?? 0,
     waitForCompletion: options.waitForCompletion,
     ...(options.onPromptStarted ? { reportPromptStarted: true } : {}),
+    ...(options.rejoinOnDuplicate ? { rejoinOnDuplicate: true } : {}),
     sessionOptions: options.sessionOptions,
   };
 
@@ -716,6 +718,21 @@ function assertSharedRuntimeOwner(owner: QueueOwnerRecord): void {
   );
 }
 
+function assertQueueOwnerCapabilities(
+  owner: QueueOwnerRecord,
+  options: Pick<SubmitToQueueOwnerOptions, "requireSharedRuntime" | "rejoinOnDuplicate">,
+): void {
+  if (options.requireSharedRuntime) {
+    assertSharedRuntimeOwner(owner);
+  }
+  if (options.rejoinOnDuplicate && owner.sharedRuntimeRetry !== true) {
+    throw new QueueConnectionError(
+      "The running queue owner predates shared request-ID retry support. Wait for its idle expiry or close the session before retrying.",
+      { detailCode: "QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED", origin: "queue", retryable: false },
+    );
+  }
+}
+
 export async function trySubmitToRunningOwner(
   options: SubmitToQueueOwnerOptions,
 ): Promise<SessionSendOutcome | undefined> {
@@ -728,9 +745,7 @@ export async function trySubmitToRunningOwner(
   if (!owner) {
     return undefined;
   }
-  if (options.requireSharedRuntime) {
-    assertSharedRuntimeOwner(owner);
-  }
+  assertQueueOwnerCapabilities(owner, options);
   assertQueueOwnerMcpConfigMatches(owner, options);
 
   const submitted = await submitToQueueOwner(owner, options);

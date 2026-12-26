@@ -285,6 +285,7 @@ export class SharedAcpRuntime {
         prompt: typeof prompt === "string" ? textPrompt(prompt) : prompt,
         resumePolicy: "same-session-only",
         requireSharedRuntime: true,
+        rejoinOnDuplicate: true,
         signal: this.disconnect.signal,
         timeoutMs: input.timeoutMs ?? this.options.timeoutMs,
         queueOwnerArgs: [fileURLToPath(import.meta.resolve("acpx/dist/cli.js")), "__queue-owner"],

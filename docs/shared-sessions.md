@@ -65,7 +65,13 @@ its control context until pending acknowledgements and checkpoints settle.
 
 Use [`runtime.watchSession({ handle, cursor?, signal? })`](session-watch.md) to observe another client's session without submitting work. Watch streams replay retained events and follow new ones, independently of the submitting connection.
 
-Use a fresh `requestId` for every turn. The ID is preserved through queueing and local status. Reusing an ID while it is queued or active is rejected; IDs do not provide an idempotent retry API.
+Use a fresh `requestId` for every new turn. The ID is preserved through queueing and local status. To retry a submission, for example after its worker died, reuse its ID with the same prompt: the prompt does not run again. If the original is queued or active, the retry follows it and receives the same result; if it has settled, the retry receives the recorded result or error. To run a failed or cancelled prompt again, use a new ID. Reusing an ID with a different prompt fails with `QUEUE_REQUEST_DUPLICATE`.
+
+Retry support is negotiated through the owner's `sharedRuntimeRetry` capability: submitting a shared turn to a retained older owner that predates retry support fails before dispatch with `QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED`, while ordinary non-retry submissions keep legacy behavior.
+
+Settled retry outcomes are retained only in memory for up to 256 settled retry-capable turns per owner generation. After the owner exits (idle expiry, close, or crash) or an older entry ages out of that bounded window, the owner can no longer verify prior admission and the same ID runs as new work.
+
+A retry keeps the original turn's options, including its permission policy and timeout, and cancelling the retry cancels that turn. It does not receive the turn's streamed events; use `watchSession()` for those. When the original has already settled, the retry replays `promptStarted` if the original prompt reached the agent, and rejects `promptStarted` if the turn settled before its prompt was written.
 
 `turn.promptStarted` resolves when the ACP transport accepts the actual prompt, after queue waiting and session preparation. Queue acceptance alone does not resolve it. It rejects when the turn never reaches the agent. `turn.result` settles after the owner's normal prompt finalization and checkpoint attempts; it reports `completed`, `cancelled`, or `failed`.
 
