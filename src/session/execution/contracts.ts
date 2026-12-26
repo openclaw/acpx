@@ -88,6 +88,7 @@ export type SessionSendOptions = {
   sessionId: string;
   requestId?: string;
   requireSharedRuntime?: boolean;
+  rejoinOnDuplicate?: boolean;
   onQueueAccepted?: () => void;
   onPromptStarted?: () => void;
   /** Detaches this submitting client without cancelling the accepted prompt. */

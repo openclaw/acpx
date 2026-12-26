@@ -60,6 +60,7 @@ async function submitToRunningOwner(
     sessionId: options.sessionId,
     requestId: options.requestId,
     requireSharedRuntime: options.requireSharedRuntime,
+    rejoinOnDuplicate: options.rejoinOnDuplicate,
     signal: options.signal,
     message: promptToDisplayText(options.prompt),
     prompt: options.prompt,

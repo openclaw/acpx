@@ -22,6 +22,7 @@ import { QueueRequestReader, queueRequestByteLimit } from "./request-limit.js";
 import { QueueOutputBudget, QueueSocketOutput } from "./socket-output.js";
 
 const QUEUE_SOCKET_DRAIN_TIMEOUT_MS = 1_000;
+const DEFAULT_MAX_RETAINED_SUBMISSIONS = 256;
 
 type QueueOwnerSocketLease = {
   socketPath: string;
@@ -101,9 +102,10 @@ type SubmissionObserver = {
 
 type TerminalMessage = Extract<QueueOwnerMessage, { type: "result" | "error" }>;
 
-/** Remembers an admitted request ID for the owner's lifetime, so a retry never runs it again. */
+/** Tracks an admitted request ID while live, and retains bounded outcomes for retry-capable submissions. */
 type Submission = {
   promptDigest: string;
+  retainOutcome: boolean;
   /** The original submitter first, then retries; emptied once settled. */
   observers: SubmissionObserver[];
   promptStarted: boolean;
@@ -148,6 +150,7 @@ export type QueueOwnerControlHandlers = {
 type SessionQueueOwnerOptions = {
   maxQueueDepth: number;
   maxRequestBytes?: number;
+  maxRetainedSubmissions?: number;
   onQueueDepthChanged?: (queueDepth: number) => void;
 };
 
@@ -157,10 +160,13 @@ export class SessionQueueOwner {
   private readonly ownerGeneration?: number;
   private readonly maxQueueDepth: number;
   private readonly maxRequestBytes?: number;
+  private readonly maxRetainedSubmissions: number;
   private readonly onQueueDepthChanged?: (queueDepth: number) => void;
   private readonly pending: QueueTask[] = [];
   private activeTask?: QueueTask;
   private readonly submissions = new Map<string, Submission>();
+  private readonly settledRetryOrder: string[] = [];
+  private readonly retryObserverSubmissions = new Map<net.Socket, Submission>();
   private readonly waiters: Array<(task: QueueTask | undefined) => void> = [];
   private readonly sockets = new Set<net.Socket>();
   private readonly taskSockets = new Set<net.Socket>();
@@ -179,6 +185,10 @@ export class SessionQueueOwner {
     this.ownerGeneration = lease.ownerGeneration;
     this.maxQueueDepth = Math.max(1, Math.round(options.maxQueueDepth));
     this.maxRequestBytes = queueRequestByteLimit(options.maxRequestBytes?.toString());
+    this.maxRetainedSubmissions = Math.max(
+      0,
+      Math.round(options.maxRetainedSubmissions ?? DEFAULT_MAX_RETAINED_SUBMISSIONS),
+    );
     this.onQueueDepthChanged = options.onQueueDepthChanged;
   }
 
@@ -464,7 +474,12 @@ export class SessionQueueOwner {
   }
 
   private rejectClosedOwner(socket: net.Socket, request: QueueRequest): boolean {
-    const isRetry = request.type === "submit_prompt" && this.submissions.has(request.requestId);
+    const known =
+      request.type === "submit_prompt" ? this.submissions.get(request.requestId) : undefined;
+    const isRetry =
+      request.type === "submit_prompt" &&
+      request.rejoinOnDuplicate === true &&
+      known?.retainOutcome === true;
     if (!this.closed || isRetry) {
       return false;
     }
@@ -594,7 +609,7 @@ export class SessionQueueOwner {
       this.failRequest(
         socket,
         request.requestId,
-        "Request ID was already used for a different prompt",
+        "Request ID was already used for a different prompt; use a new requestId for a different prompt, or resubmit the original prompt to rejoin the existing turn.",
         "QUEUE_REQUEST_DUPLICATE",
       );
       return;
@@ -606,6 +621,13 @@ export class SessionQueueOwner {
       return;
     }
     if (request.waitForCompletion && submission.outcome) {
+      if (submission.promptStarted && request.reportPromptStarted) {
+        this.writeQueueMessage(socket, {
+          type: "prompt_started",
+          requestId: request.requestId,
+          ownerGeneration: this.ownerGeneration,
+        });
+      }
       this.writeQueueMessage(socket, submission.outcome);
     }
     this.endSocket(socket);
@@ -618,6 +640,7 @@ export class SessionQueueOwner {
   ): void {
     const { requestId, reportPromptStarted } = request;
     submission.observers.push({ socket, reportPromptStarted });
+    this.retryObserverSubmissions.set(socket, submission);
     if (submission.promptStarted && reportPromptStarted) {
       this.writeQueueMessage(socket, {
         type: "prompt_started",
@@ -644,22 +667,44 @@ export class SessionQueueOwner {
     }
   }
 
-  private settleSubmission(submission: Submission): void {
+  private settleSubmission(requestId: string, submission: Submission): void {
     submission.settled = true;
     for (const { socket } of submission.observers.splice(0)) {
+      this.retryObserverSubmissions.delete(socket);
       this.endSocket(socket);
+    }
+    if (!submission.retainOutcome || this.maxRetainedSubmissions === 0) {
+      this.submissions.delete(requestId);
+      return;
+    }
+    this.settledRetryOrder.push(requestId);
+    while (this.settledRetryOrder.length > this.maxRetainedSubmissions) {
+      const evicted = this.settledRetryOrder.shift();
+      if (evicted !== undefined && evicted !== requestId) {
+        this.submissions.delete(evicted);
+      }
     }
   }
 
   private enqueuePromptRequest(socket: net.Socket, request: QueueSubmitRequest): void {
     const known = this.submissions.get(request.requestId);
     if (known) {
-      this.attachRetry(socket, request, known);
+      if (request.rejoinOnDuplicate === true && known.retainOutcome) {
+        this.attachRetry(socket, request, known);
+        return;
+      }
+      this.failRequest(
+        socket,
+        request.requestId,
+        "Request ID is already queued or active; use a new requestId for a new prompt.",
+        "QUEUE_REQUEST_DUPLICATE",
+      );
       return;
     }
     this.taskSockets.add(socket);
     const submission: Submission = {
       promptDigest: promptDigest(request),
+      retainOutcome: request.rejoinOnDuplicate === true,
       observers: [{ socket, reportPromptStarted: request.reportPromptStarted }],
       promptStarted: false,
       settled: false,
@@ -680,7 +725,7 @@ export class SessionQueueOwner {
       reportPromptStarted: request.reportPromptStarted,
       enqueuedAt: Date.now(),
       send: (message) => this.publishTaskMessage(submission, message),
-      close: () => this.settleSubmission(submission),
+      close: () => this.settleSubmission(request.requestId, submission),
     };
 
     const enqueued = this.enqueue(task);
@@ -702,6 +747,16 @@ export class SessionQueueOwner {
     socket.setEncoding("utf8");
     socket.on("timeout", () => socket.destroy());
     socket.once("close", () => {
+      const observed = this.retryObserverSubmissions.get(socket);
+      if (observed) {
+        this.retryObserverSubmissions.delete(socket);
+        const index = observed.observers.findIndex(
+          (entry, idx) => idx > 0 && entry.socket === socket,
+        );
+        if (index > 0) {
+          observed.observers.splice(index, 1);
+        }
+      }
       this.outputs.delete(socket);
       this.sockets.delete(socket);
       this.taskSockets.delete(socket);

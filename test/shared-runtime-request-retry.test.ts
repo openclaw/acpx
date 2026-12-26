@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -84,6 +85,7 @@ function assertDuplicate(result: AcpRuntimeTurnResult): void {
   assert(result.status === "failed");
   assert.equal(result.error.detailCode, "QUEUE_REQUEST_DUPLICATE");
   assert.equal(result.error.retryable, false);
+  assert.match(result.error.message, /use a new requestId/i);
 }
 
 test("a retry follows the running turn without running it again", { timeout: 30_000 }, async () => {
@@ -114,13 +116,18 @@ test("a retry follows a queued turn without running it again", { timeout: 30_000
 });
 
 test(
-  "a retry after the turn finished returns its recorded result",
+  "a retry after the turn finished returns its recorded result and replays promptStarted",
   { timeout: 30_000 },
   async () => {
     await withSharedSession(async ({ start, startedRequests }) => {
-      const result = await start("turn", "echo once").result;
+      const original = start("turn", "echo once");
+      await original.promptStarted;
+      const result = await original.result;
       assert.equal(result.status, "completed");
-      assert.deepEqual(await start("turn", "echo once").result, result);
+
+      const retry = start("turn", "echo once");
+      await retry.promptStarted;
+      assert.deepEqual(await retry.result, result);
       assert.deepEqual(await startedRequests(), ["turn"]);
     });
   },
@@ -185,6 +192,7 @@ async function withQueueOwner(
       const result = trySubmitToRunningOwner({
         sessionId,
         requestId,
+        rejoinOnDuplicate: true,
         message: requestId,
         waitForCompletion,
         permissionMode: "deny-all",
@@ -275,6 +283,210 @@ test(
       await assert.rejects(pending.result, shutdown);
       await assert.rejects(submit("pending").result, shutdown);
       await assert.rejects(submit("new").result, { detailCode: "QUEUE_OWNER_CLOSED" });
+    });
+  },
+);
+
+test(
+  "legacy v0.27.4 owner without sharedRuntimeRetry fails fast before dispatch",
+  { timeout: 10_000 },
+  async () => {
+    await withTempHome("acpx-legacy-owner-", async () => {
+      const sessionId = "legacy-owner-no-retry";
+      const lease = await tryAcquireQueueOwnerLease(sessionId);
+      assert(lease);
+      const owner = await SessionQueueOwner.start(lease, {
+        cancelPrompt: async () => false,
+        steerPrompt: async () => {},
+        closeSession: async () => false,
+        setSessionMode: async () => {},
+        setSessionModel: async () => undefined,
+        setSessionConfigOption: async () => ({ configOptions: [] }),
+      });
+      try {
+        // Simulate a retained v0.27.4 owner record (has sharedRuntime, lacks sharedRuntimeRetry).
+        await fs.writeFile(
+          lease.lockPath,
+          JSON.stringify({
+            pid: process.pid,
+            sessionId,
+            socketPath: lease.socketPath,
+            createdAt: lease.createdAt,
+            heartbeatAt: new Date().toISOString(),
+            ownerGeneration: lease.ownerGeneration,
+            ...(lease.processIdentity ? { processIdentity: lease.processIdentity } : {}),
+            queueDepth: 0,
+            sharedRuntime: true,
+            sessionWatch: true,
+            persistsControlState: true,
+          }),
+        );
+
+        await assert.rejects(
+          trySubmitToRunningOwner({
+            sessionId,
+            requestId: "turn",
+            requireSharedRuntime: true,
+            rejoinOnDuplicate: true,
+            message: "echo once",
+            waitForCompletion: true,
+            permissionMode: "deny-all",
+            outputFormatter: DISCARD_OUTPUT_FORMATTER,
+          }),
+          { detailCode: "QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED" },
+        );
+        // Ordinary non-retry submissions still work against the legacy owner.
+        const ordinary = trySubmitToRunningOwner({
+          sessionId,
+          requestId: "ordinary",
+          requireSharedRuntime: true,
+          message: "echo ordinary",
+          waitForCompletion: false,
+          permissionMode: "deny-all",
+          outputFormatter: DISCARD_OUTPUT_FORMATTER,
+        });
+        assert.deepEqual(await ordinary, { queued: true, sessionId, requestId: "ordinary" });
+      } finally {
+        await owner.close();
+        await releaseQueueOwnerLease(lease);
+      }
+    });
+  },
+);
+
+test(
+  "ordinary non-retry submissions are not retained after settlement and retry retention is bounded",
+  { timeout: 10_000 },
+  async () => {
+    await withTempHome("acpx-bounded-retention-", async () => {
+      const sessionId = "bounded-retention";
+      const lease = await tryAcquireQueueOwnerLease(sessionId);
+      assert(lease);
+      const owner = await SessionQueueOwner.start(
+        lease,
+        {
+          cancelPrompt: async () => false,
+          steerPrompt: async () => {},
+          closeSession: async () => false,
+          setSessionMode: async () => {},
+          setSessionModel: async () => undefined,
+          setSessionConfigOption: async () => ({ configOptions: [] }),
+        },
+        { maxQueueDepth: 16, maxRetainedSubmissions: 2 },
+      );
+      const settle = async (requestId: string, promptStarted = true) => {
+        const task = await owner.nextTask(1_000);
+        assert(task);
+        assert.equal(task.requestId, requestId);
+        if (promptStarted) {
+          task.send({ type: "prompt_started", requestId });
+        }
+        const record = makeSessionRecord({
+          acpxRecordId: sessionId,
+          acpSessionId: sessionId,
+          agentCommand: "mock",
+          cwd: "/",
+        });
+        task.send({
+          type: "result",
+          requestId,
+          result: {
+            stopReason: "end_turn",
+            sessionId,
+            permissionStats: { requested: 0, approved: 0, denied: 0, cancelled: 0 },
+            resumed: false,
+            record,
+          },
+        });
+        task.close();
+        owner.completeTask(task);
+      };
+      try {
+        // 1. Ordinary submission (no rejoinOnDuplicate): not retained after settlement.
+        const ord1 = trySubmitToRunningOwner({
+          sessionId,
+          requestId: "ord",
+          message: "first",
+          waitForCompletion: true,
+          permissionMode: "deny-all",
+          outputFormatter: DISCARD_OUTPUT_FORMATTER,
+        });
+        await settle("ord");
+        await ord1;
+        // Reusing "ord" after settlement runs as new work for ordinary clients.
+        const ord2 = trySubmitToRunningOwner({
+          sessionId,
+          requestId: "ord",
+          message: "second",
+          waitForCompletion: true,
+          permissionMode: "deny-all",
+          outputFormatter: DISCARD_OUTPUT_FORMATTER,
+        });
+        await settle("ord");
+        await ord2;
+
+        // 2. Bounded retry retention (maxRetainedSubmissions = 2): r1 is evicted once r3 settles.
+        for (const id of ["r1", "r2", "r3"]) {
+          const p = trySubmitToRunningOwner({
+            sessionId,
+            requestId: id,
+            rejoinOnDuplicate: true,
+            message: id,
+            waitForCompletion: true,
+            permissionMode: "deny-all",
+            outputFormatter: DISCARD_OUTPUT_FORMATTER,
+          });
+          await settle(id);
+          await p;
+        }
+        // r2 and r3 replay without queueing a new task; r1 was evicted and enqueues anew.
+        let r2Started = false;
+        const r2Replay = await trySubmitToRunningOwner({
+          sessionId,
+          requestId: "r2",
+          rejoinOnDuplicate: true,
+          message: "r2",
+          waitForCompletion: true,
+          permissionMode: "deny-all",
+          outputFormatter: DISCARD_OUTPUT_FORMATTER,
+          onPromptStarted: () => {
+            r2Started = true;
+          },
+        });
+        assert(r2Replay && "stopReason" in r2Replay);
+        assert.equal(r2Started, true, "settled retry must replay prompt_started");
+
+        const r1New = trySubmitToRunningOwner({
+          sessionId,
+          requestId: "r1",
+          rejoinOnDuplicate: true,
+          message: "r1",
+          waitForCompletion: true,
+          permissionMode: "deny-all",
+          outputFormatter: DISCARD_OUTPUT_FORMATTER,
+        });
+        await settle("r1", false);
+        await r1New;
+
+        // Settled turn that never wrote its prompt must NOT replay prompt_started.
+        let r1Started = false;
+        await trySubmitToRunningOwner({
+          sessionId,
+          requestId: "r1",
+          rejoinOnDuplicate: true,
+          message: "r1",
+          waitForCompletion: true,
+          permissionMode: "deny-all",
+          outputFormatter: DISCARD_OUTPUT_FORMATTER,
+          onPromptStarted: () => {
+            r1Started = true;
+          },
+        });
+        assert.equal(r1Started, false);
+      } finally {
+        await owner.close();
+        await releaseQueueOwnerLease(lease);
+      }
     });
   },
 );

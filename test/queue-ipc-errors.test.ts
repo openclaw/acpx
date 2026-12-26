@@ -90,6 +90,7 @@ test(
           sessionId,
           requestId,
           requireSharedRuntime: true,
+          rejoinOnDuplicate: true,
           message: requestId,
           permissionMode: "deny-all",
           outputFormatter: NOOP_OUTPUT_FORMATTER,
