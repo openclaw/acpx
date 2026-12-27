@@ -13,9 +13,13 @@ import { DISCARD_OUTPUT_FORMATTER } from "../src/session/execution/discard-outpu
 import {
   SessionQueueOwner,
   releaseQueueOwnerLease,
+  terminateQueueOwnerForSession,
   tryAcquireQueueOwnerLease,
   trySubmitToRunningOwner,
+  type SubmitToQueueOwnerOptions,
 } from "../src/session/queue/ipc.js";
+import { readQueueOwnerRecord } from "../src/session/queue/lease-store.js";
+import { queueLockFilePath } from "../src/session/queue/paths.js";
 import { makeSessionRecord, withTempHome } from "./runtime-test-helpers.js";
 
 const AGENT = fileURLToPath(new URL("./mock-agent.js", import.meta.url));
@@ -24,8 +28,10 @@ type SharedRuntime = ReturnType<typeof createSharedAcpRuntime>;
 
 async function withSharedSession(
   check: (fixture: {
+    handle: AcpRuntimeHandle;
     connect: () => SharedRuntime;
     start: (requestId: string, text: string, client?: SharedRuntime) => AcpRuntimeTurn;
+    recover: (requestId: string, text: string) => AcpRuntimeTurn;
     startedRequests: () => Promise<string[]>;
   }) => Promise<void>,
 ): Promise<void> {
@@ -46,10 +52,14 @@ async function withSharedSession(
     });
     const start = (requestId: string, text: string, client = runtime) =>
       client.startTurn({ handle, requestId, text, mode: "prompt" });
+    const recover = (requestId: string, text: string) =>
+      runtime.startTurn({ handle, requestId, text, mode: "prompt", recoverRequest: true });
     try {
       await check({
+        handle,
         connect,
         start,
+        recover,
         startedRequests: async () => {
           assert.equal((await start("last", "echo last").result).status, "completed");
           return await startedBefore(runtime, handle, "last");
@@ -170,21 +180,31 @@ async function withQueueOwner(
     submit: (
       requestId: string,
       waitForCompletion?: boolean,
+      overrides?: Partial<SubmitToQueueOwnerOptions>,
     ) => { result: ReturnType<typeof trySubmitToRunningOwner>; accepted: Promise<void> };
   }) => Promise<void>,
+  ownerOptions?: Parameters<typeof SessionQueueOwner.start>[2],
 ): Promise<void> {
   await withTempHome("acpx-request-retry-", async () => {
     const lease = await tryAcquireQueueOwnerLease(sessionId);
     assert(lease);
-    const owner = await SessionQueueOwner.start(lease, {
-      cancelPrompt: async () => false,
-      steerPrompt: async () => {},
-      closeSession: async () => false,
-      setSessionMode: async () => {},
-      setSessionModel: async () => undefined,
-      setSessionConfigOption: async () => ({ configOptions: [] }),
-    });
-    const submit = (requestId: string, waitForCompletion = true) => {
+    const owner = await SessionQueueOwner.start(
+      lease,
+      {
+        cancelPrompt: async () => false,
+        steerPrompt: async () => {},
+        closeSession: async () => false,
+        setSessionMode: async () => {},
+        setSessionModel: async () => undefined,
+        setSessionConfigOption: async () => ({ configOptions: [] }),
+      },
+      ownerOptions,
+    );
+    const submit = (
+      requestId: string,
+      waitForCompletion = true,
+      overrides: Partial<SubmitToQueueOwnerOptions> = {},
+    ) => {
       let accept!: () => void;
       const accepted = new Promise<void>((resolve) => {
         accept = resolve;
@@ -198,6 +218,7 @@ async function withQueueOwner(
         permissionMode: "deny-all",
         outputFormatter: DISCARD_OUTPUT_FORMATTER,
         onQueueAccepted: accept,
+        ...overrides,
       });
       void result.catch(() => {});
       return { result, accepted };
@@ -283,73 +304,207 @@ test(
       await assert.rejects(pending.result, shutdown);
       await assert.rejects(submit("pending").result, shutdown);
       await assert.rejects(submit("new").result, { detailCode: "QUEUE_OWNER_CLOSED" });
+      await assert.rejects(submit("new", true, { recoverRequest: true }).result, {
+        detailCode: "QUEUE_REQUEST_OUTCOME_UNKNOWN",
+      });
     });
   },
 );
 
+async function finishTask(
+  owner: SessionQueueOwner,
+  requestId: string,
+  stopReason: "end_turn" | "max_tokens" = "end_turn",
+): Promise<void> {
+  const task = await owner.nextTask(1_000);
+  assert(task);
+  assert.equal(task.requestId, requestId);
+  task.send({
+    type: "result",
+    requestId,
+    result: {
+      stopReason,
+      sessionId: requestId,
+      permissionStats: { requested: 0, approved: 0, denied: 0, cancelled: 0 },
+      resumed: false,
+      record: makeSessionRecord({
+        acpxRecordId: requestId,
+        acpSessionId: requestId,
+        agentCommand: "mock",
+        cwd: "/",
+      }),
+    },
+  });
+  task.close();
+  owner.completeTask(task);
+}
+
+async function assertStopReason(
+  result: ReturnType<typeof trySubmitToRunningOwner>,
+  stopReason: string,
+): Promise<void> {
+  const outcome = await result;
+  assert(outcome && "stopReason" in outcome);
+  assert.equal(outcome.stopReason, stopReason);
+}
+
+/** Makes a running owner's lease look like v0.27.4, which lacks sharedRuntimeRetry. */
+async function removeRetryCapability(sessionId: string): Promise<void> {
+  const lockPath = queueLockFilePath(sessionId);
+  const { sharedRuntimeRetry, ...legacy } = JSON.parse(await fs.readFile(lockPath, "utf8"));
+  assert.equal(sharedRuntimeRetry, true);
+  assert.equal(legacy.sharedRuntime, true);
+  await fs.writeFile(`${lockPath}.legacy`, JSON.stringify(legacy));
+  await fs.rename(`${lockPath}.legacy`, lockPath);
+}
+
 test(
-  "legacy v0.27.4 owner without sharedRuntimeRetry fails fast before dispatch",
+  "an owner without sharedRuntimeRetry receives ordinary submissions and refuses recovery",
   { timeout: 10_000 },
   async () => {
-    await withTempHome("acpx-legacy-owner-", async () => {
-      const sessionId = "legacy-owner-no-retry";
-      const lease = await tryAcquireQueueOwnerLease(sessionId);
-      assert(lease);
-      const owner = await SessionQueueOwner.start(lease, {
-        cancelPrompt: async () => false,
-        steerPrompt: async () => {},
-        closeSession: async () => false,
-        setSessionMode: async () => {},
-        setSessionModel: async () => undefined,
-        setSessionConfigOption: async () => ({ configOptions: [] }),
-      });
-      try {
-        // Simulate a retained v0.27.4 owner record (has sharedRuntime, lacks sharedRuntimeRetry).
-        await fs.writeFile(
-          lease.lockPath,
-          JSON.stringify({
-            pid: process.pid,
-            sessionId,
-            socketPath: lease.socketPath,
-            createdAt: lease.createdAt,
-            heartbeatAt: new Date().toISOString(),
-            ownerGeneration: lease.ownerGeneration,
-            ...(lease.processIdentity ? { processIdentity: lease.processIdentity } : {}),
-            queueDepth: 0,
-            sharedRuntime: true,
-            sessionWatch: true,
-            persistsControlState: true,
-          }),
-        );
+    const sessionId = "legacy-owner-no-retry";
+    await withQueueOwner(sessionId, async ({ owner, submit }) => {
+      await removeRetryCapability(sessionId);
+      const shared = { requireSharedRuntime: true };
 
-        await assert.rejects(
-          trySubmitToRunningOwner({
-            sessionId,
-            requestId: "turn",
-            requireSharedRuntime: true,
-            rejoinOnDuplicate: true,
-            message: "echo once",
-            waitForCompletion: true,
-            permissionMode: "deny-all",
-            outputFormatter: DISCARD_OUTPUT_FORMATTER,
-          }),
-          { detailCode: "QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED" },
-        );
-        // Ordinary non-retry submissions still work against the legacy owner.
-        const ordinary = trySubmitToRunningOwner({
-          sessionId,
-          requestId: "ordinary",
-          requireSharedRuntime: true,
-          message: "echo ordinary",
-          waitForCompletion: false,
-          permissionMode: "deny-all",
-          outputFormatter: DISCARD_OUTPUT_FORMATTER,
-        });
-        assert.deepEqual(await ordinary, { queued: true, sessionId, requestId: "ordinary" });
-      } finally {
-        await owner.close();
-        await releaseQueueOwnerLease(lease);
+      await assert.rejects(submit("turn", true, { ...shared, recoverRequest: true }).result, {
+        detailCode: "QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED",
+        retryable: false,
+      });
+      assert.equal(owner.queueDepth(), 0);
+
+      const first = submit("turn", true, shared);
+      await finishTask(owner, "turn");
+      await assertStopReason(first.result, "end_turn");
+      // The retry flag was not sent, so a settled ID runs again as it did before.
+      const second = submit("turn", true, shared);
+      await finishTask(owner, "turn", "max_tokens");
+      await assertStopReason(second.result, "max_tokens");
+    });
+  },
+);
+
+test("fresh shared turns work with a retained older owner", { timeout: 30_000 }, async () => {
+  await withSharedSession(async ({ handle, start, recover, startedRequests }) => {
+    assert.equal((await start("first", "echo first").result).status, "completed");
+    assert(handle.acpxRecordId);
+    await removeRetryCapability(handle.acpxRecordId);
+
+    const recovery = await recover("first", "echo first").result;
+    assert(recovery.status === "failed");
+    assert.equal(recovery.error.detailCode, "QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED");
+    assert.equal((await start("second", "echo second").result).status, "completed");
+    assert.deepEqual(await startedRequests(), ["first", "second"]);
+  });
+});
+
+test("recovery never runs a prompt on a replaced owner", { timeout: 60_000 }, async () => {
+  await withSharedSession(async ({ handle, start, recover, startedRequests }) => {
+    const assertUnknown = async () => {
+      const result = await recover("turn", "echo once").result;
+      assert(result.status === "failed");
+      assert.equal(result.error.detailCode, "QUEUE_REQUEST_OUTCOME_UNKNOWN");
+      assert.equal(result.error.retryable, false);
+    };
+    assert(handle.acpxRecordId);
+    await assertUnknown();
+    assert.equal(await readQueueOwnerRecord(handle.acpxRecordId), undefined);
+
+    const original = await start("turn", "echo once").result;
+    assert.equal(original.status, "completed");
+    assert.deepEqual(await recover("turn", "echo once").result, original);
+
+    await terminateQueueOwnerForSession(handle.acpxRecordId);
+    await assertUnknown();
+    assert.equal((await start("next", "echo next").result).status, "completed");
+    await assertUnknown();
+    assert.deepEqual(await startedRequests(), ["turn", "next"]);
+  });
+});
+
+test("recovery follows known turns and rejects unknown ones", { timeout: 10_000 }, async () => {
+  await withQueueOwner(
+    "recover-known",
+    async ({ owner, submit }) => {
+      const recover = (requestId: string) => submit(requestId, true, { recoverRequest: true });
+      const unknown = { detailCode: "QUEUE_REQUEST_OUTCOME_UNKNOWN", retryable: false };
+      await assert.rejects(recover("evicted").result, unknown);
+      assert.equal(owner.queueDepth(), 0);
+
+      const evicted = submit("evicted");
+      await evicted.accepted;
+      const following = recover("evicted");
+      await following.accepted;
+      assert.equal(owner.queueDepth(), 1);
+      await finishTask(owner, "evicted");
+      await assertStopReason(evicted.result, "end_turn");
+      await assertStopReason(following.result, "end_turn");
+      await assertStopReason(recover("evicted").result, "end_turn");
+
+      const kept = submit("kept");
+      await finishTask(owner, "kept");
+      await kept.result;
+      await assert.rejects(recover("evicted").result, unknown);
+      assert.equal(owner.queueDepth(), 0);
+    },
+    { maxQueueDepth: 16, maxRetainedSubmissions: 1 },
+  );
+});
+
+test("overloaded submissions do not evict retained outcomes", { timeout: 10_000 }, async () => {
+  await withQueueOwner(
+    "retry-overload",
+    async ({ owner, submit }) => {
+      const kept = submit("kept");
+      await finishTask(owner, "kept", "max_tokens");
+      await kept.result;
+
+      const queued = submit("queued");
+      await queued.accepted;
+      for (const requestId of ["rejected-1", "rejected-2"]) {
+        await assert.rejects(submit(requestId).result, { detailCode: "QUEUE_OWNER_OVERLOADED" });
       }
+      await assertStopReason(submit("kept").result, "max_tokens");
+      await assert.rejects(submit("rejected-1", true, { recoverRequest: true }).result, {
+        detailCode: "QUEUE_REQUEST_OUTCOME_UNKNOWN",
+      });
+
+      await finishTask(owner, "queued");
+      await queued.result;
+      // A rejected ID was never admitted, so submitting it again runs it.
+      const readmitted = submit("rejected-1");
+      await finishTask(owner, "rejected-1");
+      await assertStopReason(readmitted.result, "end_turn");
+    },
+    { maxQueueDepth: 1, maxRetainedSubmissions: 1 },
+  );
+});
+
+test(
+  "an ordinary client can reuse an ID after a retry-capable turn settles",
+  { timeout: 10_000 },
+  async () => {
+    await withQueueOwner("retry-mixed-clients", async ({ owner, submit }) => {
+      const ordinary = () => submit("turn", true, { rejoinOnDuplicate: false });
+      const duplicate = { detailCode: "QUEUE_REQUEST_DUPLICATE" };
+
+      const original = submit("turn");
+      await original.accepted;
+      await assert.rejects(ordinary().result, duplicate, "a live ID stays reserved");
+      await finishTask(owner, "turn");
+      await assertStopReason(original.result, "end_turn");
+
+      const reused = ordinary();
+      await reused.accepted;
+      assert.equal(owner.queueDepth(), 1);
+      await assert.rejects(ordinary().result, duplicate, "a live ID stays reserved");
+      await assertStopReason(submit("turn").result, "end_turn");
+      await finishTask(owner, "turn", "max_tokens");
+      await assertStopReason(reused.result, "max_tokens");
+
+      // The ordinary turn neither replaces nor removes the retained outcome.
+      await assertStopReason(submit("turn").result, "end_turn");
+      assert.equal(owner.queueDepth(), 0);
     });
   },
 );

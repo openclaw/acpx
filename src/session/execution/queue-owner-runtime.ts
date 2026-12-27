@@ -1,6 +1,7 @@
 import { AcpClient } from "../../acp/client.js";
 import { formatErrorMessage } from "../../acp/error-normalization.js";
 import { withTimeout } from "../../async-control.js";
+import { QueueConnectionError } from "../../errors.js";
 import { checkpointPerfMetricsCapture } from "../../perf-metrics-capture.js";
 import { setPerfGauge } from "../../perf-metrics.js";
 import { promptToDisplayText } from "../../prompt-content.js";
@@ -26,6 +27,7 @@ import {
 } from "../queue/ipc.js";
 import { QueueLeaseGuardSettlementError } from "../queue/lease-mutation.js";
 import { refreshQueueOwnerLease } from "../queue/lease-store.js";
+import { REQUEST_OUTCOME_UNKNOWN_MESSAGE } from "../queue/messages.js";
 import { QueueOwnerTurnController } from "../queue/owner-turn-controller.js";
 import {
   DEFAULT_QUEUE_OWNER_TTL_MS,
@@ -56,11 +58,12 @@ async function submitToRunningOwner(
   waitForCompletion: boolean,
   extras?: { onQueueAccepted?: () => void },
 ): Promise<SessionSendOutcome | undefined> {
-  return await trySubmitToRunningOwner({
+  const outcome = await trySubmitToRunningOwner({
     sessionId: options.sessionId,
     requestId: options.requestId,
     requireSharedRuntime: options.requireSharedRuntime,
     rejoinOnDuplicate: options.rejoinOnDuplicate,
+    recoverRequest: options.recoverRequest,
     signal: options.signal,
     message: promptToDisplayText(options.prompt),
     prompt: options.prompt,
@@ -84,6 +87,15 @@ async function submitToRunningOwner(
     },
     onPromptStarted: options.onPromptStarted,
   });
+  if (!outcome && options.recoverRequest) {
+    // A new owner has no record of earlier submissions, so starting one cannot recover anything.
+    throw new QueueConnectionError(REQUEST_OUTCOME_UNKNOWN_MESSAGE, {
+      detailCode: "QUEUE_REQUEST_OUTCOME_UNKNOWN",
+      origin: "queue",
+      retryable: false,
+    });
+  }
+  return outcome;
 }
 
 function createQueueOwnerSharedClient(
@@ -623,7 +635,6 @@ export async function sendSession(options: SessionSendOptions): Promise<SessionS
   if (queuedToOwner) {
     return queuedToOwner;
   }
-
   options.signal?.throwIfAborted();
   const owner = spawnQueueOwnerProcess(
     queueOwnerRuntimeOptionsFromSend(options),

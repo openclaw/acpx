@@ -39,9 +39,15 @@ export type QueueSubmitRequest = {
   promptRetries?: number;
   waitForCompletion: boolean;
   reportPromptStarted?: boolean;
+  /** Joins or replays a known turn with this ID; an unknown ID is admitted as new work. */
   rejoinOnDuplicate?: boolean;
+  /** Joins or replays a known turn with this ID; an unknown ID is never admitted. */
+  recoverRequest?: boolean;
   sessionOptions?: QueueSessionOptions;
 };
+
+export const REQUEST_OUTCOME_UNKNOWN_MESSAGE =
+  "No outcome is available for this requestId, so it is unknown whether the prompt ran. The prompt was not submitted again. Inspect the session, then submit without recoverRequest under a new requestId if it should run.";
 
 export type QueueCancelRequest = {
   type: "cancel_prompt";
@@ -540,6 +546,7 @@ type ParsedSubmitRequestFields = Pick<
   | "waitForCompletion"
   | "reportPromptStarted"
   | "rejoinOnDuplicate"
+  | "recoverRequest"
   | "sessionOptions"
 >;
 
@@ -562,6 +569,7 @@ function parseSubmitRequestFields(
       typeof request.waitForCompletion === "boolean" ? request.waitForCompletion : null,
     reportPromptStarted: parseOptionalBoolean(request.reportPromptStarted),
     rejoinOnDuplicate: parseOptionalBoolean(request.rejoinOnDuplicate),
+    recoverRequest: parseOptionalBoolean(request.recoverRequest),
     sessionOptions: parseSessionOptions(request.sessionOptions),
   };
   if (Object.values(parsed).some((value) => value === null)) {
@@ -573,6 +581,8 @@ function parseSubmitRequestFields(
     "suppressSdkConsoleErrors",
     "promptRetries",
     "reportPromptStarted",
+    "rejoinOnDuplicate",
+    "recoverRequest",
     "sessionOptions",
   ] as const) {
     if (parsed[key] === undefined) {

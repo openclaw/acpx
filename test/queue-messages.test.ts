@@ -42,6 +42,26 @@ test("parseQueueRequest rejects invalid nonInteractivePermissions value", () => 
   assert.equal(parsed, null);
 });
 
+test("parseQueueRequest preserves retry flags and rejects non-boolean values", () => {
+  const request = {
+    type: "submit_prompt",
+    requestId: "req-retry",
+    message: "hello",
+    permissionMode: "approve-reads",
+    waitForCompletion: true,
+  };
+  for (const flag of ["rejoinOnDuplicate", "recoverRequest"] as const) {
+    const parsed = parseQueueRequest({ ...request, [flag]: true });
+    assert(parsed?.type === "submit_prompt");
+    assert.equal(parsed[flag], true);
+    assert.equal(parseQueueRequest({ ...request, [flag]: "true" }), null);
+  }
+  const plain = parseQueueRequest(request);
+  assert(plain);
+  assert.equal("rejoinOnDuplicate" in plain, false);
+  assert.equal("recoverRequest" in plain, false);
+});
+
 test("parseQueueRequest rejects invalid promptRetries value", () => {
   const parsed = parseQueueRequest({
     type: "submit_prompt",

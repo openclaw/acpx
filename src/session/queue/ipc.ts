@@ -338,6 +338,7 @@ export type SubmitToQueueOwnerOptions = {
   requestId?: string;
   requireSharedRuntime?: boolean;
   rejoinOnDuplicate?: boolean;
+  recoverRequest?: boolean;
   signal?: AbortSignal;
   message: string;
   prompt?: PromptInput;
@@ -445,7 +446,9 @@ async function submitToQueueOwner(
     promptRetries: options.promptRetries ?? 0,
     waitForCompletion: options.waitForCompletion,
     ...(options.onPromptStarted ? { reportPromptStarted: true } : {}),
-    ...(options.rejoinOnDuplicate ? { rejoinOnDuplicate: true } : {}),
+    // Older owners cannot rejoin, so they receive an ordinary submission.
+    ...(options.rejoinOnDuplicate && owner.sharedRuntimeRetry ? { rejoinOnDuplicate: true } : {}),
+    ...(options.recoverRequest ? { recoverRequest: true } : {}),
     sessionOptions: options.sessionOptions,
   };
 
@@ -720,14 +723,14 @@ function assertSharedRuntimeOwner(owner: QueueOwnerRecord): void {
 
 function assertQueueOwnerCapabilities(
   owner: QueueOwnerRecord,
-  options: Pick<SubmitToQueueOwnerOptions, "requireSharedRuntime" | "rejoinOnDuplicate">,
+  options: Pick<SubmitToQueueOwnerOptions, "requireSharedRuntime" | "recoverRequest">,
 ): void {
   if (options.requireSharedRuntime) {
     assertSharedRuntimeOwner(owner);
   }
-  if (options.rejoinOnDuplicate && owner.sharedRuntimeRetry !== true) {
+  if (options.recoverRequest && owner.sharedRuntimeRetry !== true) {
     throw new QueueConnectionError(
-      "The running queue owner predates shared request-ID retry support. Wait for its idle expiry or close the session before retrying.",
+      "The running queue owner predates shared request-ID recovery, so it cannot report whether this request ran. The prompt was not submitted. Inspect the session, then submit without recoverRequest under a new requestId if it should run.",
       { detailCode: "QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED", origin: "queue", retryable: false },
     );
   }

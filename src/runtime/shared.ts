@@ -59,6 +59,17 @@ export type SharedAcpRuntimeOptions = {
   ttlMs?: number;
 };
 
+export type SharedAcpRuntimeTurnInput = AcpRuntimeTurnInput & {
+  /**
+   * Recovers an earlier submission of `requestId` instead of submitting new
+   * work: follows the turn while it is queued or active, or returns its recorded
+   * outcome. The prompt never runs again. Fails with
+   * `QUEUE_REQUEST_OUTCOME_UNKNOWN` when no record of the request remains, or
+   * `QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED` when the running owner is too old.
+   */
+  recoverRequest?: boolean;
+};
+
 const SHARED_BACKEND = "acpx-shared";
 
 function invalidOption(message: string): never {
@@ -223,7 +234,7 @@ export class SharedAcpRuntime {
     );
   }
 
-  startTurn(input: AcpRuntimeTurnInput): AcpRuntimeTurn {
+  startTurn(input: SharedAcpRuntimeTurnInput): AcpRuntimeTurn {
     this.assertOpen();
     if (
       input.mode !== "prompt" ||
@@ -286,6 +297,7 @@ export class SharedAcpRuntime {
         resumePolicy: "same-session-only",
         requireSharedRuntime: true,
         rejoinOnDuplicate: true,
+        recoverRequest: input.recoverRequest,
         signal: this.disconnect.signal,
         timeoutMs: input.timeoutMs ?? this.options.timeoutMs,
         queueOwnerArgs: [fileURLToPath(import.meta.resolve("acpx/dist/cli.js")), "__queue-owner"],
@@ -345,7 +357,7 @@ export class SharedAcpRuntime {
     };
   }
 
-  async *runTurn(input: AcpRuntimeTurnInput) {
+  async *runTurn(input: SharedAcpRuntimeTurnInput) {
     const turn = this.startTurn(input);
     yield* turn.events;
     yield legacyTerminalEventFromTurnResult(await turn.result);

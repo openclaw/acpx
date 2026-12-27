@@ -89,6 +89,8 @@ export type SessionSendOptions = {
   requestId?: string;
   requireSharedRuntime?: boolean;
   rejoinOnDuplicate?: boolean;
+  /** Only joins or replays an earlier `requestId`; never starts an owner or a turn. */
+  recoverRequest?: boolean;
   onQueueAccepted?: () => void;
   onPromptStarted?: () => void;
   /** Detaches this submitting client without cancelling the accepted prompt. */
