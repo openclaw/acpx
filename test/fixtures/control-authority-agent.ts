@@ -245,6 +245,14 @@ const app = agent()
       }
       await control("session/set_config_option", value, () => {
         if (configId === "llm") {
+          const rejection = path.join(directory, "reject-first-model.json");
+          if (value === "first-model" && existsSync(rejection)) {
+            throw new RequestError(
+              -32602,
+              "Invalid params",
+              JSON.parse(readFileSync(rejection, "utf8")),
+            );
+          }
           model = value;
           if (existsSync(path.join(directory, "parameterized-models"))) {
             effort = "low";

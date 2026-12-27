@@ -1954,6 +1954,115 @@ test("set returns an error when agent rejects unsupported session config params"
   });
 });
 
+for (const { reason, selection, save, retire, adapterData, replace, detailCode } of [
+  {
+    reason: "agent rejects",
+    selection: "mode plan",
+    save: ["set-mode", "plan"],
+    retire: "retired-plan",
+    adapterData: { modeId: "plan" },
+    replace: ["set-mode", "auto"],
+    detailCode: "SESSION_MODE_REPLAY_FAILED",
+  },
+  {
+    reason: "agent stops advertising",
+    selection: "model first-model",
+    save: ["set", "model", "first-model"],
+    retire: "parameterized-models",
+    adapterData: undefined,
+    replace: ["set", "model", "default-model"],
+    detailCode: "SESSION_MODEL_REPLAY_FAILED",
+  },
+  {
+    reason: "agent rejects with text data",
+    selection: "model first-model",
+    save: ["set", "model", "first-model"],
+    retire: "reject-first-model.json",
+    adapterData: "retired",
+    replace: ["set", "model", "default-model"],
+    detailCode: "SESSION_MODEL_REPLAY_FAILED",
+  },
+  {
+    reason: "agent rejects with its own detailCode",
+    selection: "model first-model",
+    save: ["set", "model", "first-model"],
+    retire: "reject-first-model.json",
+    adapterData: { detailCode: "ADAPTER_RETIRED", model: "first-model" },
+    replace: ["set", "model", "default-model"],
+    detailCode: "SESSION_MODEL_REPLAY_FAILED",
+  },
+]) {
+  test(`a saved ${selection} the ${reason} is named with a replacement command that works`, async () => {
+    await withTempHome(async (homeDir) => {
+      const cwd = path.join(homeDir, "workspace");
+      const markers = path.join(homeDir, "markers");
+      await fs.mkdir(cwd);
+      await fs.mkdir(markers);
+      await fs.mkdir(path.join(homeDir, ".acpx"));
+      const peer = fileURLToPath(new URL("./fixtures/control-authority-agent.js", import.meta.url));
+      await fs.writeFile(
+        path.join(homeDir, ".acpx", "config.json"),
+        JSON.stringify({
+          agents: { fixture: { argv: [process.execPath, peer, markers, "config"] } },
+        }),
+      );
+      await fs.writeFile(path.join(markers, "release-prompt"), "");
+      const invoke = (args: string[]) =>
+        runCli(["--cwd", cwd, "--timeout", "5", "--ttl", "0.01", ...args], homeDir, {
+          timeoutMs: 15_000,
+        });
+      for (const args of [
+        ["sessions", "new", "--name", "proof"],
+        ["-s", "proof", ...save],
+      ]) {
+        const result = await invoke(["fixture", ...args]);
+        assert.equal(result.code, 0, result.stderr);
+      }
+      try {
+        await fs.writeFile(path.join(markers, retire), JSON.stringify(adapterData) ?? "");
+        const text = await invoke(["fixture", "-s", "proof", "prompt", "hi"]);
+        assert.equal(text.code, 1, text.stdout + text.stderr);
+        const output = text.stdout + text.stderr;
+        assert.ok(output.includes(`Failed to replay saved session ${selection}`), output);
+        const command = [...replace.slice(0, -1), `<${selection.split(" ")[0]}>`].join(" ");
+        assert.ok(
+          output.includes(`replace it with \`acpx <agent> [-s <name>] ${command}\``),
+          output,
+        );
+
+        const json = await invoke(["--format", "json", "fixture", "-s", "proof", "prompt", "hi"]);
+        assert.equal(json.code, 1, json.stdout + json.stderr);
+        const errors = json.stdout
+          .trim()
+          .split("\n")
+          .map(
+            (line) =>
+              JSON.parse(line) as { id?: unknown; error?: { data?: Record<string, unknown> } },
+          )
+          .filter((line) => line.error);
+        assert.equal(errors.length, 1, json.stdout);
+        const [failure] = errors;
+        if (adapterData === undefined) {
+          assert.equal(failure?.id, null, json.stdout);
+          assert.equal(failure?.error?.data?.detailCode, detailCode, json.stdout);
+          assert.equal(failure?.error?.data?.acpxCode, "RUNTIME", json.stdout);
+        } else {
+          assert.notEqual(failure?.id, null, json.stdout);
+          assert.deepEqual(failure?.error?.data, adapterData);
+        }
+
+        const replaced = await invoke(["fixture", "-s", "proof", ...replace]);
+        assert.equal(replaced.code, 0, replaced.stdout + replaced.stderr);
+        const after = await invoke(["fixture", "-s", "proof", "prompt", "hi"]);
+        assert.equal(after.code, 0, after.stdout + after.stderr);
+      } finally {
+        const closed = await invoke(["fixture", "sessions", "close", "proof"]);
+        assert.equal(closed.code, 0, closed.stderr);
+      }
+    });
+  });
+}
+
 test("a saved config selection the agent rejects on replay names the selection and its replacement", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");

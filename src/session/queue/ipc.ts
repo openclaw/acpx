@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
-import { QueueConnectionError, QueueProtocolError } from "../../errors.js";
+import {
+  isPreferenceReplayDetailCode,
+  QueueConnectionError,
+  QueueProtocolError,
+} from "../../errors.js";
 import type {
   AcpClientOptions,
   NonInteractivePermissionPolicy,
@@ -137,8 +141,11 @@ function emitQueueOwnerError(
   message: Extract<QueueOwnerMessage, { type: "error" }>,
 ): QueueConnectionError {
   notifyObserver(() => formatter.setContext({ sessionId }));
-  const queueErrorAlreadyEmitted = policy?.queueErrorAlreadyEmitted ?? true;
-  const shouldEmitInFormatter = message.outputAlreadyEmitted !== true || !queueErrorAlreadyEmitted;
+  const queueErrorAlreadyEmitted = policy?.queueErrorAlreadyEmitted !== false;
+  const shouldEmitInFormatter =
+    message.outputAlreadyEmitted !== true ||
+    !queueErrorAlreadyEmitted ||
+    (policy?.renderReplayHints === true && isPreferenceReplayDetailCode(message.detailCode));
   if (shouldEmitInFormatter) {
     notifyObserver(() =>
       formatter.onError({
