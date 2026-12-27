@@ -386,6 +386,53 @@ test("resolveGlobalFlags rejects conflicting permission policy aliases", () => {
   );
 });
 
+test("resolveGlobalFlags rejects blank permission policy options and preserves non-blank spacing", () => {
+  const omitted = resolveGlobalFlags(
+    commandWithOptions({ permissionPolicy: 42, policy: false }),
+    config(),
+  );
+  assert.equal(omitted.permissionPolicy, undefined);
+
+  assert.equal(
+    resolveGlobalFlags(commandWithOptions({ permissionPolicy: " policy.json " }), config())
+      .permissionPolicy,
+    " policy.json ",
+  );
+  assert.equal(
+    resolveGlobalFlags(commandWithOptions({ policy: " policy.json " }), config()).permissionPolicy,
+    " policy.json ",
+  );
+  assert.equal(
+    resolveGlobalFlags(
+      commandWithOptions({
+        permissionPolicy: '{"defaultAction":"deny"}',
+        policy: '{"defaultAction":"deny"}',
+      }),
+      config(),
+    ).permissionPolicy,
+    '{"defaultAction":"deny"}',
+  );
+
+  for (const options of [
+    { permissionPolicy: "" },
+    { permissionPolicy: "   " },
+    { permissionPolicy: " \t\n " },
+    { policy: "" },
+    { policy: "   " },
+    { policy: " \t\n " },
+    { permissionPolicy: "", policy: "" },
+    { permissionPolicy: '{"defaultAction":"deny"}', policy: "   " },
+    { permissionPolicy: "   ", policy: '{"defaultAction":"deny"}' },
+  ]) {
+    assert.throws(
+      () => resolveGlobalFlags(commandWithOptions(options), config()),
+      (error: unknown) =>
+        error instanceof InvalidArgumentError &&
+        error.message === "Permission policy must not be empty",
+    );
+  }
+});
+
 test("resolveGlobalFlags rejects invalid json-strict combinations", () => {
   assert.throws(
     () => resolveGlobalFlags(commandWithOptions({ jsonStrict: true, format: "text" }), config()),
@@ -522,6 +569,25 @@ test("global flag registration validates option parsers at parse time", () => {
   assert.throws(
     () => parseCommand(addGlobalFlags(new Command()), ["--append-system-prompt", ""]),
     /Append system prompt must not be empty/,
+  );
+
+  for (const flag of ["--permission-policy", "--policy"]) {
+    for (const blank of ["", "   ", " \t\n "]) {
+      assert.throws(
+        () => parseCommand(addGlobalFlags(new Command()), [flag, blank]),
+        /Permission policy must not be empty/,
+      );
+    }
+  }
+
+  assert.equal(
+    parseCommand(addGlobalFlags(new Command()), ["--permission-policy", " policy.json "]).opts()
+      .permissionPolicy,
+    " policy.json ",
+  );
+  assert.equal(
+    parseCommand(addGlobalFlags(new Command()), ["--policy", " policy.json "]).opts().policy,
+    " policy.json ",
   );
 });
 

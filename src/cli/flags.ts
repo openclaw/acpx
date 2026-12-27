@@ -385,8 +385,9 @@ export function addGlobalFlags(command: Command): Command {
     .option(
       "--permission-policy <json-or-file>",
       "Permission policy JSON or path (autoApprove, autoDeny, escalate, defaultAction)",
+      parsePermissionPolicyValue,
     )
-    .option("--policy <json-or-file>", "Alias for --permission-policy")
+    .option("--policy <json-or-file>", "Alias for --permission-policy", parsePermissionPolicyValue)
     .option("--format <fmt>", "Output format: text, json, quiet", parseOutputFormat)
     .option("--suppress-reads", "Suppress raw read-file contents in output")
     .option("--model <id>", "Agent model id")
@@ -576,9 +577,18 @@ function resolveNonInteractivePermissions(
     : parseNonInteractivePermissionPolicy(value);
 }
 
+function parsePermissionPolicyValue(value: string): string {
+  return parseNonBlankValue("Permission policy", value);
+}
+
+function parseOptionalPermissionPolicy(value: unknown): string | undefined {
+  const policy = stringOption(value);
+  return policy === undefined ? undefined : parsePermissionPolicyValue(policy);
+}
+
 function resolvePermissionPolicyOption(opts: Record<string, unknown>): string | undefined {
-  const primary = stringOption(opts.permissionPolicy);
-  const alias = stringOption(opts.policy);
+  const primary = parseOptionalPermissionPolicy(opts.permissionPolicy);
+  const alias = parseOptionalPermissionPolicy(opts.policy);
   if (primary !== undefined && alias !== undefined && primary !== alias) {
     throw new InvalidArgumentError(
       "Use only one permission policy flag: --permission-policy or --policy",
