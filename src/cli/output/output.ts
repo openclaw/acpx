@@ -14,6 +14,7 @@ import {
   parsePromptStopReason,
   parsePermissionNotice,
 } from "../../acp/jsonrpc.js";
+import { isPreferenceReplayDetailCode } from "../../errors.js";
 import { compactionSummaryText } from "../../prompt-content.js";
 import type {
   AcpJsonRpcMessage,
@@ -316,8 +317,9 @@ export function getTextErrorRemediationHints(params: RenderableOutputError): str
     return [renderAuthRequiredHint(params)];
   }
 
-  if (params.detailCode === "SESSION_CONFIG_OPTION_REPLAY_FAILED") {
-    return [CONFIG_REPLAY_HINT, ...textErrorRuleHints(params, lowerMessage)];
+  const replayCommand = REPLAY_REPLACEMENT_COMMANDS.get(params.detailCode);
+  if (replayCommand) {
+    return [renderReplayHint(replayCommand), ...textErrorRuleHints(params, lowerMessage)];
   }
 
   if (params.code === "TIMEOUT") {
@@ -337,8 +339,15 @@ function textErrorRuleHints(params: RenderableOutputError, lowerMessage: string)
   return matchingTextErrorRule(params, lowerMessage)?.hints ?? [];
 }
 
-const CONFIG_REPLAY_HINT =
-  "hint: if the agent no longer accepts the saved value, replace it with `acpx <agent> [-s <name>] set <key> <value>` using an advertised value; no command clears one saved selection, so start a fresh session with `acpx <agent> sessions new [--name <name>]` to drop it.";
+const REPLAY_REPLACEMENT_COMMANDS = new Map<string | undefined, string>([
+  ["SESSION_MODE_REPLAY_FAILED", "set-mode <mode>"],
+  ["SESSION_MODEL_REPLAY_FAILED", "set model <model>"],
+  ["SESSION_CONFIG_OPTION_REPLAY_FAILED", "set <key> <value>"],
+]);
+
+function renderReplayHint(command: string): string {
+  return `hint: if the agent no longer accepts the saved value, replace it with \`acpx <agent> [-s <name>] ${command}\` using an advertised value; no command clears one saved selection, so start a fresh session with \`acpx <agent> sessions new [--name <name>]\` to drop it.`;
+}
 
 type TextErrorHintRule = {
   matches: (params: RenderableOutputError, lowerMessage: string) => boolean;
@@ -1410,7 +1419,7 @@ class QuietOutputFormatter implements OutputFormatter {
 function renderedErrorMessage(
   params: Pick<RenderableOutputError, "message" | "acp" | "detailCode">,
 ): string {
-  if (params.detailCode === "SESSION_CONFIG_OPTION_REPLAY_FAILED") {
+  if (isPreferenceReplayDetailCode(params.detailCode)) {
     return params.message;
   }
   return preferredAcpErrorDetails(params.acp?.data) ?? params.message;

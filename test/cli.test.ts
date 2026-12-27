@@ -1954,6 +1954,78 @@ test("set returns an error when agent rejects unsupported session config params"
   });
 });
 
+for (const { selection, save, retire, replace, detailCode } of [
+  {
+    selection: "mode plan",
+    save: ["set-mode", "plan"],
+    retire: "retired-plan",
+    replace: ["set-mode", "auto"],
+    detailCode: "SESSION_MODE_REPLAY_FAILED",
+  },
+  {
+    selection: "model first-model",
+    save: ["set", "model", "first-model"],
+    retire: "parameterized-models",
+    replace: ["set", "model", "default-model"],
+    detailCode: "SESSION_MODEL_REPLAY_FAILED",
+  },
+]) {
+  test(`a saved ${selection} the agent stops offering is named with a replacement command that works`, async () => {
+    await withTempHome(async (homeDir) => {
+      const cwd = path.join(homeDir, "workspace");
+      const markers = path.join(homeDir, "markers");
+      await fs.mkdir(cwd);
+      await fs.mkdir(markers);
+      await fs.mkdir(path.join(homeDir, ".acpx"));
+      const peer = fileURLToPath(new URL("./fixtures/control-authority-agent.js", import.meta.url));
+      await fs.writeFile(
+        path.join(homeDir, ".acpx", "config.json"),
+        JSON.stringify({
+          agents: { fixture: { argv: [process.execPath, peer, markers, "config"] } },
+        }),
+      );
+      await fs.writeFile(path.join(markers, "release-prompt"), "");
+      const invoke = (args: string[]) =>
+        runCli(["--cwd", cwd, "--timeout", "5", "--ttl", "0.01", ...args], homeDir, {
+          timeoutMs: 15_000,
+        });
+      for (const args of [["sessions", "new"], save]) {
+        const result = await invoke(["fixture", ...args]);
+        assert.equal(result.code, 0, result.stderr);
+      }
+      try {
+        await fs.writeFile(path.join(markers, retire), "");
+        const text = await invoke(["fixture", "prompt", "hi"]);
+        assert.equal(text.code, 1, text.stdout + text.stderr);
+        const output = text.stdout + text.stderr;
+        assert.ok(output.includes(`Failed to replay saved session ${selection}`), output);
+        const command = [...replace.slice(0, -1), `<${selection.split(" ")[0]}>`].join(" ");
+        assert.ok(
+          output.includes(`replace it with \`acpx <agent> [-s <name>] ${command}\``),
+          output,
+        );
+
+        const json = await invoke(["--format", "json", "fixture", "prompt", "hi"]);
+        assert.equal(json.code, 1, json.stdout + json.stderr);
+        const replayErrors = json.stdout
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as { error?: { data?: { detailCode?: string } } })
+          .filter((line) => line.error?.data?.detailCode === detailCode);
+        assert.equal(replayErrors.length, 1, json.stdout);
+
+        const replaced = await invoke(["fixture", ...replace]);
+        assert.equal(replaced.code, 0, replaced.stdout + replaced.stderr);
+        const after = await invoke(["fixture", "prompt", "hi"]);
+        assert.equal(after.code, 0, after.stdout + after.stderr);
+      } finally {
+        const closed = await invoke(["fixture", "sessions", "close"]);
+        assert.equal(closed.code, 0, closed.stderr);
+      }
+    });
+  });
+}
+
 test("a saved config selection the agent rejects on replay names the selection and its replacement", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");

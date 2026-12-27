@@ -15,7 +15,7 @@ import {
   withInterrupt,
   withTimeout,
 } from "../../async-control.js";
-import { AcpxOperationalError } from "../../errors.js";
+import { AcpxOperationalError, isPreferenceReplayDetailCode } from "../../errors.js";
 export { InterruptedError, TimeoutError } from "../../async-control.js";
 import { formatPerfMetric, measurePerf, startPerfTimer } from "../../perf-metrics.js";
 import { textPrompt } from "../../prompt-content.js";
@@ -169,7 +169,7 @@ function markOutputAlreadyEmitted(error: unknown, outputAlreadyEmitted: boolean)
   }
   (error as { outputAlreadyEmitted?: boolean }).outputAlreadyEmitted =
     outputAlreadyEmitted &&
-    (error as { detailCode?: unknown }).detailCode !== "SESSION_CONFIG_OPTION_REPLAY_FAILED";
+    !isPreferenceReplayDetailCode((error as { detailCode?: unknown }).detailCode);
 }
 
 async function runWithOptionalInterrupt<T>(options: {
