@@ -126,7 +126,42 @@ test("isRetryablePromptError returns false for auth message in -32603 error", ()
   assert.equal(
     isRetryablePromptError({
       code: -32603,
+      message: "Re-authentication required",
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Re-auth required",
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Re-authorization required",
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Re-login required",
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
       message: "Authentication required: no credentials were supplied",
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Re-authentication required: no credentials were supplied",
     }),
     false,
   );
@@ -261,6 +296,87 @@ test("isRetryablePromptError keeps transient -32603 retryable when auth is negat
     isRetryablePromptError({
       code: -32603,
       message: "No authentication required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: {
+        message: "No re-authentication required",
+        details: "upstream HTTP 503",
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "No re-authentication required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Re-authentication not required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "No re-auth required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "No re-authorization required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "No re-login required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "No further re-authentication required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "re-authentication required: false",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "re-authentication required: no, upstream 503",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "re-auth required: false; upstream HTTP 503",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "no-re-authentication required",
     }),
     true,
   );

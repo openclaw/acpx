@@ -96,7 +96,7 @@ function hasAuthRequiredData(data: Record<string, unknown>): boolean {
 }
 
 const AFFIRMATIVE_AUTH_REQUIRED_PATTERN =
-  /(?<!\b(?:no|not|never|without)\s+(?:\w+\s+)?)(?<!\b(?:no|non)-)\b(?:(?:o|re-?)?auth|(?:re-?)?authentication|authorization|credentials?|token|login)\s+required\b(?!\s*[:=]\s*(?:false|no|none|0|disabled|off)[ \t]*(?:[,;.)\]}\r\n]|$))/i;
+  /(?<!\b(?:no|not|never|without)\s+(?:\w+(?:-\w+)*\s+)?)(?<![\w-])(?:(?:re-?)?(?:auth|authentication|authorization|credentials?|token|login)|oauth)\s+required\b(?!\s*[:=]\s*(?:false|no|none|0|disabled|off)[ \t]*(?:[,;.)\]}\r\n]|$))/i;
 
 const MISSING_SESSION_MESSAGE_PATTERN =
   /\b(?:session\s+(?:not\s+found|does\s+not\s+exist|["'a-z0-9_.:-]+\s+(?:not\s+found|does\s+not\s+exist))|unknown\s+session|no\s+such\s+session|invalid\s+session\s+identifier)\b/i;
