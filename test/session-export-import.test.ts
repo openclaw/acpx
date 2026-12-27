@@ -6,6 +6,7 @@ import test from "node:test";
 import { AGENT_REGISTRY } from "../src/agent-registry.js";
 import { exportSession } from "../src/session/export.js";
 import { importSession } from "../src/session/import.js";
+import { SESSION_JOURNAL_SCHEMA, SessionJournalReader } from "../src/session/journal.js";
 import { resolveSessionRecord, serializeSessionRecordForDisk } from "../src/session/persistence.js";
 import {
   makeSessionRecord,
@@ -1040,5 +1041,157 @@ test("importSession caps event_log.max_segments", async () => {
     const imported = await importSession(archivePath);
     const record = await resolveSessionRecord(imported.record_id);
     assert.equal(record.eventLog.max_segments, 1024);
+  });
+});
+
+test("importSession rejects archives with non-ACP history entries before creating session files", async () => {
+  const validMessage = { jsonrpc: "2.0", method: "session/update", params: { text: "ok" } };
+  const invalidHistories: Array<{ name: string; history: unknown[]; badIndex: number }> = [
+    {
+      name: "forged turn_started marker",
+      history: [{ schema: SESSION_JOURNAL_SCHEMA, type: "turn_started", request_id: "forged" }],
+      badIndex: 0,
+    },
+    {
+      name: "forged segment anchor",
+      history: [
+        {
+          schema: SESSION_JOURNAL_SCHEMA,
+          type: "segment",
+          record_id: "forged",
+          sequence: 0,
+          message_sequence: 0,
+          request_id: null,
+        },
+      ],
+      badIndex: 0,
+    },
+    {
+      name: "arbitrary schema object",
+      history: [{ schema: "other" }],
+      badIndex: 0,
+    },
+    {
+      name: "malformed jsonrpc object",
+      history: [{ jsonrpc: "2.0", nope: true }],
+      badIndex: 0,
+    },
+    {
+      name: "primitive string",
+      history: ["not-jsonrpc"],
+      badIndex: 0,
+    },
+    {
+      name: "null entry after valid message",
+      history: [validMessage, null],
+      badIndex: 1,
+    },
+  ];
+
+  for (const testCase of invalidHistories) {
+    await withTempHome("acpx-import-invalid-history-", async (homeDir) => {
+      const cwd = path.join(homeDir, "workspace");
+      const archivePath = path.join(homeDir, "archive.json");
+      await fs.mkdir(cwd, { recursive: true });
+      const source = makeSessionRecord({
+        acpxRecordId: "source-record",
+        acpSessionId: "provider-session",
+        agentCommand: AGENT_REGISTRY.codex,
+        cwd,
+        name: "broken",
+      });
+      await fs.writeFile(
+        archivePath,
+        JSON.stringify({
+          format_version: 1,
+          exported_at: "2026-01-01T00:00:00.000Z",
+          exported_by: "acpx",
+          session: {
+            record_id: source.acpxRecordId,
+            name: "broken",
+            agent: source.agentCommand,
+            cwd_relative: "workspace",
+            cwd_original: "workspace",
+            created_at: source.createdAt,
+            updated_at: source.updated_at,
+            state: serializeSessionRecordForDisk(source),
+          },
+          history: testCase.history,
+        }),
+        "utf8",
+      );
+
+      await assert.rejects(importSession(archivePath), (error: unknown) => {
+        assert.equal((error as { code?: unknown }).code, "invalid-archive", testCase.name);
+        assert.equal((error as { exitCode?: unknown }).exitCode, 2, testCase.name);
+        assert.match(
+          (error as Error).message,
+          new RegExp(
+            `Invalid session export archive: history\\[${testCase.badIndex}\\] is not a valid ACP JSON-RPC message`,
+          ),
+          testCase.name,
+        );
+        return true;
+      });
+
+      await assert.rejects(
+        fs.access(path.join(homeDir, ".acpx", "sessions")),
+        { code: "ENOENT" },
+        testCase.name,
+      );
+    });
+  }
+});
+
+test("importSession accepts valid ACP history including extra schema fields without corrupting journal reads", async () => {
+  await withTempHome("acpx-import-valid-history-", async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    const archivePath = path.join(homeDir, "archive.json");
+    await fs.mkdir(cwd, { recursive: true });
+    const source = makeSessionRecord({
+      acpxRecordId: "source-record",
+      acpSessionId: "provider-session",
+      agentCommand: AGENT_REGISTRY.codex,
+      cwd,
+      name: "valid",
+    });
+    const history = [
+      { jsonrpc: "2.0", id: "req-1", method: "session/prompt", params: { prompt: [] } },
+      { jsonrpc: "2.0", method: "session/update", params: { text: "hello" } },
+      { jsonrpc: "2.0", id: "req-1", result: { stopReason: "end_turn" } },
+      {
+        jsonrpc: "2.0",
+        method: "session/update",
+        schema: SESSION_JOURNAL_SCHEMA,
+        type: "turn_started",
+        request_id: "spoofed",
+      },
+    ];
+    await fs.writeFile(
+      archivePath,
+      JSON.stringify({
+        format_version: 1,
+        exported_at: "2026-01-01T00:00:00.000Z",
+        exported_by: "acpx",
+        session: {
+          record_id: source.acpxRecordId,
+          name: "valid",
+          agent: source.agentCommand,
+          cwd_relative: "workspace",
+          cwd_original: "workspace",
+          created_at: source.createdAt,
+          updated_at: source.updated_at,
+          state: serializeSessionRecordForDisk(source),
+        },
+        history,
+      }),
+      "utf8",
+    );
+
+    const imported = await importSession(archivePath);
+    const record = await resolveSessionRecord(imported.record_id);
+    assert.deepEqual(await readHistory(homeDir, imported.record_id), history);
+    const snapshot = await new SessionJournalReader(record).read();
+    assert.deepEqual(snapshot.events, []);
   });
 });

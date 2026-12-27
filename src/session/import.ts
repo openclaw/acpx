@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { z, ZodError } from "zod";
 import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
+import { isAcpJsonRpcMessage } from "../acp/jsonrpc.js";
 import { AcpxOperationalError, fileReadError } from "../errors.js";
 import { writePrivateFile } from "../state-files.js";
 import type { AcpJsonRpcMessage, SessionRecord } from "../types.js";
@@ -44,7 +45,9 @@ const exportedSessionSchema = z.object({
   history: z.array(z.unknown()),
 });
 
-type ParsedExportedSession = z.infer<typeof exportedSessionSchema>;
+type ParsedExportedSession = Omit<z.infer<typeof exportedSessionSchema>, "history"> & {
+  history: AcpJsonRpcMessage[];
+};
 
 export type ImportSessionOptions = {
   name?: string;
@@ -93,12 +96,28 @@ function assertSupportedFormatVersion(parsed: unknown): void {
   }
 }
 
+function parseImportedHistory(entries: unknown[]): AcpJsonRpcMessage[] {
+  const history: AcpJsonRpcMessage[] = [];
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (!isAcpJsonRpcMessage(entry)) {
+      throw importError(
+        `Invalid session export archive: history[${index}] is not a valid ACP JSON-RPC message`,
+        "invalid-archive",
+      );
+    }
+    history.push(entry);
+  }
+  return history;
+}
+
 function parseArchive(raw: string): ParsedExportedSession {
   const parsed = parseArchiveJson(raw);
   assertSupportedFormatVersion(parsed);
 
+  let archive: z.infer<typeof exportedSessionSchema>;
   try {
-    return exportedSessionSchema.parse(parsed);
+    archive = exportedSessionSchema.parse(parsed);
   } catch (error) {
     if (error instanceof ZodError) {
       throw importError(
@@ -108,6 +127,11 @@ function parseArchive(raw: string): ParsedExportedSession {
     }
     throw error;
   }
+
+  return {
+    ...archive,
+    history: parseImportedHistory(archive.history),
+  };
 }
 
 async function generateRecordId(sessionsDir: string): Promise<string> {
@@ -351,10 +375,9 @@ export async function importSession(
   await assertProviderSessionAvailable(newRecord);
 
   if (parsed.history.length > 0) {
-    const history = parsed.history as AcpJsonRpcMessage[];
     await writePrivateFile(
       sessionEventActivePath(newRecordId),
-      `${history.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+      `${parsed.history.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
     );
   }
 
