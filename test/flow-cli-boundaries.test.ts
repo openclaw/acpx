@@ -144,6 +144,32 @@ test("flow run rejects empty input arguments instead of running with default inp
   });
 });
 
+test("flow run --json-strict writes nothing to stderr while loading flow modules", async () => {
+  await withTempHome("acpx-flow-strict-", async (home) => {
+    for (const extension of ["mjs", "cjs", "ts", "mts", "cts"]) {
+      const entry = path.join(home, `entry.${extension}`);
+      await fs.writeFile(
+        entry,
+        extension === "cjs" || extension === "cts"
+          ? 'const {defineFlow, compute} = require("acpx/flows"); module.exports = defineFlow({name:"strict",startAt:"a",nodes:{a:compute({run: () => "ok"})},edges:[]});'
+          : 'import {defineFlow, compute} from "acpx/flows"; export default defineFlow({name:"strict",startAt:"a",nodes:{a:compute({run: () => "ok"})},edges:[]});',
+      );
+      const result = spawnSync(
+        process.execPath,
+        [CLI, "--format", "json", "--json-strict", "flow", "run", entry],
+        {
+          cwd: home,
+          encoding: "utf8",
+          timeout: 15_000,
+          env: { ...process.env, HOME: home, USERPROFILE: home },
+        },
+      );
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      assert.equal(result.stderr, "", extension);
+    }
+  });
+});
+
 test("flow run names a missing or non-file flow path instead of a module loader error", async () => {
   await withTempHome("acpx-flow-path-", async (home) => {
     await fs.mkdir(path.join(home, "dir.ts"));

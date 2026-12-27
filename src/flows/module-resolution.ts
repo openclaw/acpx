@@ -1,4 +1,4 @@
-import Module, { register } from "node:module";
+import Module, * as nodeModule from "node:module";
 import { fileURLToPath } from "node:url";
 
 type ResolveFilename = (
@@ -24,7 +24,19 @@ export function installFlowRuntimeResolution(runtimeUrl: string): void {
       return nextResolve(specifier === "acpx/flows" ? runtimeUrl : specifier, context);
     }
   `;
-  register(`data:text/javascript,${encodeURIComponent(hook)}`, { data: { runtimeUrl } });
+  // Node 26 deprecates module.register(); Node 22.13 and 22.14 predate module.registerHooks().
+  if (typeof nodeModule.registerHooks === "function") {
+    nodeModule.registerHooks({
+      resolve: (specifier, context, nextResolve) =>
+        specifier === "acpx/flows"
+          ? { url: runtimeUrl, shortCircuit: true }
+          : nextResolve(specifier, context),
+    });
+  } else {
+    nodeModule.register(`data:text/javascript,${encodeURIComponent(hook)}`, {
+      data: { runtimeUrl },
+    });
+  }
   // Node 22.13 supports ESM hooks but predates synchronous CommonJS hooks.
   const resolve = moduleResolver[resolveFilenameKey];
   const runtimePath = fileURLToPath(runtimeUrl);
