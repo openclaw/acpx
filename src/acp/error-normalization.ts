@@ -53,8 +53,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
-function isAuthRequiredMessage(value: string | undefined): boolean {
-  if (!value) {
+function isAuthRequiredMessage(value: unknown): boolean {
+  if (typeof value !== "string" || value.length === 0) {
     return false;
   }
   const normalized = value.toLowerCase();
@@ -91,6 +91,23 @@ function isAcpAuthRequiredPayload(acp: OutputErrorAcpPayload | undefined): boole
 function hasAuthRequiredData(data: Record<string, unknown>): boolean {
   return (
     data.authRequired === true || hasNonEmptyString(data.methodId) || hasNonEmptyArray(data.methods)
+  );
+}
+
+function isAuthRequiredAcpContent(acp: OutputErrorAcpPayload): boolean {
+  if (isAuthRequiredMessage(acp.message) || isAuthRequiredMessage(acp.data)) {
+    return true;
+  }
+
+  const data = asRecord(acp.data);
+  if (!data) {
+    return false;
+  }
+
+  return (
+    data.authRequired === true ||
+    isAuthRequiredMessage(data.message) ||
+    isAuthRequiredMessage(data.details)
   );
 }
 
@@ -237,13 +254,15 @@ function resolveDetailCode(
  * invalid params, timeout, permission) return false.
  */
 export function isRetryablePromptError(error: unknown): boolean {
-  if (isNonRetryablePromptError(error)) {
+  const meta = readOutputErrorMeta(error);
+  if (isNonRetryablePromptError(error, meta)) {
     return false;
   }
 
-  const acp = extractAcpError(error);
-  if (!acp) {
-    // Non-ACP errors (e.g. process crash) are not retried at the prompt level.
+  const acp = meta.acp ?? extractAcpError(error);
+  if (!acp || isNonRetryableAcpPayload(acp)) {
+    // Non-ACP errors (e.g. process crash) and non-recoverable ACP payloads
+    // are not retried at the prompt level.
     return false;
   }
 
@@ -252,13 +271,39 @@ export function isRetryablePromptError(error: unknown): boolean {
   return acp.code === -32603 || acp.code === -32700;
 }
 
-function isNonRetryablePromptError(error: unknown): boolean {
+function isNonRetryableAcpPayload(acp: OutputErrorAcpPayload): boolean {
+  return isAuthRequiredAcpContent(acp) || isAcpResourceNotFoundError(acp);
+}
+
+function isAuthRequiredError(error: unknown, meta: ErrorMeta): boolean {
+  return (
+    error instanceof AuthPolicyError ||
+    meta.detailCode === "AUTH_REQUIRED" ||
+    isAuthRequiredMessage(asRecord(error)?.message)
+  );
+}
+
+function isNonRetryableSessionError(error: unknown): boolean {
+  return (
+    error instanceof SessionResolutionError ||
+    isNoSessionLike(error) ||
+    isAcpResourceNotFoundError(error)
+  );
+}
+
+function isNonRetryableErrorKind(error: unknown): boolean {
   return (
     error instanceof PermissionDeniedError ||
     error instanceof PermissionPromptUnavailableError ||
     isTimeoutLike(error) ||
-    isNoSessionLike(error) ||
+    isNonRetryableSessionError(error) ||
     isUsageLike(error)
+  );
+}
+
+function isNonRetryablePromptError(error: unknown, meta: ErrorMeta): boolean {
+  return (
+    meta.retryable === false || isAuthRequiredError(error, meta) || isNonRetryableErrorKind(error)
   );
 }
 

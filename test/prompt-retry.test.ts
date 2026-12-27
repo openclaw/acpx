@@ -1,13 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isRetryablePromptError } from "../src/acp/error-normalization.js";
-import { PermissionDeniedError, PermissionPromptUnavailableError } from "../src/errors.js";
+import {
+  AuthPolicyError,
+  PermissionDeniedError,
+  PermissionPromptUnavailableError,
+  SessionResolutionError,
+} from "../src/errors.js";
 
 // --- isRetryablePromptError ---
 
 test("isRetryablePromptError returns true for ACP internal error (-32603)", () => {
   const error = { code: -32603, message: "Internal error" };
   assert.equal(isRetryablePromptError(error), true);
+});
+
+test("isRetryablePromptError returns true for transient upstream -32603 error", () => {
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error: upstream 503",
+      data: { details: "upstream 503", authRequired: false },
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: { methodId: "session/prompt", details: "upstream 503" },
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: { methods: ["POST"] },
+    }),
+    true,
+  );
 });
 
 test("isRetryablePromptError returns true for ACP parse error (-32700)", () => {
@@ -53,6 +85,25 @@ test("isRetryablePromptError returns false for PermissionPromptUnavailableError"
   assert.equal(isRetryablePromptError(new PermissionPromptUnavailableError()), false);
 });
 
+test("isRetryablePromptError returns false for AuthPolicyError", () => {
+  assert.equal(isRetryablePromptError(new AuthPolicyError("missing credentials")), false);
+  assert.equal(
+    isRetryablePromptError(
+      new AuthPolicyError("missing credentials", {
+        acp: { code: -32603, message: "Internal error" },
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      detailCode: "AUTH_REQUIRED",
+      acp: { code: -32603, message: "Internal error" },
+    }),
+    false,
+  );
+});
+
 test("isRetryablePromptError returns false for TimeoutError", () => {
   const error = new Error("timeout");
   error.name = "TimeoutError";
@@ -69,6 +120,126 @@ test("isRetryablePromptError returns false for null/undefined", () => {
 });
 
 test("isRetryablePromptError returns false for auth message in -32603 error", () => {
-  const error = { code: -32000, message: "auth required" };
-  assert.equal(isRetryablePromptError(error), false);
+  assert.equal(isRetryablePromptError({ code: -32603, message: "auth required" }), false);
+  assert.equal(isRetryablePromptError({ code: -32603, message: "Authentication required" }), false);
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: { message: "Authentication required" },
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: { details: "Login required" },
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: "Token required",
+    }),
+    false,
+  );
+  const wrapped = Object.assign(new Error("Authentication required"), {
+    error: { code: -32603, message: "Internal error" },
+  });
+  assert.equal(isRetryablePromptError(wrapped), false);
+});
+
+test("isRetryablePromptError returns false for authRequired flag in -32603 error", () => {
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: { authRequired: true },
+    }),
+    false,
+  );
+});
+
+test("isRetryablePromptError returns false for missing-session errors in -32603", () => {
+  assert.equal(isRetryablePromptError({ code: -32603, message: "Session not found" }), false);
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: { message: 'Session "abc" not found' },
+    }),
+    false,
+  );
+  const wrapped = Object.assign(new Error("prompt failed"), {
+    error: { code: -32603, message: "Unknown session" },
+  });
+  assert.equal(isRetryablePromptError(wrapped), false);
+});
+
+test("isRetryablePromptError returns false for SessionResolutionError wrapping -32603", () => {
+  assert.equal(
+    isRetryablePromptError(
+      new SessionResolutionError('No named session "plain" for cwd /work and agent codex', {
+        cause: { code: -32603, message: "Session not found" },
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError(
+      new SessionResolutionError('No named session "plain" for cwd /work and agent codex', {
+        acp: { code: -32603, message: "Internal error" },
+      }),
+    ),
+    false,
+  );
+});
+
+test("isRetryablePromptError honors meta.acp precedence over nested error payload", () => {
+  assert.equal(
+    isRetryablePromptError({
+      error: { code: -32603, message: "Internal error" },
+      acp: { code: -32000, message: "Failed", data: { methodId: "token" } },
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      error: { code: -32603, message: "Internal error" },
+      acp: { code: -32603, message: "Internal error", data: { details: "Session not found" } },
+    }),
+    false,
+  );
+});
+
+test("isRetryablePromptError returns false when retryable metadata is false", () => {
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      retryable: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError(
+      Object.assign(new Error("prompt failed"), {
+        retryable: false,
+        acp: { code: -32603, message: "Internal error" },
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError(
+      Object.assign(new Error("prompt failed"), {
+        retryable: false,
+        error: { code: -32603, message: "Internal error" },
+      }),
+    ),
+    false,
+  );
 });
