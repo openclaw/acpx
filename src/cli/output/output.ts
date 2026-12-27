@@ -1046,7 +1046,9 @@ class TextOutputFormatter implements OutputFormatter {
   onError(params: RenderableOutputError): void {
     this.flushThoughtBuffer();
     this.beginSection();
-    const message = renderedErrorMessage(params);
+    const message = isPreferenceReplayDetailCode(params.detailCode)
+      ? params.message
+      : renderedErrorMessage(params);
     this.writeLine(this.formatAnsi(`[error] ${params.code}: ${message}`, "31"));
     for (const hint of getTextErrorRemediationHints(params)) {
       this.writeLine(this.dim(hint));
@@ -1419,7 +1421,7 @@ class QuietOutputFormatter implements OutputFormatter {
 function renderedErrorMessage(
   params: Pick<RenderableOutputError, "message" | "acp" | "detailCode">,
 ): string {
-  if (isPreferenceReplayDetailCode(params.detailCode)) {
+  if (params.detailCode === "SESSION_CONFIG_OPTION_REPLAY_FAILED") {
     return params.message;
   }
   return preferredAcpErrorDetails(params.acp?.data) ?? params.message;

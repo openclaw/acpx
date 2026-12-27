@@ -200,6 +200,7 @@ export type OutputPolicy = {
 };
 
 export type OutputErrorEmissionPolicy = {
+  renderReplayHints?: boolean;
   queueErrorAlreadyEmitted: boolean;
 };
 

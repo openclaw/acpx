@@ -583,7 +583,7 @@ test("text and quiet formatters prefer nonempty ACP details then provider messag
   }
 });
 
-test("saved selection replay failures render the acpx message instead of the agent's details", () => {
+test("text replay failures name the selection while quiet mode preserves adapter details", () => {
   for (const [detailCode, message] of [
     [
       "SESSION_CONFIG_OPTION_REPLAY_FAILED",
@@ -607,7 +607,14 @@ test("saved selection replay failures render the acpx message instead of the age
         message,
         acp: { code: -32603, message: "Internal error", data: { details: "Invalid params" } },
       });
-      assert.ok(writer.toString().includes(message), `${format}: ${writer.toString()}`);
+      const expected =
+        format === "quiet" && detailCode !== "SESSION_CONFIG_OPTION_REPLAY_FAILED"
+          ? "Invalid params"
+          : message;
+      if (expected !== message) {
+        assert.ok(!writer.toString().includes(message));
+      }
+      assert.ok(writer.toString().includes(expected), `${format}: ${writer.toString()}`);
     }
   }
 });

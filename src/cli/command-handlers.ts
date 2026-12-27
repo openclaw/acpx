@@ -318,6 +318,7 @@ export async function handlePrompt(
       outputFormatter,
       errorEmissionPolicy: {
         queueErrorAlreadyEmitted: outputPolicy.queueErrorAlreadyEmitted,
+        renderReplayHints: outputPolicy.format === "text",
       },
       suppressSdkConsoleErrors: outputPolicy.suppressSdkConsoleErrors,
       ttlMs: globalFlags.ttl,

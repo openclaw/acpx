@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- CLI: when an agent rejects a saved mode or model, text output names the selection and shows how to replace it in the same session. Thanks @KrasimirKralev.
 - CLI: `sessions list` keeps `--filter-cwd` on saved records and exits with code 1 for `--cursor` if the agent process cannot be spawned. Verbose `sessions new` no longer reports a replacement when resuming the same record. Thanks @SebTardif.
 - CLI: reject misplaced session list filters before commands such as `show`, `close` or `prune` can target unintended records. Prune also rejects a parent `-s` and conflicting age filters.
 
