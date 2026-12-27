@@ -254,15 +254,17 @@ export function isRetryablePromptError(error: unknown): boolean {
 
 const LEGACY_AUTH_REQUIRED_PATTERN =
   /^(?:internal error:\s*)?(?:(?:re-?)?(?:o?auth(?:entication|orization)?|login)|credentials?|token) required(?:\.?|:\s*(.+))$/;
-const NEGATED_AUTH_DETAIL_PATTERN =
-  /^["']?(?:(?:false|n\/a|optional|unneeded|unnecessary|not (?:required|needed|applicable|true|enabled))\b|(?:no|none|0|off|disabled|unknown|skipped)["']?(?:$|[,;:.]|\s+[/|\-(]|\())/;
+const UNCONDITIONAL_NEGATED_AUTH_VALUE_PATTERN =
+  /^["'`]?(?:false|off|n\/a|optional|unneeded|unnecessary|not (?:required|needed|applicable|true|enabled))["'`]?(?![a-z0-9_/-])/;
+const CONTEXTUAL_NEGATED_AUTH_VALUE_PATTERN =
+  /^["'`]?(?:no|none|0|disabled|unknown|skipped)["'`]?(?:$|[,;:.!?)\]}]| +[/|\-([]|[([]| +(?:(?:for|on|in|at|by|per|due|when|if|while|where|unless|during|under|because|since|across|outside|here|everywhere)(?![a-z0-9_-])|[a-z_][a-z0-9_.-]*=))/;
 const MISSING_SESSION_HEAD_PATTERN =
-  /^(?:internal error:\s*)?(?:unknown session(?: id(?:entifier)?)?|session not found|no such session|session does(?: not|n't) exist|session expired|invalid session id(?:entifier)?)(?:\.?|(:\s*|\s+)(.+))$/;
+  /^(?:internal error:\s*)?(?:unknown session(?: id(?:entifier)?)?|session not found|no such session|session does(?: not|n't) exist|session expired|invalid session id(?:entifier)?)(?:\.?|(:\s*|\s+)(.+))$/i;
 const INFIX_MISSING_SESSION_PATTERN =
-  /^(?:internal error:\s*)?session(?: id)?:?\s+(.+?)\s+(?:not found|does(?: not|n't) exist|expired)\.?$/;
+  /^(?:internal error:\s*)?session(?: id)?:?\s+(.+?)\s+(?:not found|does(?: not|n't) exist|expired)\.?$/i;
 const WRAPPED_TOKEN_PATTERN = /^("[^"\r\n]+"|'[^'\r\n]+'|`[^`\r\n]+`|<[^<>\r\n]+>)$/;
-const UNQUOTED_SESSION_ID_PATTERN = /^[a-z0-9][a-z0-9_.-]*$/;
-const NEGATED_SESSION_TOKEN_PATTERN = /^(?:false|no|0|off|disabled|none|null|n\/a|unknown)$/;
+const UNQUOTED_SESSION_ID_PATTERN = /^[a-z0-9][a-z0-9_.-]*$/i;
+const NEGATED_SESSION_TOKEN_PATTERN = /^(?:false|no|0|off|disabled|none|null|n\/a|unknown)$/i;
 
 function normalizeDiagnosticText(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -279,10 +281,37 @@ function normalizeDiagnosticText(value: unknown): string | undefined {
   return text.length > 0 ? text : undefined;
 }
 
+function normalizeCasePreservingDiagnosticText(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const text = value
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[^\S\r\n]+/g, " ")
+    .trim();
+  return text.length > 0 ? text : undefined;
+}
+
+function readSessionId(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function isNegatedAuthDetail(detail: string): boolean {
+  return (
+    UNCONDITIONAL_NEGATED_AUTH_VALUE_PATTERN.test(detail) ||
+    CONTEXTUAL_NEGATED_AUTH_VALUE_PATTERN.test(detail)
+  );
+}
+
 function isLegacyAuthRequiredMessage(value: unknown): boolean {
   const text = normalizeDiagnosticText(value);
   const match = text ? LEGACY_AUTH_REQUIRED_PATTERN.exec(text) : null;
-  return Boolean(match && (!match[1] || !NEGATED_AUTH_DETAIL_PATTERN.test(match[1])));
+  return Boolean(match && (!match[1] || !isNegatedAuthDetail(match[1])));
 }
 
 function matchesEchoedSessionId(raw: string, sessionId: string | undefined): boolean {
@@ -294,14 +323,21 @@ function matchesEchoedSessionId(raw: string, sessionId: string | undefined): boo
   return candidate === sessionId || unquoted === sessionId;
 }
 
-function isUnconfirmedSessionToken(raw: string): boolean {
+function isWrappedSessionToken(raw: string): boolean {
   const token = raw.replace(/\.$/, "");
-  const wrapped = WRAPPED_TOKEN_PATTERN.test(token);
-  const unwrapped = wrapped ? token.slice(1, -1) : token;
-  return (
-    (wrapped || UNQUOTED_SESSION_ID_PATTERN.test(token)) &&
-    !NEGATED_SESSION_TOKEN_PATTERN.test(unwrapped)
-  );
+  if (!WRAPPED_TOKEN_PATTERN.test(token)) {
+    return false;
+  }
+  const unwrapped = token.slice(1, -1);
+  return !/\s/.test(unwrapped) && !NEGATED_SESSION_TOKEN_PATTERN.test(unwrapped);
+}
+
+function isUnconfirmedSessionToken(raw: string): boolean {
+  if (isWrappedSessionToken(raw)) {
+    return true;
+  }
+  const token = raw.replace(/\.$/, "");
+  return UNQUOTED_SESSION_ID_PATTERN.test(token) && !NEGATED_SESSION_TOKEN_PATTERN.test(token);
 }
 
 function isMissingSessionHeadMatch(text: string, sessionId: string | undefined): boolean {
@@ -314,12 +350,14 @@ function isMissingSessionHeadMatch(text: string, sessionId: string | undefined):
   }
   return (
     matchesEchoedSessionId(match[2], sessionId) ||
-    (match[1].startsWith(":") && isUnconfirmedSessionToken(match[2]))
+    (match[1].startsWith(":")
+      ? isUnconfirmedSessionToken(match[2])
+      : isWrappedSessionToken(match[2]))
   );
 }
 
 function isLegacyMissingSessionMessage(value: unknown, sessionId: string | undefined): boolean {
-  const text = normalizeDiagnosticText(value);
+  const text = normalizeCasePreservingDiagnosticText(value);
   if (!text) {
     return false;
   }
@@ -328,7 +366,7 @@ function isLegacyMissingSessionMessage(value: unknown, sessionId: string | undef
   }
   const infix = INFIX_MISSING_SESSION_PATTERN.exec(text);
   return Boolean(
-    infix && (matchesEchoedSessionId(infix[1], sessionId) || WRAPPED_TOKEN_PATTERN.test(infix[1])),
+    infix && (matchesEchoedSessionId(infix[1], sessionId) || isWrappedSessionToken(infix[1])),
   );
 }
 
@@ -342,7 +380,7 @@ function isNonRetryableAcpPayload(acp: OutputErrorAcpPayload, outerMessage?: unk
   if (authRequired) {
     return true;
   }
-  const sessionId = normalizeDiagnosticText(data?.sessionId);
+  const sessionId = readSessionId(data?.sessionId);
   return fields.some((value) => isLegacyMissingSessionMessage(value, sessionId));
 }
 

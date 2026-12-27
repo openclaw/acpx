@@ -93,6 +93,13 @@ test("isRetryablePromptError returns false for auth message in -32603 error", ()
     "Authentication required: no/expired credentials",
     "Authentication required: disabled account",
     "Authentication required: 0 valid credentials found",
+    "Authentication required: no token",
+    "Authentication required: no api key",
+    "Authentication required: no oauth",
+    "Authentication required: no valid credentials",
+    "Authentication required: no auth",
+    "Authentication required: no HTTP authorization header",
+    "Authentication required: offline",
     "Authentication required: not logged in",
     "Token required: not set",
   ];
@@ -174,6 +181,14 @@ test("isRetryablePromptError keeps transient -32603 retryable on negated auth an
       message: "Internal error",
       data: { status: 503, details: "Resource not found" },
     },
+    {
+      code: -32603,
+      message: "Internal error",
+      data: {
+        message: "Auth required: off for public routes",
+        details: "upstream HTTP 503",
+      },
+    },
     Object.assign(new Error("Authentication required"), {
       error: {
         code: -32603,
@@ -211,6 +226,21 @@ test("isRetryablePromptError keeps transient -32603 retryable on negated auth an
     "auth required=false status=503",
     "auth required (false)",
     "auth required: no\nupstream 503",
+    "Auth required: off for public routes",
+    "Auth required: 'off' for public routes",
+    "Internal error: Auth required: off for public routes",
+    "Auth required: false for public routes",
+    "Auth required: disabled on healthcheck",
+    "Auth required: not required for public routes",
+    "Auth required: not needed for public routes",
+    "Auth required: not enabled on healthcheck",
+    "Auth required: not true for public routes",
+    "Auth required: optional for read-only calls",
+    "Auth required: n/a for public routes",
+    "Auth required: unnecessary for public routes",
+    "Auth required: 0 for public routes",
+    "Auth required: no for public routes",
+    "Auth required: none for public routes",
   ];
   for (const message of negatedAuthMessages) {
     assert.equal(isRetryablePromptError({ code: -32603, message }), true, message);
@@ -238,8 +268,16 @@ test("isRetryablePromptError returns false for missing-session errors in -32603"
     'Unknown session: "sess-123"',
     "Session not found: sess-123",
     "No such session: sess-123",
+    "Unknown session: SESS-123",
     "Invalid session id: sess-123",
     "Invalid session identifier: sess-123",
+    'Invalid session identifier "2f8f4712-1234-4a00-8000-000000000001"',
+    'Invalid session id "2f8f4712-1234-4a00-8000-000000000001"',
+    'Invalid session identifier: "2f8f4712-1234-4a00-8000-000000000001"',
+    "Invalid session id '2f8f4712-1234-4a00-8000-000000000001'",
+    "Invalid session id <2f8f4712-1234-4a00-8000-000000000001>",
+    "Invalid session identifier \u201C2f8f4712-1234-4a00-8000-000000000001\u201D",
+    'Internal error: Invalid session identifier "2f8f4712-1234-4a00-8000-000000000001"',
   ];
   for (const message of messages) {
     assert.equal(isRetryablePromptError({ code: -32603, message }), false, message);
@@ -249,7 +287,17 @@ test("isRetryablePromptError returns false for missing-session errors in -32603"
     { code: -32001, message: "Internal error" },
     { code: -32603, message: "Internal error", data: "Session not found" },
     { code: -32603, message: "Internal error", data: { details: "Session not found" } },
+    {
+      code: -32603,
+      message: "Internal error",
+      data: { details: 'Invalid session identifier "2f8f4712-1234-4a00-8000-000000000001"' },
+    },
     { code: -32603, message: "Unknown session: false", data: { sessionId: "false" } },
+    {
+      code: -32603,
+      message: "Internal error",
+      data: { sessionId: "FALSE", details: "Session not found: FALSE" },
+    },
     { code: -32603, message: "Unknown session: null", data: { sessionId: "null" } },
     {
       code: -32603,
@@ -286,6 +334,10 @@ test("isRetryablePromptError keeps transient -32603 retryable for subsystem and 
     "Session not found: null",
     "Session not found: n/a",
     "Invalid session id: false; HTTP 503",
+    'Invalid session identifier "2f8f4712-1234-4a00-8000-000000000001": HTTP 503',
+    'Invalid session identifier "2f8f4712-1234-4a00-8000-000000000001" while contacting backend',
+    'Invalid session identifier "false"',
+    "Session not found: FALSE",
     "Resource not found",
   ];
   for (const message of messages) {
@@ -321,6 +373,26 @@ test("isRetryablePromptError keeps transient -32603 retryable for subsystem and 
       code: -32603,
       message: "Internal error",
       data: { sessionId: "sess-123", details: "Session not found: false" },
+    },
+    {
+      code: -32603,
+      message: "Internal error",
+      data: { sessionId: "FALSE", details: "Session not found: false", status: 503 },
+    },
+    {
+      code: -32603,
+      message: "Internal error",
+      data: { sessionId: "FALSE", details: 'Session not found: "false"', status: 503 },
+    },
+    {
+      code: -32603,
+      message: "Internal error",
+      data: { sessionId: "FALSE", details: "Session false not found", status: 503 },
+    },
+    {
+      code: -32603,
+      message: "Internal error",
+      data: { sessionId: "FALSE", details: 'Session "false" not found', status: 503 },
     },
   ];
   for (const error of withSessionId) {
