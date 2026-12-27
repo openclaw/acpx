@@ -2,6 +2,7 @@ import {
   AuthPolicyError,
   PermissionDeniedError,
   PermissionPromptUnavailableError,
+  SessionNotFoundError,
   SessionResolutionError,
 } from "../errors.js";
 import {
@@ -53,20 +54,27 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
+const AFFIRMATIVE_AUTH_REQUIRED_PATTERN =
+  /(?<!\b(?:no|not|never|without)\s+(?:\w+\s+)?)(?<!\b(?:no|non)-)\b(?:(?:o|re-?)?auth|(?:re-?)?authentication|authorization|credentials?|token|login)\s+required\b(?!\s*[:=]\s*(?:false|no|0|none|off)\b)/i;
+
+const MISSING_SESSION_MESSAGE_PATTERN =
+  /\b(?:session\s+(?:not\s+found|does\s+not\s+exist|["'a-z0-9_.:-]+\s+(?:not\s+found|does\s+not\s+exist))|unknown\s+session|no\s+such\s+session|invalid\s+session\s+identifier)\b/i;
+
 function isAuthRequiredMessage(value: unknown): boolean {
-  if (typeof value !== "string" || value.length === 0) {
-    return false;
-  }
-  const normalized = value.toLowerCase();
-  return [
-    "auth required",
-    "authentication required",
-    "authorization required",
-    "credential required",
-    "credentials required",
-    "token required",
-    "login required",
-  ].some((needle) => normalized.includes(needle));
+  return (
+    typeof value === "string" && value.length > 0 && AFFIRMATIVE_AUTH_REQUIRED_PATTERN.test(value)
+  );
+}
+
+function isMissingSessionMessage(value: unknown): boolean {
+  return (
+    typeof value === "string" && value.length > 0 && MISSING_SESSION_MESSAGE_PATTERN.test(value)
+  );
+}
+
+function readAcpPrimaryTextFields(acp: OutputErrorAcpPayload): readonly unknown[] {
+  const data = asRecord(acp.data);
+  return [acp.message, acp.data, data?.message, data?.details];
 }
 
 function isAcpAuthRequiredPayload(acp: OutputErrorAcpPayload | undefined): boolean {
@@ -94,21 +102,24 @@ function hasAuthRequiredData(data: Record<string, unknown>): boolean {
   );
 }
 
-function isAuthRequiredAcpContent(acp: OutputErrorAcpPayload): boolean {
-  if (isAuthRequiredMessage(acp.message) || isAuthRequiredMessage(acp.data)) {
-    return true;
-  }
-
+function isAuthRequiredAcpContent(acp: OutputErrorAcpPayload, outerMessage?: unknown): boolean {
   const data = asRecord(acp.data);
-  if (!data) {
-    return false;
+  if (data && typeof data.authRequired === "boolean") {
+    return data.authRequired;
   }
 
   return (
-    data.authRequired === true ||
-    isAuthRequiredMessage(data.message) ||
-    isAuthRequiredMessage(data.details)
+    readAcpPrimaryTextFields(acp).some((value) => isAuthRequiredMessage(value)) ||
+    isAuthRequiredMessage(outerMessage)
   );
+}
+
+function isMissingSessionAcpPayload(acp: OutputErrorAcpPayload): boolean {
+  if (acp.code === -32001 || acp.code === -32002) {
+    return true;
+  }
+
+  return readAcpPrimaryTextFields(acp).some((value) => isMissingSessionMessage(value));
 }
 
 function hasNonEmptyString(value: unknown): value is string {
@@ -260,7 +271,7 @@ export function isRetryablePromptError(error: unknown): boolean {
   }
 
   const acp = meta.acp ?? extractAcpError(error);
-  if (!acp || isNonRetryableAcpPayload(acp)) {
+  if (!acp || isNonRetryableAcpPayload(error, acp)) {
     // Non-ACP errors (e.g. process crash) and non-recoverable ACP payloads
     // are not retried at the prompt level.
     return false;
@@ -271,23 +282,19 @@ export function isRetryablePromptError(error: unknown): boolean {
   return acp.code === -32603 || acp.code === -32700;
 }
 
-function isNonRetryableAcpPayload(acp: OutputErrorAcpPayload): boolean {
-  return isAuthRequiredAcpContent(acp) || isAcpResourceNotFoundError(acp);
+function isNonRetryableAcpPayload(error: unknown, acp: OutputErrorAcpPayload): boolean {
+  return isAuthRequiredAcpContent(acp, asRecord(error)?.message) || isMissingSessionAcpPayload(acp);
 }
 
 function isAuthRequiredError(error: unknown, meta: ErrorMeta): boolean {
-  return (
-    error instanceof AuthPolicyError ||
-    meta.detailCode === "AUTH_REQUIRED" ||
-    isAuthRequiredMessage(asRecord(error)?.message)
-  );
+  return error instanceof AuthPolicyError || meta.detailCode === "AUTH_REQUIRED";
 }
 
 function isNonRetryableSessionError(error: unknown): boolean {
   return (
+    error instanceof SessionNotFoundError ||
     error instanceof SessionResolutionError ||
-    isNoSessionLike(error) ||
-    isAcpResourceNotFoundError(error)
+    isNoSessionLike(error)
   );
 }
 
