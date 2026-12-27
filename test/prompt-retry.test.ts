@@ -126,6 +126,21 @@ test("isRetryablePromptError returns false for auth message in -32603 error", ()
   assert.equal(
     isRetryablePromptError({
       code: -32603,
+      message: "Authentication required: no credentials were supplied",
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Internal error",
+      data: { details: "Authentication required: none of the provided tokens matched" },
+    }),
+    false,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
       message: "Internal error",
       data: { message: "Authentication required" },
     }),
@@ -245,7 +260,70 @@ test("isRetryablePromptError keeps transient -32603 retryable when auth is negat
   assert.equal(
     isRetryablePromptError({
       code: -32603,
+      message: "No authentication required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "Authentication not required",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
       message: "Authentication not required; upstream HTTP 503",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "auth required: false",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "auth required: no",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "auth required: no, upstream 503",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "auth required: none; upstream 503",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "auth required=0",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "auth required: disabled",
+    }),
+    true,
+  );
+  assert.equal(
+    isRetryablePromptError({
+      code: -32603,
+      message: "auth required: off",
     }),
     true,
   );

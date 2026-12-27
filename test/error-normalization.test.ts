@@ -154,6 +154,17 @@ test("normalizeOutputError infers AUTH_REQUIRED detail from ACP payload", () => 
   assert.equal(normalized.acp?.code, -32000);
 });
 
+test("normalizeOutputError infers AUTH_REQUIRED detail from message-only -32000 ACP payload", () => {
+  const normalized = normalizeOutputError({
+    code: -32000,
+    message: "Authentication required: no credentials were supplied",
+  });
+
+  assert.equal(normalized.code, "RUNTIME");
+  assert.equal(normalized.detailCode, "AUTH_REQUIRED");
+  assert.equal(normalized.acp?.code, -32000);
+});
+
 test("normalizeOutputError extracts ACP payload from wrapped errors", () => {
   const wrapped = new Error("Agent rejected session/set_mode");
   (

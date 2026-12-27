@@ -54,27 +54,20 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
-const AFFIRMATIVE_AUTH_REQUIRED_PATTERN =
-  /(?<!\b(?:no|not|never|without)\s+(?:\w+\s+)?)(?<!\b(?:no|non)-)\b(?:(?:o|re-?)?auth|(?:re-?)?authentication|authorization|credentials?|token|login)\s+required\b(?!\s*[:=]\s*(?:false|no|0|none|off)\b)/i;
-
-const MISSING_SESSION_MESSAGE_PATTERN =
-  /\b(?:session\s+(?:not\s+found|does\s+not\s+exist|["'a-z0-9_.:-]+\s+(?:not\s+found|does\s+not\s+exist))|unknown\s+session|no\s+such\s+session|invalid\s+session\s+identifier)\b/i;
-
-function isAuthRequiredMessage(value: unknown): boolean {
-  return (
-    typeof value === "string" && value.length > 0 && AFFIRMATIVE_AUTH_REQUIRED_PATTERN.test(value)
-  );
-}
-
-function isMissingSessionMessage(value: unknown): boolean {
-  return (
-    typeof value === "string" && value.length > 0 && MISSING_SESSION_MESSAGE_PATTERN.test(value)
-  );
-}
-
-function readAcpPrimaryTextFields(acp: OutputErrorAcpPayload): readonly unknown[] {
-  const data = asRecord(acp.data);
-  return [acp.message, acp.data, data?.message, data?.details];
+function isAuthRequiredMessage(value: string | undefined): boolean {
+  if (!value) {
+    return false;
+  }
+  const normalized = value.toLowerCase();
+  return [
+    "auth required",
+    "authentication required",
+    "authorization required",
+    "credential required",
+    "credentials required",
+    "token required",
+    "login required",
+  ].some((needle) => normalized.includes(needle));
 }
 
 function isAcpAuthRequiredPayload(acp: OutputErrorAcpPayload | undefined): boolean {
@@ -102,6 +95,29 @@ function hasAuthRequiredData(data: Record<string, unknown>): boolean {
   );
 }
 
+const AFFIRMATIVE_AUTH_REQUIRED_PATTERN =
+  /(?<!\b(?:no|not|never|without)\s+(?:\w+\s+)?)(?<!\b(?:no|non)-)\b(?:(?:o|re-?)?auth|(?:re-?)?authentication|authorization|credentials?|token|login)\s+required\b(?!\s*[:=]\s*(?:false|no|none|0|disabled|off)[ \t]*(?:[,;.)\]}\r\n]|$))/i;
+
+const MISSING_SESSION_MESSAGE_PATTERN =
+  /\b(?:session\s+(?:not\s+found|does\s+not\s+exist|["'a-z0-9_.:-]+\s+(?:not\s+found|does\s+not\s+exist))|unknown\s+session|no\s+such\s+session|invalid\s+session\s+identifier)\b/i;
+
+function isAffirmativeAuthRequiredMessage(value: unknown): boolean {
+  return (
+    typeof value === "string" && value.length > 0 && AFFIRMATIVE_AUTH_REQUIRED_PATTERN.test(value)
+  );
+}
+
+function isMissingSessionMessage(value: unknown): boolean {
+  return (
+    typeof value === "string" && value.length > 0 && MISSING_SESSION_MESSAGE_PATTERN.test(value)
+  );
+}
+
+function readAcpPrimaryTextFields(acp: OutputErrorAcpPayload): readonly unknown[] {
+  const data = asRecord(acp.data);
+  return [acp.message, acp.data, data?.message, data?.details];
+}
+
 function isAuthRequiredAcpContent(acp: OutputErrorAcpPayload, outerMessage?: unknown): boolean {
   const data = asRecord(acp.data);
   if (data && typeof data.authRequired === "boolean") {
@@ -109,8 +125,8 @@ function isAuthRequiredAcpContent(acp: OutputErrorAcpPayload, outerMessage?: unk
   }
 
   return (
-    readAcpPrimaryTextFields(acp).some((value) => isAuthRequiredMessage(value)) ||
-    isAuthRequiredMessage(outerMessage)
+    readAcpPrimaryTextFields(acp).some((value) => isAffirmativeAuthRequiredMessage(value)) ||
+    isAffirmativeAuthRequiredMessage(outerMessage)
   );
 }
 
