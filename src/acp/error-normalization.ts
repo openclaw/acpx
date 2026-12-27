@@ -95,156 +95,6 @@ function hasAuthRequiredData(data: Record<string, unknown>): boolean {
   );
 }
 
-const NEGATION_LOOKBACK_CHARS = 120;
-const NEGATION_LOOKAHEAD_CHARS = 80;
-
-const AUTH_REQUIRED_PHRASE_PATTERN =
-  /(?<![a-z0-9_-])(?:re-?)?(?:auth|authentication|authorization|credentials?|token|login|oauth) required(?![a-z0-9_-])/g;
-
-const AUTH_NEGATION_CLAUSE_SPLIT_PATTERN = /[.,;:!?()[\]{}\n|]| -+ | +\/ +/;
-
-const AUTH_NEGATION_PREFIX_PATTERN =
-  /(?:^|[\s"'`])(?:(?:no|not|never|without|neither|nor|non|isn't|doesn't|aren't|wasn't|weren't|won't|can't|cannot)(?: +(?!(?:and|but|so|yet|because|if|when|while|since|then)(?![a-z0-9_-]))[a-z0-9-]+(?:\/[a-z0-9-]+)?(?:'[a-z]+)?){0,2} +|(?:no|neither|without) +(?:sso|oauth|saml|oidc|mfa|2fa|auth|authentication|authorization|login)\/)["'`]?$/;
-
-const AUTH_NEGATION_KEY_VALUE_SUFFIX_PATTERN =
-  /^["'`]?(?: *[:=?] *| +-+ +| +is +)["'`]?(?:(?:false|n\/a|not +(?:required|needed|applicable|true|enabled))["'`]?(?= *(?:[,;:.)\]}|!?\n([]|$)| +-+(?: |$)| +\/ | +[a-z_][a-z0-9_.-]*=| +(?:for|on|in|to|when|if|and|but|so)(?![a-z0-9_-]))|(?:no|0|disabled|off)["'`]?(?= *(?:[,;:.)\]}|!?\n([]|$)| +-+(?: |$)| +\/ | +[a-z_][a-z0-9_.-]*=))/;
-
-const AUTH_NEGATION_PAREN_SUFFIX_PATTERN =
-  /^["'`]? *\( *["'`]?(?:(?:false|n\/a|not +(?:required|needed|applicable|true|enabled))["'`]?(?= *(?:[,;:.)\]}|!?\n]| +-+(?: |$)| +\/ | +(?:for|on|in|to|when|if|and|but|so)(?![a-z0-9_-])))|(?:no|0|disabled|off)["'`]?(?= *(?:[,;:.)\]}|!?\n]| +-+(?: |$)| +\/ )))/;
-
-const MISSING_SESSION_NEGATION_PREFIX_PATTERN =
-  /(?:^|[\s"'`])(?:not|isn't|is not|wasn't|was not|never)(?: +(?:a|an|the))? +["'`]?$/;
-
-const MISSING_SESSION_NEGATION_KEY_VALUE_SUFFIX_PATTERN =
-  /^["'`]?(?: *[:=?] *| +-+ +| +is +)["'`]?(?:(?:false|n\/a|not +(?:true|applicable|enabled))["'`]?(?= *(?:[,;:.)\]}|!?\n([]|$)| +-+(?: |$)| +\/ | +[a-z_][a-z0-9_.-]*=| +(?:for|on|in|to|when|if|and|but|so)(?![a-z0-9_-]))|(?:disabled|off)["'`]?(?= *(?:[,;:.)\]}|!?\n([]|$)| +-+(?: |$)| +\/ | +[a-z_][a-z0-9_.-]*=))/;
-
-const MISSING_SESSION_NEGATION_PAREN_SUFFIX_PATTERN =
-  /^["'`]? *\( *["'`]?(?:(?:false|n\/a|not +(?:true|applicable|enabled))["'`]?(?= *(?:[,;:.)\]}|!?\n]| +-+(?: |$)| +\/ | +(?:for|on|in|to|when|if|and|but|so)(?![a-z0-9_-])))|(?:disabled|off)["'`]?(?= *(?:[,;:.)\]}|!?\n]| +-+(?: |$)| +\/ )))/;
-
-const MISSING_SESSION_PATTERNS: readonly RegExp[] = [
-  /(?<![a-z0-9_-])session(?: id(?:entifier)?)?:?(?: (?:"[^"\n\s]+"|'[^'\n\s]+'|`[^`\n\s]+`|<[^<>\n\s]+>|\([^()\n\s]*[0-9][^()\n\s]*\)|\[[^[\]\n\s]*[0-9][^[\]\n\s]*\]|(?=[a-z0-9#_.:-]*[0-9])[a-z0-9#][a-z0-9_.:-]*):?)? (?:(?:(?:was|is) )?not found|(?:does not|doesn't) exist)(?![a-z0-9_-])/g,
-  /(?<![a-z0-9_-])session id(?:entifier)?: [a-z0-9#][a-z0-9_.:-]* (?:(?:(?:was|is) )?not found|(?:does not|doesn't) exist)(?![a-z0-9_-])/g,
-  /(?<![a-z0-9_-])unknown session(?: id(?:entifier)?)?(?=$|\n| +(?:in|on|for)(?![a-z0-9_-])| *[.,;:!?)\]}=]|["'`]| +-+(?: |$)| +(?:"[^"\n\s]+"|'[^'\n\s]+'|`[^`\n\s]+`|<[^<>\n\s]+>|\([^()\n\s]*[0-9][^()\n\s]*\)|\[[^[\]\n\s]*[0-9][^[\]\n\s]*\]|(?=[a-z0-9#_.:-]*[0-9])[a-z0-9#][a-z0-9_.:-]*)(?=$|\n| +(?:in|on|for)(?![a-z0-9_-])| *[.,;:!?)\]}]|["'`]| +-+(?: |$)))/g,
-  /(?<![a-z0-9_-])no such session(?: id(?:entifier)?)?(?=$|\n| +(?:exists|found|available|was|is|in|on|for)(?![a-z0-9_-])| *[.,;:!?)\]}=]|["'`]| +-+(?: |$)| +(?:"[^"\n\s]+"|'[^'\n\s]+'|`[^`\n\s]+`|<[^<>\n\s]+>|\([^()\n\s]*[0-9][^()\n\s]*\)|\[[^[\]\n\s]*[0-9][^[\]\n\s]*\]|(?=[a-z0-9#_.:-]*[0-9])[a-z0-9#][a-z0-9_.:-]*)(?=$|\n| +(?:exists|found|available|was|is|in|on|for)(?![a-z0-9_-])| *[.,;:!?)\]}]|["'`]| +-+(?: |$)))/g,
-  /(?<![a-z0-9_-])invalid session id(?:entifier)?(?=$|\n| +(?:in|on|for)(?![a-z0-9_-])| *[.,;:!?)\]}=]|["'`]| +-+(?: |$)| +(?:"[^"\n\s]+"|'[^'\n\s]+'|`[^`\n\s]+`|<[^<>\n\s]+>|\([^()\n\s]*[0-9][^()\n\s]*\)|\[[^[\]\n\s]*[0-9][^[\]\n\s]*\]|(?=[a-z0-9#_.:-]*[0-9])[a-z0-9#][a-z0-9_.:-]*)(?=$|\n| +(?:in|on|for)(?![a-z0-9_-])| *[.,;:!?)\]}=]|["'`]| +-+(?: |$)))/g,
-];
-
-function normalizeDiagnosticText(value: string): string {
-  return value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/\r\n?|\u2028|\u2029/g, "\n")
-    .replace(/[\u00AD\u200B-\u200D\u2060]/g, "")
-    .replace(/(?<![a-z0-9_-])re[\u2013-\u2015](?=(?:auth|login|token|credential|oauth))/g, "re-")
-    .replace(/[\u2014\u2015]/g, " - ")
-    .replace(/[\p{Pd}\u2212]/gu, "-")
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .trim();
-}
-
-function readBoundedClauseBefore(normalized: string, matchStart: number): string {
-  const windowStart = Math.max(0, matchStart - NEGATION_LOOKBACK_CHARS);
-  const raw = normalized.slice(windowStart, matchStart);
-  const safe = windowStart > 0 ? raw.replace(/^[^\s.,;:!?()[\]{}\n|]+/, "") : raw;
-  return safe.split(AUTH_NEGATION_CLAUSE_SPLIT_PATTERN).at(-1) ?? "";
-}
-
-type NegationRules = {
-  readonly prefix: RegExp;
-  readonly keyValueSuffix: RegExp;
-  readonly parenSuffix: RegExp;
-};
-
-const AUTH_NEGATION_RULES: NegationRules = {
-  prefix: AUTH_NEGATION_PREFIX_PATTERN,
-  keyValueSuffix: AUTH_NEGATION_KEY_VALUE_SUFFIX_PATTERN,
-  parenSuffix: AUTH_NEGATION_PAREN_SUFFIX_PATTERN,
-};
-
-const MISSING_SESSION_NEGATION_RULES: NegationRules = {
-  prefix: MISSING_SESSION_NEGATION_PREFIX_PATTERN,
-  keyValueSuffix: MISSING_SESSION_NEGATION_KEY_VALUE_SUFFIX_PATTERN,
-  parenSuffix: MISSING_SESSION_NEGATION_PAREN_SUFFIX_PATTERN,
-};
-
-function isNegatedMatch(
-  normalized: string,
-  matchStart: number,
-  matchEnd: number,
-  rules: NegationRules,
-): boolean {
-  if (rules.prefix.test(readBoundedClauseBefore(normalized, matchStart))) {
-    return true;
-  }
-  const after = normalized.slice(matchEnd, matchEnd + NEGATION_LOOKAHEAD_CHARS);
-  return rules.keyValueSuffix.test(after) || rules.parenSuffix.test(after);
-}
-
-function hasAffirmativePatternMatch(
-  normalized: string,
-  pattern: RegExp,
-  rules: NegationRules,
-): boolean {
-  for (const match of normalized.matchAll(pattern)) {
-    if (!isNegatedMatch(normalized, match.index, match.index + match[0].length, rules)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isAffirmativeAuthRequiredMessage(value: unknown): boolean {
-  if (typeof value !== "string" || value.length === 0) {
-    return false;
-  }
-  return hasAffirmativePatternMatch(
-    normalizeDiagnosticText(value),
-    AUTH_REQUIRED_PHRASE_PATTERN,
-    AUTH_NEGATION_RULES,
-  );
-}
-
-function isMissingSessionMessage(value: unknown): boolean {
-  if (typeof value !== "string" || value.length === 0) {
-    return false;
-  }
-  const normalized = normalizeDiagnosticText(value);
-  return MISSING_SESSION_PATTERNS.some((pattern) =>
-    hasAffirmativePatternMatch(normalized, pattern, MISSING_SESSION_NEGATION_RULES),
-  );
-}
-
-function readAcpPrimaryTextFields(acp: OutputErrorAcpPayload): readonly unknown[] {
-  const data = asRecord(acp.data);
-  return [acp.message, acp.data, data?.message, data?.details];
-}
-
-function isAuthRequiredAcpContent(acp: OutputErrorAcpPayload, outerMessage?: unknown): boolean {
-  const data = asRecord(acp.data);
-  if (data && typeof data.authRequired === "boolean") {
-    return data.authRequired;
-  }
-
-  return (
-    readAcpPrimaryTextFields(acp).some((value) => isAffirmativeAuthRequiredMessage(value)) ||
-    isAffirmativeAuthRequiredMessage(outerMessage)
-  );
-}
-
-function isMissingSessionAcpPayload(acp: OutputErrorAcpPayload, outerMessage?: unknown): boolean {
-  if (acp.code === -32001 || acp.code === -32002) {
-    return true;
-  }
-
-  return (
-    readAcpPrimaryTextFields(acp).some((value) => isMissingSessionMessage(value)) ||
-    isMissingSessionMessage(outerMessage)
-  );
-}
-
 function hasNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -394,36 +244,114 @@ export function isRetryablePromptError(error: unknown): boolean {
   }
 
   const acp = meta.acp ?? extractAcpError(error);
-  if (!acp || isNonRetryableAcpPayload(acp, readFallbackOuterMessage(error, meta))) {
-    // Non-ACP errors (e.g. process crash) and non-recoverable ACP payloads
-    // are not retried at the prompt level.
+  if (!acp || (acp.code !== -32603 && acp.code !== -32700)) {
+    // Non-ACP errors and non-retryable ACP codes are not retried at the prompt level.
     return false;
   }
 
-  // ACP internal errors (-32603) typically wrap model-API failures → retryable.
-  // Parse errors (-32700) can also be transient.
-  return acp.code === -32603 || acp.code === -32700;
+  return !isNonRetryableAcpPayload(acp, meta.acp ? undefined : asRecord(error)?.message);
 }
 
-function readFallbackOuterMessage(error: unknown, meta: ErrorMeta): unknown {
-  return meta.acp ? undefined : asRecord(error)?.message;
+const LEGACY_AUTH_REQUIRED_PATTERN =
+  /^(?:internal error:\s*)?(?:(?:re-?)?(?:o?auth(?:entication|orization)?|login)|credentials?|token) required(?:\.?|:\s*(.+))$/;
+const NEGATED_AUTH_DETAIL_PATTERN =
+  /^["']?(?:(?:false|n\/a|optional|unneeded|unnecessary|not (?:required|needed|applicable|true|enabled))\b|(?:no|none|0|off|disabled|unknown|skipped)["']?(?:$|[,;:.]|\s+[/|\-(]|\())/;
+const MISSING_SESSION_HEAD_PATTERN =
+  /^(?:internal error:\s*)?(?:unknown session(?: id(?:entifier)?)?|session not found|no such session|session does(?: not|n't) exist|session expired|invalid session id(?:entifier)?)(?:\.?|(:\s*|\s+)(.+))$/;
+const INFIX_MISSING_SESSION_PATTERN =
+  /^(?:internal error:\s*)?session(?: id)?:?\s+(.+?)\s+(?:not found|does(?: not|n't) exist|expired)\.?$/;
+const WRAPPED_TOKEN_PATTERN = /^("[^"\r\n]+"|'[^'\r\n]+'|`[^`\r\n]+`|<[^<>\r\n]+>)$/;
+const UNQUOTED_SESSION_ID_PATTERN = /^[a-z0-9][a-z0-9_.-]*$/;
+const NEGATED_SESSION_TOKEN_PATTERN = /^(?:false|no|0|off|disabled|none|null|n\/a|unknown)$/;
+
+function normalizeDiagnosticText(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const text = value
+    .normalize("NFKC")
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[^\S\r\n]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return text.length > 0 ? text : undefined;
 }
 
-function isNonRetryableAcpPayload(acp: OutputErrorAcpPayload, outerMessage?: unknown): boolean {
+function isLegacyAuthRequiredMessage(value: unknown): boolean {
+  const text = normalizeDiagnosticText(value);
+  const match = text ? LEGACY_AUTH_REQUIRED_PATTERN.exec(text) : null;
+  return Boolean(match && (!match[1] || !NEGATED_AUTH_DETAIL_PATTERN.test(match[1])));
+}
+
+function matchesEchoedSessionId(raw: string, sessionId: string | undefined): boolean {
+  if (!sessionId) {
+    return false;
+  }
+  const candidate = raw.endsWith(".") && raw !== sessionId ? raw.slice(0, -1) : raw;
+  const unquoted = WRAPPED_TOKEN_PATTERN.test(candidate) ? candidate.slice(1, -1) : candidate;
+  return candidate === sessionId || unquoted === sessionId;
+}
+
+function isUnconfirmedSessionToken(raw: string): boolean {
+  const token = raw.replace(/\.$/, "");
+  const wrapped = WRAPPED_TOKEN_PATTERN.test(token);
+  const unwrapped = wrapped ? token.slice(1, -1) : token;
   return (
-    isAuthRequiredAcpContent(acp, outerMessage) || isMissingSessionAcpPayload(acp, outerMessage)
+    (wrapped || UNQUOTED_SESSION_ID_PATTERN.test(token)) &&
+    !NEGATED_SESSION_TOKEN_PATTERN.test(unwrapped)
   );
 }
 
-function isAuthRequiredError(error: unknown, meta: ErrorMeta): boolean {
-  return error instanceof AuthPolicyError || meta.detailCode === "AUTH_REQUIRED";
+function isMissingSessionHeadMatch(text: string, sessionId: string | undefined): boolean {
+  const match = MISSING_SESSION_HEAD_PATTERN.exec(text);
+  if (!match) {
+    return false;
+  }
+  if (!match[2]) {
+    return true;
+  }
+  return (
+    matchesEchoedSessionId(match[2], sessionId) ||
+    (match[1].startsWith(":") && isUnconfirmedSessionToken(match[2]))
+  );
 }
 
-function isNonRetryableSessionError(error: unknown): boolean {
+function isLegacyMissingSessionMessage(value: unknown, sessionId: string | undefined): boolean {
+  const text = normalizeDiagnosticText(value);
+  if (!text) {
+    return false;
+  }
+  if (isMissingSessionHeadMatch(text, sessionId)) {
+    return true;
+  }
+  const infix = INFIX_MISSING_SESSION_PATTERN.exec(text);
+  return Boolean(
+    infix && (matchesEchoedSessionId(infix[1], sessionId) || WRAPPED_TOKEN_PATTERN.test(infix[1])),
+  );
+}
+
+function isNonRetryableAcpPayload(acp: OutputErrorAcpPayload, outerMessage?: unknown): boolean {
+  const data = asRecord(acp.data);
+  const fields = [acp.message, acp.data, data?.message, data?.details, outerMessage];
+  const authRequired =
+    data && typeof data.authRequired === "boolean"
+      ? data.authRequired
+      : fields.some((value) => isLegacyAuthRequiredMessage(value));
+  if (authRequired) {
+    return true;
+  }
+  const sessionId = normalizeDiagnosticText(data?.sessionId);
+  return fields.some((value) => isLegacyMissingSessionMessage(value, sessionId));
+}
+
+function isNonRetryablePromptError(error: unknown, meta: ErrorMeta): boolean {
   return (
-    error instanceof SessionNotFoundError ||
-    error instanceof SessionResolutionError ||
-    isNoSessionLike(error)
+    meta.retryable === false ||
+    error instanceof AuthPolicyError ||
+    meta.detailCode === "AUTH_REQUIRED" ||
+    isNonRetryableErrorKind(error)
   );
 }
 
@@ -431,15 +359,11 @@ function isNonRetryableErrorKind(error: unknown): boolean {
   return (
     error instanceof PermissionDeniedError ||
     error instanceof PermissionPromptUnavailableError ||
+    error instanceof SessionNotFoundError ||
+    error instanceof SessionResolutionError ||
     isTimeoutLike(error) ||
-    isNonRetryableSessionError(error) ||
+    isNoSessionLike(error) ||
     isUsageLike(error)
-  );
-}
-
-function isNonRetryablePromptError(error: unknown, meta: ErrorMeta): boolean {
-  return (
-    meta.retryable === false || isAuthRequiredError(error, meta) || isNonRetryableErrorKind(error)
   );
 }
 
