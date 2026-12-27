@@ -90,6 +90,32 @@ test("buildJsonRpcErrorResponse preserves scalar and array ACP payloads verbatim
   assert.equal(scalarResponse.error.data, "boom");
 });
 
+test("buildJsonRpcErrorResponse keeps the acpx codes of a replay failure and the adapter's data", () => {
+  for (const [adapterData, expected] of [
+    ["retired", { details: "retired" }],
+    [["retired"], { details: ["retired"] }],
+    [{ detailCode: "ADAPTER", acpxCode: "ADAPTER", model: "old" }, { model: "old" }],
+  ] as const) {
+    for (const detailCode of [
+      "SESSION_MODE_REPLAY_FAILED",
+      "SESSION_MODEL_REPLAY_FAILED",
+      "SESSION_CONFIG_OPTION_REPLAY_FAILED",
+    ]) {
+      const response = buildJsonRpcErrorResponse({
+        outputCode: "RUNTIME",
+        detailCode,
+        message: "fallback message",
+        acp: { code: -32602, message: "Invalid params", data: adapterData },
+      });
+      assert.deepEqual(response.error, {
+        code: -32602,
+        message: "Invalid params",
+        data: { ...expected, acpxCode: "RUNTIME", detailCode },
+      });
+    }
+  }
+});
+
 test("buildJsonRpcErrorResponse shapes fallback ACPX metadata", () => {
   const response = buildJsonRpcErrorResponse({
     outputCode: "NO_SESSION",

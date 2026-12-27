@@ -14,7 +14,7 @@ import {
   parsePromptStopReason,
   parsePermissionNotice,
 } from "../../acp/jsonrpc.js";
-import { isPreferenceReplayDetailCode } from "../../errors.js";
+import { isPreferenceReplayDetailCode, type PreferenceReplayDetailCode } from "../../errors.js";
 import { compactionSummaryText } from "../../prompt-content.js";
 import type {
   AcpJsonRpcMessage,
@@ -317,9 +317,8 @@ export function getTextErrorRemediationHints(params: RenderableOutputError): str
     return [renderAuthRequiredHint(params)];
   }
 
-  const replayCommand = REPLAY_REPLACEMENT_COMMANDS.get(params.detailCode);
-  if (replayCommand) {
-    return [renderReplayHint(replayCommand), ...textErrorRuleHints(params, lowerMessage)];
+  if (isPreferenceReplayDetailCode(params.detailCode)) {
+    return [renderReplayHint(params.detailCode), ...textErrorRuleHints(params, lowerMessage)];
   }
 
   if (params.code === "TIMEOUT") {
@@ -339,13 +338,14 @@ function textErrorRuleHints(params: RenderableOutputError, lowerMessage: string)
   return matchingTextErrorRule(params, lowerMessage)?.hints ?? [];
 }
 
-const REPLAY_REPLACEMENT_COMMANDS = new Map<string | undefined, string>([
-  ["SESSION_MODE_REPLAY_FAILED", "set-mode <mode>"],
-  ["SESSION_MODEL_REPLAY_FAILED", "set model <model>"],
-  ["SESSION_CONFIG_OPTION_REPLAY_FAILED", "set <key> <value>"],
-]);
+const REPLAY_REPLACEMENT_COMMANDS: Record<PreferenceReplayDetailCode, string> = {
+  SESSION_MODE_REPLAY_FAILED: "set-mode <mode>",
+  SESSION_MODEL_REPLAY_FAILED: "set model <model>",
+  SESSION_CONFIG_OPTION_REPLAY_FAILED: "set <key> <value>",
+};
 
-function renderReplayHint(command: string): string {
+function renderReplayHint(detailCode: PreferenceReplayDetailCode): string {
+  const command = REPLAY_REPLACEMENT_COMMANDS[detailCode];
   return `hint: if the agent no longer accepts the saved value, replace it with \`acpx <agent> [-s <name>] ${command}\` using an advertised value; no command clears one saved selection, so start a fresh session with \`acpx <agent> sessions new [--name <name>]\` to drop it.`;
 }
 

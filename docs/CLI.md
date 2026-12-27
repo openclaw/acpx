@@ -697,6 +697,13 @@ For failed prompts, text and quiet output prefer the adapter's nonempty error
 output also suggests checking provider quota when the error reports a usage limit.
 JSON output preserves the original ACP error payload.
 
+When a saved mode, model or config option cannot be restored, JSON output ends with
+an acpx error whose `id` is `null`. Its `error.data.detailCode` is
+`SESSION_MODE_REPLAY_FAILED`, `SESSION_MODEL_REPLAY_FAILED` or
+`SESSION_CONFIG_OPTION_REPLAY_FAILED`. If the adapter rejected the value, its own
+error response comes first, unchanged. See [session control](session-control.md)
+for the commands that replace a saved value.
+
 When `--suppress-reads` is enabled:
 
 - `text`: read-like tool outputs render as `[read output suppressed]`

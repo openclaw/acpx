@@ -1,3 +1,4 @@
+import { isPreferenceReplayDetailCode } from "../errors.js";
 import type { OutputErrorAcpPayload, OutputErrorCode, OutputErrorOrigin } from "../types.js";
 
 export const OUTPUT_ERROR_JSONRPC_CODES: Record<OutputErrorCode, number> = {
@@ -74,10 +75,30 @@ function mergeAcpErrorData(acpData: unknown, fallbackData: Record<string, unknow
   return acpData;
 }
 
+// Consumers find a replay failure by its acpx codes, so adapter data must not hide them.
+function mergeReplayErrorData(
+  acpData: unknown,
+  fallbackData: Record<string, unknown>,
+): Record<string, unknown> {
+  const adapterData =
+    acpData && typeof acpData === "object" && !Array.isArray(acpData)
+      ? acpData
+      : { details: acpData };
+  return {
+    ...fallbackData,
+    ...adapterData,
+    acpxCode: fallbackData.acpxCode,
+    detailCode: fallbackData.detailCode,
+  };
+}
+
 function buildErrorObject(params: BuildJsonRpcErrorParams): JsonRpcErrorObject {
   const fallbackData = buildFallbackData(params);
   if (hasValidAcpError(params.acp)) {
-    const data = mergeAcpErrorData(params.acp.data, fallbackData);
+    const mergeData = isPreferenceReplayDetailCode(params.detailCode)
+      ? mergeReplayErrorData
+      : mergeAcpErrorData;
+    const data = mergeData(params.acp.data, fallbackData);
     return {
       code: params.acp.code,
       message: params.acp.message,

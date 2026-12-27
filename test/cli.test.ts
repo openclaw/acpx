@@ -1954,23 +1954,45 @@ test("set returns an error when agent rejects unsupported session config params"
   });
 });
 
-for (const { selection, save, retire, replace, detailCode } of [
+for (const { reason, selection, save, retire, adapterData, replace, detailCode } of [
   {
+    reason: "agent rejects",
     selection: "mode plan",
     save: ["set-mode", "plan"],
     retire: "retired-plan",
+    adapterData: { modeId: "plan" },
     replace: ["set-mode", "auto"],
     detailCode: "SESSION_MODE_REPLAY_FAILED",
   },
   {
+    reason: "agent stops advertising",
     selection: "model first-model",
     save: ["set", "model", "first-model"],
     retire: "parameterized-models",
+    adapterData: undefined,
+    replace: ["set", "model", "default-model"],
+    detailCode: "SESSION_MODEL_REPLAY_FAILED",
+  },
+  {
+    reason: "agent rejects with text data",
+    selection: "model first-model",
+    save: ["set", "model", "first-model"],
+    retire: "reject-first-model.json",
+    adapterData: "retired",
+    replace: ["set", "model", "default-model"],
+    detailCode: "SESSION_MODEL_REPLAY_FAILED",
+  },
+  {
+    reason: "agent rejects with its own detailCode",
+    selection: "model first-model",
+    save: ["set", "model", "first-model"],
+    retire: "reject-first-model.json",
+    adapterData: { detailCode: "ADAPTER_RETIRED", model: "first-model" },
     replace: ["set", "model", "default-model"],
     detailCode: "SESSION_MODEL_REPLAY_FAILED",
   },
 ]) {
-  test(`a saved ${selection} the agent stops offering is named with a replacement command that works`, async () => {
+  test(`a saved ${selection} the ${reason} is named with a replacement command that works`, async () => {
     await withTempHome(async (homeDir) => {
       const cwd = path.join(homeDir, "workspace");
       const markers = path.join(homeDir, "markers");
@@ -1994,7 +2016,7 @@ for (const { selection, save, retire, replace, detailCode } of [
         assert.equal(result.code, 0, result.stderr);
       }
       try {
-        await fs.writeFile(path.join(markers, retire), "");
+        await fs.writeFile(path.join(markers, retire), JSON.stringify(adapterData) ?? "");
         const text = await invoke(["fixture", "prompt", "hi"]);
         assert.equal(text.code, 1, text.stdout + text.stderr);
         const output = text.stdout + text.stderr;
@@ -2007,12 +2029,22 @@ for (const { selection, save, retire, replace, detailCode } of [
 
         const json = await invoke(["--format", "json", "fixture", "prompt", "hi"]);
         assert.equal(json.code, 1, json.stdout + json.stderr);
-        const replayErrors = json.stdout
+        const errors = json.stdout
           .trim()
           .split("\n")
-          .map((line) => JSON.parse(line) as { error?: { data?: { detailCode?: string } } })
-          .filter((line) => line.error?.data?.detailCode === detailCode);
-        assert.equal(replayErrors.length, 1, json.stdout);
+          .map(
+            (line) =>
+              JSON.parse(line) as { id?: unknown; error?: { data?: Record<string, unknown> } },
+          )
+          .filter((line) => line.error);
+        const replayError = errors.pop();
+        assert.equal(replayError?.id, null, json.stdout);
+        assert.equal(replayError?.error?.data?.detailCode, detailCode, json.stdout);
+        assert.equal(replayError?.error?.data?.acpxCode, "RUNTIME", json.stdout);
+        assert.deepEqual(
+          errors.map((line) => line.error?.data),
+          adapterData === undefined ? [] : [adapterData],
+        );
 
         const replaced = await invoke(["fixture", ...replace]);
         assert.equal(replaced.code, 0, replaced.stdout + replaced.stderr);

@@ -223,14 +223,18 @@ export class GeminiAcpStartupTimeoutError extends AcpxOperationalError {
   }
 }
 
-const PREFERENCE_REPLAY_DETAIL_CODES = new Set<unknown>([
+const PREFERENCE_REPLAY_DETAIL_CODES = [
   "SESSION_MODE_REPLAY_FAILED",
   "SESSION_MODEL_REPLAY_FAILED",
   "SESSION_CONFIG_OPTION_REPLAY_FAILED",
-]);
+] as const;
 
-export function isPreferenceReplayDetailCode(detailCode: unknown): boolean {
-  return PREFERENCE_REPLAY_DETAIL_CODES.has(detailCode);
+export type PreferenceReplayDetailCode = (typeof PREFERENCE_REPLAY_DETAIL_CODES)[number];
+
+export function isPreferenceReplayDetailCode(
+  detailCode: unknown,
+): detailCode is PreferenceReplayDetailCode {
+  return PREFERENCE_REPLAY_DETAIL_CODES.some((code) => code === detailCode);
 }
 
 export class SessionModeReplayError extends AcpxOperationalError {
