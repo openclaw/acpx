@@ -105,6 +105,12 @@ test("resolveAgentCommand prefers explicit alias overrides over built-in alias m
   );
 });
 
+test("touchdown built-in launches the native Touchdown ACP server", () => {
+  assert.equal(AGENT_REGISTRY.touchdown, "touchdown acp");
+  assert.deepEqual(AGENT_ARGV_REGISTRY.touchdown, ["touchdown", "acp"]);
+  assert.equal(resolveAgentCommand("touchdown"), "touchdown acp");
+});
+
 test("trae built-in uses the standard traecli executable", () => {
   assert.equal(AGENT_REGISTRY.trae, "traecli acp serve");
   assert.equal(resolveAgentCommand("trae"), "traecli acp serve");
@@ -194,6 +200,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "pool",
     "qoder",
     "qwen",
+    "touchdown",
     "trae",
     "vibe",
     "zeroclaw",

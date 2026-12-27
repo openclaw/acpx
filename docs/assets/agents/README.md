@@ -3,7 +3,7 @@
 These 40 × 40 PNGs are resized from the sources below. A white background preserves contrast in light and dark themes. Brand names and marks belong to their owners; inclusion identifies launch profiles and does not imply endorsement.
 
 - LobeHub icons: copyright (c) 2023 LobeHub; [MIT license](LobeHub-MIT.txt).
-- Ante, fast-agent, Octomind, and ZeroClaw: upstream repositories use [Apache 2.0](Apache-2.0.txt).
+- Ante, fast-agent, Octomind, Touchdown, and ZeroClaw: upstream repositories use [Apache 2.0](Apache-2.0.txt).
 - Mux: upstream repository uses [AGPL 3.0](Mux-AGPL-3.0.txt).
 - Droid, fx, and iFlow: official site favicons; Mistral Vibe: official VS Code extension icon; no separate asset license is stated here.
 
@@ -38,5 +38,6 @@ These 40 × 40 PNGs are resized from the sources below. A white background prese
 | `iflow`            | [Original](https://cli.iflow.cn/img/favicon.ico)                                                                                                          |
 | `mux`              | [Original](https://raw.githubusercontent.com/coder/mux/89a8d14e1777f5023bd311d3933c77d86d061f35/docs/favicon.svg)                                         |
 | `octomind`         | [Original](https://raw.githubusercontent.com/muvon/octomind/38dfe3e22c5f115b307ef084df7c52c1f23f3edb/assets/octomind-icon.svg)                            |
+| `touchdown`        | [Original](https://raw.githubusercontent.com/deepvariance/touchdown/cb477a21e961a6dc176eb789b86e4b50e6a4ee34/assets/icon.svg)                                                       |
 | `vibe`             | [Original](https://marketplace.visualstudio.com/items?itemName=mistralai.mistral-vibe-code)                                                               |
 | `zeroclaw`         | [Original](https://raw.githubusercontent.com/zeroclaw-labs/zeroclaw/4c9edcf33716381b2c3455649cbd0f3e6b3a38b1/apps/tauri/icons/32x32.png)                  |
