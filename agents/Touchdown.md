@@ -14,11 +14,13 @@ touchdown login
 acpx touchdown exec 'fix the failing test'
 ```
 
-After the agent edits code, Touchdown runs the project's check command and sends a
-failure back to the model. A turn can therefore take as long as the project's tests.
+If the project has a check command, set with `touchdown check` or detected, Touchdown
+runs it after the agent edits code and sends a failure back to the model. A turn can
+then take as long as the project's tests. Without a check command, nothing runs.
 
 A project's own instructions, tool servers, hooks and skills stay off until you run
-`touchdown trust` in that project once.
+`touchdown trust` in that project. Trust covers their contents at that time. When they
+change, Touchdown can ask you to trust the project again.
 
 Touchdown advertises `session/load`, `session/resume`, `session/list` and
 `session/close`, image prompts, and HTTP MCP servers.
