@@ -41,6 +41,8 @@ agent's `embeddedContext` capability. Empty strings are valid names and payloads
 
 The `--file -` form is particularly handy for piping a long prompt from another tool while still tacking on a short instruction at the end.
 
+A JSON array from a file or stdin is read as ACP content blocks when at least one entry has a string `type`; every entry must then be a valid block, otherwise the command exits with code `2`. Any other JSON array, such as the output of `gh issue list --json number,title`, is sent as text. An empty array counts as an empty prompt.
+
 ## Persistent vs. one-shot
 
 | Command  | Reuses saved session?  | Writes saved session? | Queue-aware? |

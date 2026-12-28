@@ -230,6 +230,10 @@ function parseStructuredPrompt(source: string): PromptInput | undefined {
   if (isPromptInput(parsed)) {
     return parsed;
   }
+  // Without any block type this is ordinary JSON, such as the output of another tool.
+  if (!parsed.some((entry) => typeof asRecord(entry)?.type === "string")) {
+    return undefined;
+  }
   const detail =
     parsed
       .map((entry, index) => getContentBlockValidationError(entry, index))
@@ -238,7 +242,7 @@ function parseStructuredPrompt(source: string): PromptInput | undefined {
   throw new PromptInputValidationError(detail);
 }
 
-// Only text that is not JSON falls back to a plain-text prompt. Errors raised
+// Text that is not JSON falls back to a plain-text prompt. Errors raised
 // while validating parsed blocks must surface instead of turning the whole
 // structured prompt into text.
 function parseJsonArray(source: string): unknown[] | undefined {

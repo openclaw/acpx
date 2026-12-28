@@ -119,6 +119,28 @@ test("parsePromptSource keeps non-JSON bracket text as plain text", () => {
   );
 });
 
+test("parsePromptSource keeps JSON arrays without content blocks as plain text", () => {
+  for (const source of [
+    '[{"number":12,"title":"Login fails"}]',
+    '[\n  {"text": "no type"},\n  null\n]',
+    '["a", 1, ["b"]]',
+    '[{"type":1}]',
+  ]) {
+    assert.deepEqual(parsePromptSource(source), textPrompt(source));
+  }
+  assert.deepEqual(parsePromptSource("[]"), []);
+});
+
+test("parsePromptSource rejects content blocks mixed with other entries", () => {
+  for (const source of [
+    '["note",{"type":"text","text":"hi"}]',
+    '[{"type":"text","text":"hi"},{}]',
+    '[{"type":"text","text":"hi"},{"type":"video"}]',
+  ]) {
+    assert.throws(() => parsePromptSource(source), PromptInputValidationError);
+  }
+});
+
 test("parsePromptSource accepts resource and resource_link blocks", () => {
   const prompt = parsePromptSource(
     JSON.stringify([

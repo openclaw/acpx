@@ -3590,6 +3590,25 @@ test("exec accepts structured ACP prompt blocks from stdin", async () => {
   });
 });
 
+test("exec sends a piped JSON array without content blocks as text", async () => {
+  await withTempHome(async (homeDir) => {
+    const result = await runCli(
+      ["--agent", MOCK_AGENT_COMMAND, "--format", "json", "exec", "--file", "-", "group these"],
+      homeDir,
+      { stdin: '[{"number":12,"title":"Login fails"}]\n' },
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    const request = parseJsonRpcLines(result.stdout).find(
+      (message) => message.method === "session/prompt",
+    );
+    assert.deepEqual((request?.params as { prompt?: unknown } | undefined)?.prompt, [
+      { type: "text", text: '[{"number":12,"title":"Login fails"}]' },
+      { type: "text", text: "group these" },
+    ]);
+  });
+});
+
 test("prompt preserves structured ACP prompt blocks through the queue owner", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
