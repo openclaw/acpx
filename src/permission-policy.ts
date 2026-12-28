@@ -85,6 +85,19 @@ export function parsePermissionPolicy(
   return policy;
 }
 
+function parsePermissionPolicyJson(text: string, source: string): PermissionPolicy {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new SyntaxError(`${source}: permission policy is not valid JSON: ${reason}`, {
+      cause: error,
+    });
+  }
+  return parsePermissionPolicy(value, source);
+}
+
 export async function loadPermissionPolicySpec(
   spec: string | undefined,
   cwd: string,
@@ -95,7 +108,7 @@ export async function loadPermissionPolicySpec(
   }
 
   if (trimmed.startsWith("{")) {
-    return parsePermissionPolicy(JSON.parse(trimmed), "--permission-policy");
+    return parsePermissionPolicyJson(trimmed, "--permission-policy");
   }
 
   const policyPath = path.resolve(cwd, trimmed);
@@ -105,5 +118,5 @@ export async function loadPermissionPolicySpec(
   } catch (error) {
     throw fileReadError(error, "Permission policy file", policyPath);
   }
-  return parsePermissionPolicy(JSON.parse(raw), policyPath);
+  return parsePermissionPolicyJson(raw, policyPath);
 }
