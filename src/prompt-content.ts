@@ -219,6 +219,8 @@ export function textPrompt(text: string): PromptInput {
   ];
 }
 
+const JSON_AS_TEXT_HINT = `To send a JSON array as text, wrap it first: jq -Rs '[{type:"text",text:.}]'`;
+
 function parseStructuredPrompt(source: string): PromptInput | undefined {
   if (!source.startsWith("[")) {
     return undefined;
@@ -230,19 +232,17 @@ function parseStructuredPrompt(source: string): PromptInput | undefined {
   if (isPromptInput(parsed)) {
     return parsed;
   }
-  // Without any block type this is ordinary JSON, such as the output of another tool.
-  if (!parsed.some((entry) => typeof asRecord(entry)?.type === "string")) {
-    return undefined;
-  }
   const detail =
     parsed
       .map((entry, index) => getContentBlockValidationError(entry, index))
       .find((message) => message !== undefined) ??
     "Structured prompt JSON must be an array of valid ACP content blocks";
-  throw new PromptInputValidationError(detail);
+  // Without any block type this may be the output of another tool, piped in as a prompt.
+  const hasBlockType = parsed.some((entry) => typeof asRecord(entry)?.type === "string");
+  throw new PromptInputValidationError(hasBlockType ? detail : `${detail}. ${JSON_AS_TEXT_HINT}`);
 }
 
-// Text that is not JSON falls back to a plain-text prompt. Errors raised
+// Only text that is not JSON falls back to a plain-text prompt. Errors raised
 // while validating parsed blocks must surface instead of turning the whole
 // structured prompt into text.
 function parseJsonArray(source: string): unknown[] | undefined {
