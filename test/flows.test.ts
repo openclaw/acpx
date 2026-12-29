@@ -181,6 +181,9 @@ test("compat recovery stops when ambiguous prefixes exhaust work before a valid 
   // Earlier unmatched openers consume scan work; the candidate also needs parse work.
   assert.deepEqual(extractJsonObject(`${"{".repeat(6)}${json}`), JSON.parse(json));
   assert.throws(() => extractJsonObject(`${"{".repeat(7)}${json}`), /Could not parse JSON/);
+  // Whitespace around the reply adds no work.
+  const padded = `${"{".repeat(7)}${json}${" ".repeat(256)}`;
+  assert.throws(() => extractJsonObject(padded), /Could not parse JSON/);
 });
 
 test("parseJsonObject parses fenced JSON without regex backtracking", () => {
@@ -3450,6 +3453,9 @@ test("compatibility recovery keeps a value outside code examples", () => {
     `Result: {"route":"bug"}\n${code}${example}`,
     `\`\`\`json\n// answer\n{"route":"bug"}\n\`\`\`\n${example}`,
   ];
+  for (const label of ['json title="result.json"', "jsonc"]) {
+    replies.push(`\`\`\`${label}\n// answer\n{"route":"bug"}\n\`\`\`\n${example}`);
+  }
   for (const text of replies) {
     assert.deepEqual(extractJsonObject(text), { route: "bug" }, text);
     assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { route: "docs" }, text);

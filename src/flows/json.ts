@@ -76,13 +76,13 @@ function recoverJsonIfAllowed(
   if (mode === "fenced") {
     return block.parsed;
   }
-  const embedded = parseBalancedJsonCandidate(text);
+  // The work budget of the recovery depends on the length without outer whitespace.
+  const embedded = parseBalancedJsonCandidate(text.trim());
   if (!embedded.ok) {
     return block.parsed;
   }
-  const inExample = block.examples.some(
-    ({ start, end }) => start <= embedded.start && embedded.start < end,
-  );
+  const position = text.length - text.trimStart().length + embedded.start;
+  const inExample = block.examples.some(({ start, end }) => start <= position && position < end);
   return block.parsed.ok && inExample ? block.parsed : embedded;
 }
 
@@ -95,7 +95,8 @@ type JsonBlockSearch = {
 function findJsonBlock(text: string): JsonBlockSearch {
   const examples: MarkdownBlock[] = [];
   for (const block of markdownBlocks(text)) {
-    if (!/^(json)?$/i.test(block.info)) {
+    // Also "jsonc" and metadata, such as `json title="result.json"`.
+    if (block.info && !/^json/i.test(block.info)) {
       examples.push(block);
       continue;
     }

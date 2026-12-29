@@ -57,7 +57,7 @@ from anywhere else in the reply does not. In `fenced` mode the later block is
 always used.
 
 The fences of a later block are on lines of their own, indented by at most three
-spaces, and the block is labeled `json` or not at all.
+spaces, and its label starts with `json` or is missing.
 
 Compatibility recovery parses candidates as it finds them and bounds
 the total scanning and parsing work relative to the input length. Large output
