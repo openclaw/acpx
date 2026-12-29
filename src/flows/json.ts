@@ -37,7 +37,7 @@ export function parseJsonObject(
     return direct.value;
   }
 
-  const fenced = parseFencedJsonIfAllowed(trimmed, mode);
+  const fenced = parseFencedJsonIfAllowed(trimmed, String(text), mode);
   if (fenced.ok) {
     return fenced.value;
   }
@@ -54,31 +54,29 @@ export function parseJsonObject(
 
 function parseFencedJsonIfAllowed(
   text: string,
+  untrimmed: string,
   mode: JsonObjectParseMode,
 ): { ok: true; value: unknown } | { ok: false } {
   if (mode !== "fenced" && mode !== "compat") {
     return { ok: false };
   }
-  const block = parseFencedJsonBlock(text);
-  if (block.ok) {
-    return block;
-  }
-  // Replies without such a block may have JSON between inline backticks.
   const fencedText = extractFencedJsonText(text);
-  return fencedText === null ? { ok: false } : tryParse(fencedText);
+  const first = fencedText === null ? ({ ok: false } as const) : tryParse(fencedText);
+  return first.ok ? first : parseFencedJsonBlock(untrimmed);
 }
 
-// Finds the first Markdown block that is JSON, after any code examples. Its
-// fences are lines of their own: backticks in prose or code do not count.
+// Finds a later Markdown block that is JSON when the first fence is not, such as
+// a code example. Fences are lines of their own here: backticks in prose or in
+// code do not count, and the indentation of the first line does.
 function parseFencedJsonBlock(text: string): { ok: true; value: unknown } | { ok: false } {
   const lines = text.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
-    const { ticks, info } = splitFenceLine(lines[index]);
-    if (!ticks || info.includes("`")) {
+    const { fence, info } = splitFenceLine(lines[index]);
+    if (!fence || (fence[0] === "`" && info.includes("`"))) {
       continue;
     }
     const start = index + 1;
-    index = findClosingFenceLine(lines, start, ticks);
+    index = findClosingFenceLine(lines, start, fence);
     if (index < lines.length && /^(json)?$/i.test(info)) {
       const parsed = tryParse(lines.slice(start, index).join("\n"));
       if (parsed.ok) {
@@ -89,17 +87,17 @@ function parseFencedJsonBlock(text: string): { ok: true; value: unknown } | { ok
   return { ok: false };
 }
 
-function splitFenceLine(line: string): { ticks: string; info: string } {
+function splitFenceLine(line: string): { fence: string; info: string } {
   // Markdown reads a line that is indented by four spaces as code, not as a fence.
-  const [prefix, ticks] = /^ {0,3}(`{3,})/.exec(line) ?? ["", ""];
-  return { ticks, info: line.slice(prefix.length).trim() };
+  const [prefix, fence] = /^ {0,3}(`{3,}|~{3,})/.exec(line) ?? ["", ""];
+  return { fence, info: line.slice(prefix.length).trim() };
 }
 
 function findClosingFenceLine(lines: string[], start: number, opening: string): number {
   let index = start;
   while (index < lines.length) {
-    const { ticks, info } = splitFenceLine(lines[index]);
-    if (ticks.length >= opening.length && !info) {
+    const { fence, info } = splitFenceLine(lines[index]);
+    if (fence.startsWith(opening) && !info) {
       break;
     }
     index += 1;

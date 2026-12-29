@@ -3428,7 +3428,8 @@ for (const omitted of ["catalog", "option", "non-list catalog"] as const) {
   });
 }
 
-test("fenced JSON accepts inline backticks when there is no JSON block", () => {
+test("fenced JSON keeps the value of the first triple backticks", () => {
+  assert.equal(extractJsonObject("It is ```42```.\n```json\n{}\n```"), 42);
   for (const text of [
     'Result: ```json {"route":"bug"}```',
     '```ts\nlog(1)\n```\nor {"route":"bug"}',
@@ -3453,7 +3454,25 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
       "```42``` is right.",
       ...answer,
     ],
-    "inline code before a code block": ["It prints ```42```.", "```ts", "log(1)", "```", ...answer],
+    "an indented example at the start": [
+      "    ``` json",
+      "    42",
+      "    ```",
+      "```",
+      '{"route":"bug"}',
+      "```",
+    ],
+    "an example in a tilde fence": [
+      "```ts",
+      "log(1)",
+      "```",
+      "~~~md",
+      "```json",
+      "42",
+      "```",
+      "~~~",
+      ...answer,
+    ],
     "an indented example": [
       "```ts",
       "log(1)",

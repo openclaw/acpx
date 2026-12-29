@@ -49,11 +49,11 @@ The CLI resolves `acpx/flows` in the entry module and its imported helpers witho
 ## Parsing JSON output
 
 `extractJsonObject(text)` and `parseJsonObject(text, { mode: "compat" })` try
-direct JSON, then the first fenced block with valid JSON, then balanced objects
-or arrays embedded in prose. A fenced block has its fences on lines of their own,
-indented by at most three spaces, and the label `json` or none, so code examples
-before the answer are skipped. Without such a block, JSON between inline triple
-backticks is accepted too.
+direct JSON, then a fenced JSON block, then balanced objects or arrays embedded
+in prose. The first triple backticks are tried first, also inside a sentence. If
+they do not hold JSON, for example because the reply starts with a code example,
+the first later block with valid JSON is used. Its fences are on lines of their
+own, indented by at most three spaces, and it is labeled `json` or not at all.
 
 Compatibility recovery parses candidates as it finds them and bounds
 the total scanning and parsing work relative to the input length. Large output
