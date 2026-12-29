@@ -67,21 +67,20 @@ function parseFencedJsonIfAllowed(
 }
 
 // Finds a block that is JSON when the first triple backticks are not, such as a
-// code example. Only fences at the start of a line count. Lists, quotes and other
-// Markdown containers are not read, so an example in them is not taken as the
+// code example. Only blocks whose fences are not indented count. Lists, quotes and
+// other Markdown containers are not read, so an example in them is not taken as the
 // answer. Compatibility mode recovers embedded JSON instead.
 function parseLaterJsonBlock(text: string): { ok: true; value: unknown } | { ok: false } {
-  // A block can be hidden in an HTML comment.
-  const lines = text.includes("<!--") ? [] : text.split("\n");
+  const lines = text.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
-    const [, fence, info] = /^(`{3,}|~{3,})([^`]*)$/.exec(lines[index]) ?? [];
-    if (!fence) {
+    index = skipHtmlComment(lines, index);
+    const opening = parseOpeningFence(lines[index] ?? "");
+    if (!opening) {
       continue;
     }
     const start = index + 1;
-    index = findClosingFence(lines, start, fence);
-    // Metadata may follow the label, such as `json title="result.json"`.
-    if (index < lines.length && /^(?:jsonc?(?:\s|$)|$)/i.test(info.trim())) {
+    index = findClosingFence(lines, start, opening);
+    if (opening.mayBeJson && index < lines.length) {
       const parsed = tryParse(lines.slice(start, index).join("\n"));
       if (parsed.ok) {
         return parsed;
@@ -91,13 +90,42 @@ function parseLaterJsonBlock(text: string): { ok: true; value: unknown } | { ok:
   return { ok: false };
 }
 
-function findClosingFence(lines: string[], start: number, opening: string): number {
+function skipHtmlComment(lines: string[], start: number): number {
+  const opening = lines[start].lastIndexOf("<!--");
+  if (opening === -1 || lines[start].includes("-->", opening)) {
+    return start;
+  }
+  let index = start + 1;
+  while (index < lines.length && !lines[index].includes("-->")) {
+    index += 1;
+  }
+  return index;
+}
+
+type OpeningFence = { fence: string; inList: boolean; mayBeJson: boolean };
+
+// A fence that is indented or in a list item still encloses its content, so a
+// fence in that content does not count.
+function parseOpeningFence(line: string): OpeningFence | null {
+  const [, prefix, fence, info] =
+    /^( {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}(?!.*`)|~{3,})(.*)$/s.exec(line) ?? [];
+  if (!fence) {
+    return null;
+  }
+  return {
+    fence,
+    inList: prefix.trim() !== "",
+    // Metadata may follow the label, such as `json title="result.json"`.
+    mayBeJson: !prefix && /^(?:jsonc?(?:\s|$)|$)/i.test(info.trim()),
+  };
+}
+
+function findClosingFence(lines: string[], start: number, opening: OpeningFence): number {
+  const pattern = opening.inList
+    ? /^[ \t]*(`{3,}|~{3,})[ \t\r]*$/
+    : /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
   let index = start;
-  while (index < lines.length) {
-    const closing = /^(`{3,}|~{3,})[ \t\r]*$/.exec(lines[index])?.[1];
-    if (closing?.startsWith(opening)) {
-      break;
-    }
+  while (index < lines.length && !pattern.exec(lines[index])?.[1].startsWith(opening.fence)) {
     index += 1;
   }
   return index;

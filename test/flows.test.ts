@@ -3455,6 +3455,11 @@ test("fenced JSON does not guess when a later block may be an example", () => {
   }
 });
 
+test("fenced JSON keeps HTML comment text in a later block", () => {
+  const text = '```ts\nf()\n```\n```json\n{"html":"<!-- note"}\n```';
+  assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { html: "<!-- note" });
+});
+
 test("fenced JSON skips earlier blocks that are not JSON", () => {
   const answer = ["```json", '{"route":"bug"}', "```"];
   const replies: Record<string, string[]> = {
@@ -3538,6 +3543,31 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
     ],
     "an example in a list": ["- ```ts", "  const options = {};", "  ```", "", ...answer],
     "an example in a numbered list": ["  10. ```ts", "      f()", "      ```", "", ...answer],
+    "an example in an indented block": [" ````md", "```json", '{"a":1}', "```", " ````", ...answer],
+    "an example in a tilde block with a backtick": [
+      "```ts",
+      "f()",
+      "```",
+      "~~~md `x`",
+      "```json",
+      '{"a":1}',
+      "```",
+      "~~~",
+      ...answer,
+    ],
+    "an indented closing fence": ["```ts", "f()", "  ```", ...answer],
+    "an example in an HTML comment": [
+      "```ts",
+      "f()",
+      "```",
+      "<!--",
+      "```json",
+      '{"a":1}',
+      "```",
+      "-->",
+      ...answer,
+    ],
+    "comment text in code": ["```html", "<!-- note", "```", "", ...answer],
     "a fence inside code": ["```ts", "const marker = '```';", "```", ...answer],
     "a value in a block of another language": [
       "```sh",
