@@ -3453,7 +3453,7 @@ test("compatibility recovery keeps a value outside code examples", () => {
     `Result: {"route":"bug"}\n${code}${example}`,
     `\`\`\`json\n// answer\n{"route":"bug"}\n\`\`\`\n${example}`,
   ];
-  for (const label of ['json title="result.json"', "jsonc"]) {
+  for (const label of ['json title="result.json"', "jsonc", "text", "output"]) {
     replies.push(`\`\`\`${label}\n// answer\n{"route":"bug"}\n\`\`\`\n${example}`);
   }
   for (const text of replies) {
@@ -3516,6 +3516,7 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
       "````",
       ...answer,
     ],
+    "a Jsonnet example": ["```ts", "f()", "```", "```jsonnet", '{"a":1}', "```", ...answer],
     "a fence inside code": ["```ts", "const marker = '```';", "```", ...answer],
     "a value in a block of another language": [
       "```sh",

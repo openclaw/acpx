@@ -88,16 +88,23 @@ function recoverJsonIfAllowed(
 
 type JsonBlockSearch = {
   parsed: { ok: true; value: unknown } | { ok: false };
-  // The blocks with another label that come before the JSON block.
+  // The code blocks that come before the JSON block.
   examples: MarkdownBlock[];
 };
+
+const JSON_LABEL = /^(?:jsonc?)?$/i;
+// Blocks that can hold the answer of an agent, although it is not marked as JSON.
+const TEXT_LABEL = /^(?:json5|text|txt|plain|plaintext|output)$/i;
 
 function findJsonBlock(text: string): JsonBlockSearch {
   const examples: MarkdownBlock[] = [];
   for (const block of markdownBlocks(text)) {
-    // Also "jsonc" and metadata, such as `json title="result.json"`.
-    if (block.info && !/^json/i.test(block.info)) {
-      examples.push(block);
+    // Metadata may follow the label, such as `json title="result.json"`.
+    const [label] = block.info.split(/\s/, 1);
+    if (!JSON_LABEL.test(label)) {
+      if (!TEXT_LABEL.test(label)) {
+        examples.push(block);
+      }
       continue;
     }
     const parsed = tryParse(block.content);
