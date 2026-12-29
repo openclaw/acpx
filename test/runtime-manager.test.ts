@@ -6240,7 +6240,9 @@ test("AcpRuntimeManager steers through _session/steering when the agent advertis
       },
       steerOutcome: outcome,
     });
-    const { store, manager, turn } = createSteeringManager(fake.client);
+    const { store, manager, turn } = createSteeringManager(fake.client, {
+      sessionUpdates: () => "ordered",
+    });
     const collected = collectTurn(turn);
     await fake.promptWritten.promise;
 
@@ -6259,6 +6261,7 @@ test("AcpRuntimeManager steers through _session/steering when the agent advertis
     fake.prompts[0].release({});
     assert.equal((await collected).result.status, "completed");
     const saved = await store.load("steer-session");
+    assert.deepEqual(fake.idleWindows, [1_000]);
     assert.equal(saved?.lastRequestId, expected ? "req-first" : "req-steer");
     assert.deepEqual(saved?.initializeMeta, { steering: { supported: true } });
   }

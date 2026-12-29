@@ -119,9 +119,11 @@ each behavior independently in `AcpRuntimeOptions.turnCompletion`.
   response. On `end_turn` the runtime still drains received updates but
   requires no additional idle time. Later notifications can miss the turn.
   Return `"allow-late"` or omit the callback to keep the default.
-  Agents that steer with concurrent `session/prompt` requests always use
-  the default wait for every prompt and skip the callback. This preserves
-  the order in which prompts settle and record usage.
+  The runtime skips this callback for agents that support steering. They
+  keep the default wait even if the host has not submitted a steer. A second
+  prompt can still be settling, and a separate `_session/steering` request
+  can confirm injection after `end_turn`. The runtime records the steer
+  only after that confirmation.
 - Set `lookupFirstTurnTitle` to `false` if your application manages its own
   titles. This skips the first-turn `session/list` lookup. Titles provided by
   the agent still apply.

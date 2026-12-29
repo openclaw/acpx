@@ -1602,10 +1602,10 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn,
     sessionId: string,
   ): ReturnType<typeof runPromptTurn> {
-    // Concurrent prompts settle after their individual drains. Shortening one
-    // of those waits can change the result and usage observed by the host.
+    // A steer can race the final checkpoint, either as a concurrent prompt
+    // or as a separate acknowledgement that arrives after end_turn.
     const orderedUpdates =
-      resolveSteeringMethod(turn.client.initializeResult) !== "session/prompt" &&
+      resolveSteeringMethod(turn.client.initializeResult) === undefined &&
       this.options.turnCompletion?.sessionUpdates?.({
         sessionKey: turn.owner.sessionKey,
         acpxRecordId: turn.record.acpxRecordId,

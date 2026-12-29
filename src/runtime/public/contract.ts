@@ -545,7 +545,7 @@ export type AcpRuntimeOptions = {
   turnCompletion?: {
     /**
      * Use "ordered" only when all turn updates precede the successful reply.
-     * Agents that steer via concurrent prompts always keep the default wait.
+     * Agents supporting steering always keep the default wait.
      */
     sessionUpdates?: (session: {
       /** Host identity, independent of the identifiers reported by the peer. */
