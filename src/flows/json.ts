@@ -72,12 +72,12 @@ function parseFencedJsonIfAllowed(
 function parseLaterJsonBlock(text: string): { ok: true; value: unknown } | { ok: false } {
   const lines = text.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
-    const { fence, info } = splitFenceLine(lines[index]);
+    const { fence, info, indent } = splitFenceLine(lines[index]);
     if (!fence) {
       continue;
     }
     const start = index + 1;
-    index = findClosingFenceLine(lines, start, fence);
+    index = findClosingFenceLine(lines, start, fence, indent);
     // Metadata may follow the label, such as `json title="result.json"`.
     if (index < lines.length && /^(?:jsonc?(?:\s|$)|$)/i.test(info)) {
       const parsed = tryParse(lines.slice(start, index).join("\n"));
@@ -89,19 +89,34 @@ function parseLaterJsonBlock(text: string): { ok: true; value: unknown } | { ok:
   return { ok: false };
 }
 
-function splitFenceLine(line: string): { fence: string; info: string } {
-  // Markdown reads a line that is indented by four spaces as code, not as a fence.
-  const [prefix, fence] = /^ {0,3}(`{3,}|~{3,})/.exec(line) ?? ["", ""];
+// A line that is indented by four spaces is code, not a fence. A list item can
+// start with a fence, and its closing fence is then indented like the item.
+function splitFenceLine(line: string): { fence: string; info: string; indent: number } {
+  const [prefix, marker, fence] = /^ {0,3}((?:(?:[-*+]|\d{1,9}[.)]) +)*)(`{3,}|~{3,})/.exec(
+    line,
+  ) ?? ["", "", ""];
   const info = line.slice(prefix.length).trim();
+  const indent = marker ? prefix.length - fence.length : 0;
   // Backticks after a fence of backticks make it inline code.
-  return fence.startsWith("`") && info.includes("`") ? { fence: "", info } : { fence, info };
+  const inline = fence.startsWith("`") && info.includes("`");
+  return { fence: inline ? "" : fence, info, indent };
 }
 
-function findClosingFenceLine(lines: string[], start: number, opening: string): number {
+function findClosingFenceLine(
+  lines: string[],
+  start: number,
+  opening: string,
+  indent: number,
+): number {
   let index = start;
   while (index < lines.length) {
-    const { fence, info } = splitFenceLine(lines[index]);
-    if (fence.startsWith(opening) && !info) {
+    const line = lines[index].trimEnd();
+    const fence = line.trimStart();
+    if (
+      fence.startsWith(opening) &&
+      fence === opening[0].repeat(fence.length) &&
+      line.length - fence.length <= indent + 3
+    ) {
       break;
     }
     index += 1;

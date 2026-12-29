@@ -3496,6 +3496,16 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
       ...answer,
     ],
     "a Jsonnet example": ["```ts", "f()", "```", "```jsonnet", '{"a":1}', "```", ...answer],
+    "an example in a list": ["- ```ts", "  const options = {};", "  ```", "", ...answer],
+    "an example in a numbered list": ["  10. ```ts", "      f()", "      ```", "", ...answer],
+    "an answer in a list": [
+      "1. ```ts",
+      "   f()",
+      "   ```",
+      "2. ```json",
+      '   {"route":"bug"}',
+      "   ```",
+    ],
     "a fence inside code": ["```ts", "const marker = '```';", "```", ...answer],
     "a value in a block of another language": [
       "```sh",
