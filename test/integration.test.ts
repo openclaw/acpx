@@ -5721,6 +5721,45 @@ test("integration: --no-wait stdin prompt checkpoints live assistant updates", a
   });
 });
 
+test("integration: sessions close finishes when the agent ignores session/close", async () => {
+  await withTempHome(async (homeDir) => {
+    const closeMarker = path.join(homeDir, "close-requested");
+    const base = [
+      "--agent",
+      `${LOAD_CAPABLE_MOCK_AGENT_COMMAND} --ignore-close-session --close-session-marker ${JSON.stringify(closeMarker)}`,
+      "--cwd",
+      homeDir,
+      "--ttl",
+      "60",
+      "--format",
+      "json",
+    ];
+    const created = await runCli([...base, "sessions", "new"], homeDir);
+    assert.equal(created.code, 0, created.stderr);
+    const { acpxRecordId } = JSON.parse(created.stdout) as { acpxRecordId: string };
+    const recordPath = path.join(homeDir, ".acpx", "sessions", `${acpxRecordId}.json`);
+    const readRecord = async () => {
+      const record = parseSessionRecord(JSON.parse(await fs.readFile(recordPath, "utf8")));
+      assert.ok(record);
+      return record;
+    };
+    const prompt = await runCli([...base, "prompt", "echo warm-owner"], homeDir);
+    assert.equal(prompt.code, 0, prompt.stderr);
+    const owner = await readQueueOwnerLock(homeDir, acpxRecordId);
+    const { pid: agentPid } = await readRecord();
+    assert.ok(agentPid);
+
+    const closed = await runCli([...base, "sessions", "close"], homeDir, { timeoutMs: 30_000 });
+
+    assert.equal(closed.code, 0, closed.stderr);
+    assert.notEqual(await fs.readFile(closeMarker, "utf8"), "");
+    assert.equal((await readRecord()).closed, true);
+    for (const pid of [owner.pid, agentPid]) {
+      assert.equal(await waitForPidExit(pid, 5_000), true, `process ${pid} survived`);
+    }
+  });
+});
+
 test("integration: sessions close stays closed after live checkpoints", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(homeDir, "cwd-"));

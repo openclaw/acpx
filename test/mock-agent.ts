@@ -92,6 +92,7 @@ type MockAgentOptions = {
   supportsLoadSession: boolean;
   supportsResumeSession: boolean;
   supportsCloseSession: boolean;
+  ignoreCloseSession: boolean;
   supportsListSessions: boolean;
   supportsForkSession: boolean;
   listPageSize: number;
@@ -376,6 +377,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
   let supportsLoadSession = false;
   let supportsResumeSession = false;
   let supportsCloseSession = false;
+  let ignoreCloseSession = false;
   let supportsListSessions = false;
   let supportsForkSession = false;
   let listPageSize = 100;
@@ -561,6 +563,12 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
       continue;
     }
 
+    if (token === "--ignore-close-session") {
+      supportsCloseSession = true;
+      ignoreCloseSession = true;
+      continue;
+    }
+
     if (token === "--supports-list-sessions") {
       supportsListSessions = true;
       continue;
@@ -668,6 +676,7 @@ function parseMockAgentOptions(argv: string[]): MockAgentOptions {
     supportsLoadSession,
     supportsResumeSession,
     supportsCloseSession,
+    ignoreCloseSession,
     supportsListSessions,
     supportsForkSession,
     listPageSize,
@@ -1063,6 +1072,9 @@ class MockAgent {
     this.sessions.delete(params.sessionId);
     if (this.options.closeSessionMarker) {
       writeFileSync(this.options.closeSessionMarker, `${params.sessionId}\n`, { flag: "a" });
+    }
+    if (this.options.ignoreCloseSession) {
+      return await new Promise(() => {});
     }
     return {};
   }
