@@ -181,9 +181,6 @@ test("compat recovery stops when ambiguous prefixes exhaust work before a valid 
   // Earlier unmatched openers consume scan work; the candidate also needs parse work.
   assert.deepEqual(extractJsonObject(`${"{".repeat(6)}${json}`), JSON.parse(json));
   assert.throws(() => extractJsonObject(`${"{".repeat(7)}${json}`), /Could not parse JSON/);
-  // Whitespace around the reply adds no work.
-  const padded = `${"{".repeat(7)}${json}${" ".repeat(256)}`;
-  assert.throws(() => extractJsonObject(padded), /Could not parse JSON/);
 });
 
 test("parseJsonObject parses fenced JSON without regex backtracking", () => {
@@ -3432,36 +3429,18 @@ for (const omitted of ["catalog", "option", "non-list catalog"] as const) {
 }
 
 test("fenced JSON keeps the value of the first triple backticks", () => {
-  assert.equal(extractJsonObject("It is ```42```.\n```json\n{}\n```"), 42);
-  for (const text of [
-    'Result: ```json {"route":"bug"}```',
-    '```ts\nlog(1)\n```\nor {"route":"bug"}',
-  ]) {
-    assert.deepEqual(extractJsonObject(text), { route: "bug" });
-  }
-  assert.deepEqual(parseJsonObject('Result: ```{"route":"bug"}```', { mode: "fenced" }), {
-    route: "bug",
-  });
+  const text = "It is ```42```.\n```json\n{}\n```";
+  assert.equal(parseJsonObject(text, { mode: "fenced" }), 42);
+  assert.equal(extractJsonObject(text), 42);
 });
 
-test("compatibility recovery keeps a value outside code examples", () => {
-  const code = "```ts\nlog(1)\n```\n";
+test("compat recovery does not prefer a later JSON block", () => {
   const example = '```json\n{"route":"docs"}\n```';
-  const replies = [
-    `Result: {"route":"bug"}\n~~~json\n{"route":"docs"}\n~~~`,
-    `${code}Result: {"route":"bug"}\n${example}`,
-    `Result: {"route":"bug"}\n${code}${example}`,
-    `\`\`\`json\n// answer\n{"route":"bug"}\n\`\`\`\n${example}`,
-  ];
-  for (const label of ['json title="result.json"', "jsonc", "text", "output"]) {
-    replies.push(`\`\`\`${label}\n// answer\n{"route":"bug"}\n\`\`\`\n${example}`);
+  for (const label of ["ts", "text", "console"]) {
+    const text = `\`\`\`${label}\n{"route":"bug"}\n\`\`\`\n${example}`;
+    assert.deepEqual(extractJsonObject(text), { route: "bug" });
+    assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { route: "docs" });
   }
-  for (const text of replies) {
-    assert.deepEqual(extractJsonObject(text), { route: "bug" }, text);
-    assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { route: "docs" }, text);
-  }
-  // Without a JSON block, the value from the example is still used.
-  assert.deepEqual(extractJsonObject('```ts\nconst o = {"a":1};\n```'), { a: 1 });
 });
 
 test("fenced JSON skips earlier blocks that are not JSON", () => {
@@ -3534,9 +3513,7 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
   for (const [name, lines] of Object.entries(replies)) {
     for (const newline of ["\n", "\r\n"]) {
       const text = lines.join(newline);
-      for (const mode of ["fenced", "compat"] as const) {
-        assert.deepEqual(parseJsonObject(text, { mode }), { route: "bug" }, `${name}, ${mode}`);
-      }
+      assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { route: "bug" }, name);
       assert.throws(() => parseStrictJsonObject(text), /Could not parse JSON/);
     }
   }

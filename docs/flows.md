@@ -50,17 +50,7 @@ The CLI resolves `acpx/flows` in the entry module and its imported helpers witho
 
 `extractJsonObject(text)` and `parseJsonObject(text, { mode: "compat" })` try
 direct JSON, then a fenced JSON block, then balanced objects or arrays embedded
-in prose. The first triple backticks are tried first, also inside a sentence. If
-they do not hold JSON, because the reply starts with a code example for instance,
-a value from that example gives way to a later block with valid JSON. A value
-from anywhere else in the reply does not. In `fenced` mode the later block is
-always used.
-
-The fences of a later block are on lines of their own, indented by at most three
-spaces, and its label is `json`, `jsonc` or missing. A `text` block is not a code
-example.
-
-Compatibility recovery parses candidates as it finds them and bounds
+in prose. Compatibility recovery parses candidates as it finds them and bounds
 the total scanning and parsing work relative to the input length. Large output
 or many separate malformed candidates do not by themselves prevent extraction.
 
@@ -70,7 +60,11 @@ helper throws the usual `Could not parse JSON` error. Prefer direct or fenced
 JSON when recovery must not depend on surrounding prose; those parsing paths
 are unaffected by the compatibility recovery budget. Use
 `parseStrictJsonObject(text)` to require direct JSON, or `mode: "fenced"` to
-accept direct JSON and fenced blocks without embedded recovery. Literal triple
+accept direct JSON and fenced blocks without embedded recovery. In that mode, if
+the first triple backticks do not hold JSON because the reply starts with a code
+example, the first later block with valid JSON is used. Its fences are on lines of
+their own, indented by at most three spaces, and its label is `json`, `jsonc` or
+missing. Literal triple
 backticks inside JSON strings do not close the surrounding fence, including
 when those strings contain escaped quotes or backslashes.
 

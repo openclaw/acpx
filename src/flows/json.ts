@@ -38,14 +38,16 @@ export function parseJsonObject(
     return direct.value;
   }
 
-  const fenced = parseFencedJsonIfAllowed(trimmed, mode);
+  const fenced = parseFencedJsonIfAllowed(trimmed, normalized, mode);
   if (fenced.ok) {
     return fenced.value;
   }
 
-  const recovered = recoverJsonIfAllowed(normalized, mode);
-  if (recovered.ok) {
-    return recovered.value;
+  if (mode === "compat") {
+    const balanced = parseBalancedJsonCandidate(trimmed);
+    if (balanced.ok) {
+      return balanced.value;
+    }
   }
 
   throw new Error(`Could not parse JSON from assistant output:\n${trimmed}`);
@@ -53,89 +55,38 @@ export function parseJsonObject(
 
 function parseFencedJsonIfAllowed(
   text: string,
+  untrimmed: string,
   mode: JsonObjectParseMode,
 ): { ok: true; value: unknown } | { ok: false } {
   if (mode !== "fenced" && mode !== "compat") {
     return { ok: false };
   }
   const fencedText = extractFencedJsonText(text);
-  return fencedText === null ? { ok: false } : tryParse(fencedText);
+  const first = fencedText === null ? ({ ok: false } as const) : tryParse(fencedText);
+  return first.ok || mode === "compat" ? first : parseLaterJsonBlock(untrimmed);
 }
 
-// Runs when the first triple backticks are not JSON, such as a code example.
-// In compatibility mode a value embedded in the reply keeps its priority over a
-// later JSON block, unless it is part of a code example before that block.
-function recoverJsonIfAllowed(
-  text: string,
-  mode: JsonObjectParseMode,
-): { ok: true; value: unknown } | { ok: false } {
-  if (mode !== "fenced" && mode !== "compat") {
-    return { ok: false };
-  }
-  const block = findJsonBlock(text);
-  if (mode === "fenced") {
-    return block.parsed;
-  }
-  // The work budget of the recovery depends on the length without outer whitespace.
-  const embedded = parseBalancedJsonCandidate(text.trim());
-  if (!embedded.ok) {
-    return block.parsed;
-  }
-  const position = text.length - text.trimStart().length + embedded.start;
-  const inExample = block.examples.some(({ start, end }) => start <= position && position < end);
-  return block.parsed.ok && inExample ? block.parsed : embedded;
-}
-
-type JsonBlockSearch = {
-  parsed: { ok: true; value: unknown } | { ok: false };
-  // The code blocks that come before the JSON block.
-  examples: MarkdownBlock[];
-};
-
-const JSON_LABEL = /^(?:jsonc?)?$/i;
-// Blocks that can hold the answer of an agent, although it is not marked as JSON.
-const TEXT_LABEL = /^(?:json5|text|txt|plain|plaintext|output)$/i;
-
-function findJsonBlock(text: string): JsonBlockSearch {
-  const examples: MarkdownBlock[] = [];
-  for (const block of markdownBlocks(text)) {
-    // Metadata may follow the label, such as `json title="result.json"`.
-    const [label] = block.info.split(/\s/, 1);
-    if (!JSON_LABEL.test(label)) {
-      if (!TEXT_LABEL.test(label)) {
-        examples.push(block);
-      }
-      continue;
-    }
-    const parsed = tryParse(block.content);
-    if (parsed.ok) {
-      return { parsed, examples };
-    }
-  }
-  return { parsed: { ok: false }, examples };
-}
-
-type MarkdownBlock = { info: string; content: string; start: number; end: number };
-
-// Fences are lines of their own: backticks in prose or in code do not count.
-function* markdownBlocks(text: string): Generator<MarkdownBlock> {
+// Finds a Markdown block that is JSON when the first triple backticks are not,
+// such as a code example. Fences are lines of their own here: backticks in prose
+// or in code do not count. Compatibility mode recovers embedded JSON instead.
+function parseLaterJsonBlock(text: string): { ok: true; value: unknown } | { ok: false } {
   const lines = text.split("\n");
-  let start = 0;
   for (let index = 0; index < lines.length; index += 1) {
     const { fence, info } = splitFenceLine(lines[index]);
     if (!fence) {
-      start += lines[index].length + 1;
       continue;
     }
-    const closing = findClosingFenceLine(lines, index + 1, fence);
-    if (closing === lines.length) {
-      return;
+    const start = index + 1;
+    index = findClosingFenceLine(lines, start, fence);
+    // Metadata may follow the label, such as `json title="result.json"`.
+    if (index < lines.length && /^(?:jsonc?(?:\s|$)|$)/i.test(info)) {
+      const parsed = tryParse(lines.slice(start, index).join("\n"));
+      if (parsed.ok) {
+        return parsed;
+      }
     }
-    const end = start + lines.slice(index, closing + 1).join("\n").length;
-    yield { info, content: lines.slice(index + 1, closing).join("\n"), start, end };
-    start = end + 1;
-    index = closing;
   }
+  return { ok: false };
 }
 
 function splitFenceLine(line: string): { fence: string; info: string } {
@@ -171,9 +122,7 @@ function consumeRecoveryWork(budget: JsonRecoveryBudget, units: number): boolean
   return true;
 }
 
-function parseBalancedJsonCandidate(
-  text: string,
-): { ok: true; value: unknown; start: number } | { ok: false } {
+function parseBalancedJsonCandidate(text: string): { ok: true; value: unknown } | { ok: false } {
   const budget = { remaining: text.length * COMPAT_JSON_WORK_MULTIPLIER };
   for (let index = 0; index < text.length && budget.remaining > 0; index += 1) {
     if (text[index] !== "{" && text[index] !== "[") {
@@ -189,7 +138,7 @@ function parseBalancedJsonCandidate(
     }
     const parsed = tryParse(text.slice(index, end));
     if (parsed.ok) {
-      return { ...parsed, start: index };
+      return parsed;
     }
   }
   return { ok: false };
