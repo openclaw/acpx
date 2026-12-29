@@ -124,8 +124,9 @@ each behavior independently in `AcpRuntimeOptions.turnCompletion`.
   earlier cancelled prompt finishes draining later. After draining, the
   runtime applies final response usage to each request in arrival order.
   For each request, final response counts take precedence over counts from
-  notifications. The latest reply with either source of usage supplies the
-  aggregate. Costs reported through notifications are retained.
+  notifications. The latest applicable report supplies the aggregate, even
+  when a steer reports usage and times out without replying. Costs reported
+  through notifications are retained.
 - Set `lookupFirstTurnTitle` to `false` if your application manages its own
   titles. This skips the first-turn `session/list` lookup. Titles provided by
   the agent still apply.

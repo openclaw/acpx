@@ -11,6 +11,7 @@ import type {
   PromptInput,
   RunPromptResult,
   SessionConversation,
+  SessionTokenUsage,
 } from "../../types.js";
 
 const SESSION_REPLY_IDLE_MS = 1_000;
@@ -42,10 +43,9 @@ type PromptTurnClient = {
 
 type PromptResponse = Awaited<ReturnType<PromptTurnClient["prompt"]>>;
 
-export type OrderedPromptResponse = {
-  promptMessageId: string | undefined;
-  response: PromptResponse;
-};
+export type OrderedPromptEvent =
+  | { promptMessageId: string | undefined; response: PromptResponse }
+  | { promptMessageId: string; notificationUsage: SessionTokenUsage };
 
 function abortTimedOutRequests(error: unknown, lifetime: AbortController): void {
   if (error instanceof TimeoutError) {
@@ -104,7 +104,7 @@ async function flushPromptUpdates(
 export async function runPromptTurn(params: {
   client: PromptTurnClient;
   /** Shared by the prompts in one turn when the host guarantees ordered updates. */
-  orderedResponses?: OrderedPromptResponse[];
+  orderedEvents?: OrderedPromptEvent[];
   sessionId: string;
   prompt: PromptInput | string;
   timeoutMs?: number;
@@ -141,15 +141,15 @@ export async function runPromptTurn(params: {
         settledResponse = response;
         // A cancelled prompt can still be draining when a later steer completes.
         if (acceptingResponse) {
-          params.orderedResponses?.push({ promptMessageId: params.promptMessageId, response });
+          params.orderedEvents?.push({ promptMessageId: params.promptMessageId, response });
         }
       },
       () => {},
     );
     await params.onPromptStarted?.();
     const response = await withTimeout(promptPromise, params.timeoutMs);
-    await flushPromptUpdates(params.client, response.stopReason, !!params.orderedResponses);
-    if (!params.orderedResponses) {
+    await flushPromptUpdates(params.client, response.stopReason, !!params.orderedEvents);
+    if (!params.orderedEvents) {
       recordPromptResponseUsage(params.conversation, response.usage, params.promptMessageId);
     }
     return {
@@ -166,7 +166,7 @@ export async function runPromptTurn(params: {
     await drainLateUpdates(params.client);
 
     if (settledResponse) {
-      if (!params.orderedResponses) {
+      if (!params.orderedEvents) {
         recordPromptResponseUsage(
           params.conversation,
           settledResponse.usage,

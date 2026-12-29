@@ -36,12 +36,7 @@ import { LiveSessionCheckpoint } from "../../session/live-checkpoint.js";
 import { setDesiredModeId } from "../../session/mode-preference.js";
 import { applyRequestedModelIfAdvertised } from "../../session/model-application.js";
 import { advertisedModelState } from "../../session/model-state.js";
-import type {
-  ClientOperation,
-  SessionRecord,
-  SessionResumePolicy,
-  SessionTokenUsage,
-} from "../../types.js";
+import type { ClientOperation, SessionRecord, SessionResumePolicy } from "../../types.js";
 import type {
   AcpRuntimeEvent,
   AcpRuntimeHandle,
@@ -65,7 +60,7 @@ import {
   createInitialSessionRecord,
   reconcileAgentSessionId,
 } from "./lifecycle.js";
-import { type OrderedPromptResponse, runPromptTurn } from "./prompt-turn.js";
+import { type OrderedPromptEvent, runPromptTurn } from "./prompt-turn.js";
 import {
   connectAndLoadSession,
   type ConnectAndLoadSessionOptions,
@@ -266,8 +261,7 @@ type RunningRuntimeTurn = {
   activeSessionId: string;
   /** Session whose updates belong to this turn; unset while a replacement is being created. */
   updateSessionId: string | undefined;
-  orderedResponses?: OrderedPromptResponse[];
-  notificationUsage?: WeakSet<SessionTokenUsage>;
+  orderedEvents?: OrderedPromptEvent[];
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
   lastPromptResult?: RuntimePromptResult;
@@ -590,10 +584,13 @@ export class AcpRuntimeManager {
     const previousUsage = turn.conversation.cumulative_token_usage;
     turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
     const usage = turn.conversation.cumulative_token_usage;
-    if (turn.orderedResponses && usage !== previousUsage) {
-      // Only accept values produced by the reducer in this turn. A host may
-      // reuse a request ID that already has historical usage.
-      (turn.notificationUsage ??= new WeakSet()).add(usage);
+    if (turn.orderedEvents && usage !== previousUsage) {
+      // Follow the reducer's attribution even when the prompt never replies.
+      const perRequest = turn.conversation.request_token_usage;
+      const promptMessageId = Object.keys(perRequest).find((id) => perRequest[id] === usage);
+      if (promptMessageId !== undefined) {
+        turn.orderedEvents.push({ promptMessageId, notificationUsage: usage });
+      }
     }
   }
 
@@ -1512,7 +1509,10 @@ export class AcpRuntimeManager {
       await Promise.all(turn.steeredPrompts);
     }
     turn.acceptingSteers = false;
-    return turn.orderedResponses?.at(-1)?.response ?? turn.lastPromptResult;
+    return (
+      turn.orderedEvents?.findLast((event) => "response" in event)?.response ??
+      turn.lastPromptResult
+    );
   }
 
   private releaseAfterSteeredPrompts(turn: RunningRuntimeTurn): Promise<void> | undefined {
@@ -1570,7 +1570,7 @@ export class AcpRuntimeManager {
     let delivered = false;
     let promptMessageId: string | undefined;
     const steered = runPromptTurn({
-      orderedResponses: turn.orderedResponses,
+      orderedEvents: turn.orderedEvents,
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
@@ -1632,12 +1632,12 @@ export class AcpRuntimeManager {
         agentName: turn.client.initializeResult?.agentInfo?.name,
       }) === "ordered"
     ) {
-      turn.orderedResponses = [];
+      turn.orderedEvents = [];
     }
     return await runPromptTurn({
       client: turn.client,
       sessionId,
-      orderedResponses: turn.orderedResponses,
+      orderedEvents: turn.orderedEvents,
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
@@ -2171,24 +2171,19 @@ export class AcpRuntimeManager {
     task.queue.close();
   }
 
-  private applyOrderedResponseUsage(turn: RunningRuntimeTurn): void {
-    const { conversation, notificationUsage, orderedResponses } = turn;
-    if (!orderedResponses) {
-      return;
-    }
-    // Final counts take precedence over late updates from the same request.
-    // A steer may report its own counts only through a notification.
-    for (const { response, promptMessageId } of orderedResponses) {
-      if (recordPromptResponseUsage(conversation, response.usage, promptMessageId)) {
-        continue;
-      }
-      const perRequest = conversation.request_token_usage;
-      if (!promptMessageId || !Object.hasOwn(perRequest, promptMessageId)) {
-        continue;
-      }
-      const reported = perRequest[promptMessageId];
-      if (notificationUsage?.has(reported)) {
-        conversation.cumulative_token_usage = reported;
+  private applyOrderedUsage(turn: RunningRuntimeTurn): void {
+    const { conversation, orderedEvents } = turn;
+    // Replay usage in arrival order, independently of which drains finish.
+    // The reducer replaces a request's usage object on every report. A late
+    // notice loses to a final response for that request, never to another one.
+    for (const event of orderedEvents ?? []) {
+      const { promptMessageId } = event;
+      if ("response" in event) {
+        recordPromptResponseUsage(conversation, event.response.usage, promptMessageId);
+      } else if (
+        conversation.request_token_usage[event.promptMessageId] === event.notificationUsage
+      ) {
+        conversation.cumulative_token_usage = event.notificationUsage;
       }
     }
   }
@@ -2197,7 +2192,7 @@ export class AcpRuntimeManager {
     if (!turn.connected) {
       turn.acpxState = cloneSessionAcpxState(turn.record.acpx);
     }
-    this.applyOrderedResponseUsage(turn);
+    this.applyOrderedUsage(turn);
     await turn.owner.checkpoint.checkpoint();
     this.attachFinalRuntimeProjection(turn);
     // A loaded transport is not reusable until preference reconciliation succeeds.
