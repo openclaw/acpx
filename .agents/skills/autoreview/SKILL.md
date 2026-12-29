@@ -11,6 +11,7 @@ it requires before reviewing. If installed at another operator-selected location
 use that installation. This repository entrypoint contains no review implementation.
 
 If the skill is missing, reuse or clone `https://github.com/openclaw/agent-skills`.
+If `scripts/install-skills.cjs` is missing, update that checkout or use a fresh clone.
 Install with Node.js. Run `node scripts/install-skills.cjs autoreview` from that
 checkout. On Windows, add `--mode copy` if directory symlinks are unavailable.
 
