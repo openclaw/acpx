@@ -3049,6 +3049,11 @@ export class AcpClient {
     throw new Error(`Timed out waiting for session replay drain after ${normalizedTimeoutMs}ms`);
   }
 
+  /** Wait for notifications already received, without starting an idle timer. */
+  flushSessionUpdates(): Promise<void> {
+    return this.sessionUpdateChain;
+  }
+
   async waitForSessionUpdatesIdle(options?: {
     idleMs?: number;
     timeoutMs?: number;

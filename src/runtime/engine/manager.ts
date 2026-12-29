@@ -1605,6 +1605,7 @@ export class AcpRuntimeManager {
     return await runPromptTurn({
       client: turn.client,
       sessionId,
+      orderedUpdates: this.options.turnCompletion?.sessionUpdates === "ordered",
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
@@ -2007,7 +2008,12 @@ export class AcpRuntimeManager {
     turn.record.acpSessionId = turn.activeSessionId;
     reconcileAgentSessionId(turn.record, turn.record.agentSessionId);
     applyInitializeResultToRecord(turn.record, turn.client.initializeResult);
-    if (firstTurn && stopReason === "end_turn" && !signal?.aborted) {
+    if (
+      firstTurn &&
+      stopReason === "end_turn" &&
+      !signal?.aborted &&
+      this.options.turnCompletion?.lookupFirstTurnTitle !== false
+    ) {
       await this.fillMissingFirstTurnTitle(turn);
     }
   }

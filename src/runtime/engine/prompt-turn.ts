@@ -36,6 +36,7 @@ type PromptTurnClient = {
     usage?: unknown;
     _meta?: Record<string, unknown> | null;
   }>;
+  flushSessionUpdates?: () => Promise<void>;
   waitForSessionUpdatesIdle?: (options?: { idleMs?: number; timeoutMs?: number }) => Promise<void>;
 };
 
@@ -89,8 +90,32 @@ function releasePromptRequests(
   }
 }
 
+async function drainLateUpdates(client: PromptTurnClient): Promise<void> {
+  await client
+    .waitForSessionUpdatesIdle?.({
+      idleMs: SESSION_REPLY_IDLE_MS,
+      timeoutMs: SESSION_REPLY_DRAIN_TIMEOUT_MS,
+    })
+    .catch(() => {
+      // A late-update timeout must not replace the original reply or prompt error.
+    });
+}
+
+async function flushPromptUpdates(
+  client: PromptTurnClient,
+  stopReason: PromptResponse["stopReason"],
+  ordered: boolean | undefined,
+): Promise<void> {
+  if (ordered && stopReason === "end_turn" && client.flushSessionUpdates) {
+    await client.flushSessionUpdates();
+    return;
+  }
+  await drainLateUpdates(client);
+}
+
 export async function runPromptTurn(params: {
   client: PromptTurnClient;
+  orderedUpdates?: boolean;
   sessionId: string;
   prompt: PromptInput | string;
   timeoutMs?: number;
@@ -129,15 +154,7 @@ export async function runPromptTurn(params: {
     );
     await params.onPromptStarted?.();
     const response = await withTimeout(promptPromise, params.timeoutMs);
-    await params.client
-      .waitForSessionUpdatesIdle?.({
-        idleMs: SESSION_REPLY_IDLE_MS,
-        timeoutMs: SESSION_REPLY_DRAIN_TIMEOUT_MS,
-      })
-      .catch(() => {
-        // Best effort. The prompt already completed successfully, so keep the
-        // original stop reason if late update draining itself times out.
-      });
+    await flushPromptUpdates(params.client, response.stopReason, params.orderedUpdates);
     recordPromptResponseUsage(params.conversation, response.usage, params.promptMessageId);
     return {
       stopReason: response.stopReason,
@@ -150,14 +167,7 @@ export async function runPromptTurn(params: {
       throw error;
     }
 
-    await params.client
-      .waitForSessionUpdatesIdle?.({
-        idleMs: SESSION_REPLY_IDLE_MS,
-        timeoutMs: SESSION_REPLY_DRAIN_TIMEOUT_MS,
-      })
-      .catch(() => {
-        // Best effort. If the update drain itself times out, fall back to the prompt error.
-      });
+    await drainLateUpdates(params.client);
 
     if (settledResponse) {
       return recoveredSessionResult(settledResponse, params.conversation, params.promptMessageId);

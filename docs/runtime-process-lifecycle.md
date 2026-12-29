@@ -105,6 +105,23 @@ every witnessed ancestor exits before the next one. Unavailable OS process
 information leaves unverified descendants untouched. Abrupt acpx death still
 requires separate host supervision.
 
+## Completing a turn
+
+By default the in-process runtime waits for late session updates. It can also
+look up a missing title after the first turn. An embedding host can opt out of
+each behavior independently in `AcpRuntimeOptions.turnCompletion`.
+
+- Set `sessionUpdates` to `"ordered"` only when the agent sends all turn updates
+  before the successful prompt response. On `end_turn`, the runtime waits for
+  updates already received to finish processing. A later notification could miss
+  the turn. Keep the default `"allow-late"` for other agents.
+- Set `lookupFirstTurnTitle` to `false` if your application manages its own
+  titles. This skips the first-turn `session/list` lookup. Titles provided by
+  the agent still apply.
+
+Turn results still wait for the final checkpoint. Cancellation and timeout
+recovery retain their usual handling. Shared clients cannot set these options.
+
 ## Observe session protocol messages
 
 In-process runtimes can set `AcpRuntimeOptions.onAcpMessage` to observe inbound and
