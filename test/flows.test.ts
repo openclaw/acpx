@@ -3428,6 +3428,18 @@ for (const omitted of ["catalog", "option", "non-list catalog"] as const) {
   });
 }
 
+test("fenced JSON accepts inline backticks when there is no JSON block", () => {
+  for (const text of [
+    'Result: ```json {"route":"bug"}```',
+    '```ts\nlog(1)\n```\nor {"route":"bug"}',
+  ]) {
+    assert.deepEqual(extractJsonObject(text), { route: "bug" });
+  }
+  assert.deepEqual(parseJsonObject('Result: ```{"route":"bug"}```', { mode: "fenced" }), {
+    route: "bug",
+  });
+});
+
 test("fenced JSON skips earlier blocks that are not JSON", () => {
   const answer = ["```json", '{"route":"bug"}', "```"];
   const replies: Record<string, string[]> = {
@@ -3439,6 +3451,27 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
       "log(1)",
       "```",
       "```42``` is right.",
+      ...answer,
+    ],
+    "inline code before a code block": ["It prints ```42```.", "```ts", "log(1)", "```", ...answer],
+    "an indented example": [
+      "```ts",
+      "log(1)",
+      "```",
+      "",
+      "    ```json",
+      "    42",
+      "    ```",
+      "",
+      ...answer,
+    ],
+    "an indented fence in an example": [
+      "````md",
+      "    ````",
+      "```json",
+      "42",
+      "```",
+      "````",
       ...answer,
     ],
     "a fence inside code": ["```ts", "const marker = '```';", "```", ...answer],
