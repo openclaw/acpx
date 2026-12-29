@@ -3443,6 +3443,18 @@ test("compat recovery does not prefer a later JSON block", () => {
   }
 });
 
+test("fenced JSON does not guess when a later block may be an example", () => {
+  const code = "```ts\nlog(1)\n```\n";
+  for (const text of [
+    `${code}- \`\`\`json\n  {"route":"docs"}\n  \`\`\``,
+    `${code}> \`\`\`json\n> {"route":"docs"}\n> \`\`\``,
+    `${code}<!--\n\`\`\`json\n{"route":"docs"}\n\`\`\`\n-->`,
+    `${code}\`\`\`json\n{"route":"docs"}`,
+  ]) {
+    assert.throws(() => parseJsonObject(text, { mode: "fenced" }), /Could not parse JSON/, text);
+  }
+});
+
 test("fenced JSON skips earlier blocks that are not JSON", () => {
   const answer = ["```json", '{"route":"bug"}', "```"];
   const replies: Record<string, string[]> = {
@@ -3515,7 +3527,6 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
       "",
       ...answer,
     ],
-    "a list example closed behind a tab": ["- ```ts", "  f()", "\t```", "", ...answer],
     "a fence behind a no-break space in an example": [
       "````md",
       "\u00a0   ````",
@@ -3525,27 +3536,8 @@ test("fenced JSON skips earlier blocks that are not JSON", () => {
       "````",
       ...answer,
     ],
-    "an open example in a list that has ended": ["- ```ts", "  f()", "", ...answer],
-    "a list example closed without indentation": ["- ```ts", "  f()", "```", "", ...answer],
-    "an answer after a list marker and a tab": [
-      "```ts",
-      "f()",
-      "```",
-      "-\t```json",
-      '    {"route":"bug"}',
-      "    ```",
-    ],
-    "an example in a nested list": ["- 1. ```ts", "     f()", "     ```", "", ...answer],
     "an example in a list": ["- ```ts", "  const options = {};", "  ```", "", ...answer],
     "an example in a numbered list": ["  10. ```ts", "      f()", "      ```", "", ...answer],
-    "an answer in a list": [
-      "1. ```ts",
-      "   f()",
-      "   ```",
-      "2. ```json",
-      '   {"route":"bug"}',
-      "   ```",
-    ],
     "a fence inside code": ["```ts", "const marker = '```';", "```", ...answer],
     "a value in a block of another language": [
       "```sh",

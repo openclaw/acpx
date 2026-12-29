@@ -66,99 +66,41 @@ function parseFencedJsonIfAllowed(
   return first.ok || mode === "compat" ? first : parseLaterJsonBlock(untrimmed);
 }
 
-// Finds a Markdown block that is JSON when the first triple backticks are not,
-// such as a code example. Fences are lines of their own here: backticks in prose
-// or in code do not count. Compatibility mode recovers embedded JSON instead.
+// Finds a block that is JSON when the first triple backticks are not, such as a
+// code example. Only fences at the start of a line count. Lists, quotes and other
+// Markdown containers are not read, so an example in them is not taken as the
+// answer. Compatibility mode recovers embedded JSON instead.
 function parseLaterJsonBlock(text: string): { ok: true; value: unknown } | { ok: false } {
-  const lines = text.split("\n");
-  let index = 0;
-  while (index < lines.length) {
-    const opening = parseOpeningFence(lines[index]);
-    index += 1;
-    if (!opening) {
+  // A block can be hidden in an HTML comment.
+  const lines = text.includes("<!--") ? [] : text.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const [, fence, info] = /^(`{3,}|~{3,})([^`]*)$/.exec(lines[index]) ?? [];
+    if (!fence) {
       continue;
     }
-    const start = index;
-    while (index < lines.length && !endsBlock(lines[index], opening)) {
-      index += 1;
-    }
-    if (index < lines.length && isClosingFence(lines[index], opening)) {
-      const parsed = tryParseJsonBlock(opening.info, lines.slice(start, index));
+    const start = index + 1;
+    index = findClosingFence(lines, start, fence);
+    // Metadata may follow the label, such as `json title="result.json"`.
+    if (index < lines.length && /^(?:jsonc?(?:\s|$)|$)/i.test(info.trim())) {
+      const parsed = tryParse(lines.slice(start, index).join("\n"));
       if (parsed.ok) {
         return parsed;
       }
-      index += 1;
     }
   }
   return { ok: false };
 }
 
-function tryParseJsonBlock(
-  info: string,
-  lines: string[],
-): { ok: true; value: unknown } | { ok: false } {
-  // Metadata may follow the label, such as `json title="result.json"`.
-  return /^(?:jsonc?(?:\s|$)|$)/i.test(info) ? tryParse(lines.join("\n")) : { ok: false };
-}
-
-// `indent` is the column of the content if the fence starts a list item, or zero.
-type OpeningFence = { fence: string; info: string; indent: number };
-
-function parseOpeningFence(line: string): OpeningFence | null {
-  const { column, rest, isCode, inList } = skipListMarkers(line);
-  const fence = /^(?:`{3,}|~{3,})/.exec(rest)?.[0];
-  if (isCode || !fence) {
-    return null;
-  }
-  const info = rest.slice(fence.length).trim();
-  // Backticks after a fence of backticks make it inline code.
-  const isInline = fence.startsWith("`") && info.includes("`");
-  return isInline ? null : { fence, info, indent: inList ? column : 0 };
-}
-
-// Four columns of indentation make code, at the start and after a list marker.
-function skipListMarkers(line: string): {
-  column: number;
-  rest: string;
-  isCode: boolean;
-  inList: boolean;
-} {
-  let { column, rest } = skipIndent(line, 0);
-  let isCode = column > 3;
-  let inList = false;
-  for (;;) {
-    const marker = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t])/.exec(rest)?.[0];
-    if (!marker || isCode) {
-      return { column, rest, isCode, inList };
+function findClosingFence(lines: string[], start: number, opening: string): number {
+  let index = start;
+  while (index < lines.length) {
+    const closing = /^(`{3,}|~{3,})[ \t\r]*$/.exec(lines[index])?.[1];
+    if (closing?.startsWith(opening)) {
+      break;
     }
-    const end = column + marker.length;
-    ({ column, rest } = skipIndent(rest.slice(marker.length), end));
-    isCode = column - end > 4;
-    inList = true;
-  }
-}
-
-function isClosingFence(line: string, { fence, indent }: OpeningFence): boolean {
-  const { column, rest } = skipIndent(line, 0);
-  const closing = /^(?:`+|~+)(?=[ \t\r]*$)/.exec(rest)?.[0] ?? "";
-  return closing.startsWith(fence) && column <= indent + 3;
-}
-
-// A list item, and a block in it, also ends at a line that is indented less.
-function endsBlock(line: string, opening: OpeningFence): boolean {
-  const { column, rest } = skipIndent(line, 0);
-  return isClosingFence(line, opening) || (rest.trim() !== "" && column < opening.indent);
-}
-
-// A tab moves to the next column that is a multiple of four.
-function skipIndent(text: string, startColumn: number): { column: number; rest: string } {
-  let column = startColumn;
-  let index = 0;
-  while (text[index] === " " || text[index] === "\t") {
-    column += text[index] === "\t" ? 4 - (column % 4) : 1;
     index += 1;
   }
-  return { column, rest: text.slice(index) };
+  return index;
 }
 
 const COMPAT_JSON_WORK_MULTIPLIER = 8;
