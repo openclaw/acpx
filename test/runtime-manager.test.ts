@@ -6079,18 +6079,18 @@ function createSteeringClient(options: {
       handlers = nextHandlers;
     },
   };
-  const sendLateUsage = () =>
+  const sendUsage = (inputTokens: number, outputTokens: number) =>
     handlers.onSessionUpdate?.({
       sessionId: "steer-sid",
       update: {
         sessionUpdate: "usage_update",
-        used: 8,
+        used: inputTokens + outputTokens,
         size: 1000,
-        _meta: { usage: { totalTokens: 8 } },
+        _meta: { usage: { inputTokens, outputTokens } },
         cost: { amount: 0.125, currency: "USD" },
       },
     });
-  return { client, prompts, promptWritten, steerRequests, sendLateUsage };
+  return { client, prompts, promptWritten, steerRequests, sendUsage };
 }
 
 function createSteeringManager(
@@ -6126,11 +6126,15 @@ const antigravityInitializeResult = {
 };
 
 test("AcpRuntimeManager steers an active turn with a concurrent prompt and settles after the last prompt", async () => {
-  await checkConcurrentSteering(false);
-  await checkConcurrentSteering(true);
+  await checkConcurrentSteering("ordered");
+  await checkConcurrentSteering("late-notification");
+  await checkConcurrentSteering("notification-only");
 });
 
-async function checkConcurrentSteering(cancelInitial: boolean) {
+async function checkConcurrentSteering(
+  scenario: "ordered" | "late-notification" | "notification-only",
+) {
+  const cancelInitial = scenario !== "ordered";
   const fake = createSteeringClient({
     initializeResult: antigravityInitializeResult,
     cancelInitial,
@@ -6150,7 +6154,9 @@ async function checkConcurrentSteering(cancelInitial: boolean) {
         }
         drains.push("idle");
         await releaseIdle.promise;
-        fake.sendLateUsage();
+        if (scenario === "late-notification") {
+          fake.sendUsage(3, 5);
+        }
       },
     },
     {
@@ -6186,10 +6192,17 @@ async function checkConcurrentSteering(cancelInitial: boolean) {
   await nextTurn();
   await nextTurn();
   assert.equal(settled, false, "the turn stays active while the steered prompt runs");
-  fake.prompts[1].release({ inputTokens: 7, outputTokens: 11 });
+  if (scenario === "notification-only") {
+    releaseIdle.resolve();
+    await nextTurn();
+    fake.sendUsage(7, 11);
+    fake.prompts[1].release({});
+  } else {
+    fake.prompts[1].release({ inputTokens: 7, outputTokens: 11 });
+  }
 
   await nextTurn();
-  if (cancelInitial) {
+  if (scenario === "late-notification") {
     assert.equal(settled, false, "cancellation still waits for late updates");
   }
   releaseIdle.resolve();

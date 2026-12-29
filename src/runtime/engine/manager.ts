@@ -36,7 +36,12 @@ import { LiveSessionCheckpoint } from "../../session/live-checkpoint.js";
 import { setDesiredModeId } from "../../session/mode-preference.js";
 import { applyRequestedModelIfAdvertised } from "../../session/model-application.js";
 import { advertisedModelState } from "../../session/model-state.js";
-import type { ClientOperation, SessionRecord, SessionResumePolicy } from "../../types.js";
+import type {
+  ClientOperation,
+  SessionRecord,
+  SessionResumePolicy,
+  SessionTokenUsage,
+} from "../../types.js";
 import type {
   AcpRuntimeEvent,
   AcpRuntimeHandle,
@@ -262,6 +267,7 @@ type RunningRuntimeTurn = {
   /** Session whose updates belong to this turn; unset while a replacement is being created. */
   updateSessionId: string | undefined;
   orderedResponses?: OrderedPromptResponse[];
+  notificationUsage?: WeakSet<SessionTokenUsage>;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
   lastPromptResult?: RuntimePromptResult;
@@ -580,6 +586,17 @@ export class AcpRuntimeManager {
     await this.options.sessionStore.save(record);
   }
 
+  private recordConnectedUpdate(turn: RunningRuntimeTurn, notification: SessionNotification): void {
+    const previousUsage = turn.conversation.cumulative_token_usage;
+    turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
+    const usage = turn.conversation.cumulative_token_usage;
+    if (turn.orderedResponses && usage !== previousUsage) {
+      // Only accept values produced by the reducer in this turn. A host may
+      // reuse a request ID that already has historical usage.
+      (turn.notificationUsage ??= new WeakSet()).add(usage);
+    }
+  }
+
   private routeOwnedSessionUpdate(
     owner: RuntimeSessionOwner,
     notification: SessionNotification,
@@ -591,7 +608,7 @@ export class AcpRuntimeManager {
         return;
       }
       if (turn.connected) {
-        turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
+        this.recordConnectedUpdate(turn, notification);
         owner.checkpoint.request();
       } else {
         // Reconnect setters and their notifications share the record so an older
@@ -2154,15 +2171,33 @@ export class AcpRuntimeManager {
     task.queue.close();
   }
 
+  private applyOrderedResponseUsage(turn: RunningRuntimeTurn): void {
+    const { conversation, notificationUsage, orderedResponses } = turn;
+    if (!orderedResponses) {
+      return;
+    }
+    // Final counts take precedence over late updates from the same request.
+    // A steer may report its own counts only through a notification.
+    for (const { response, promptMessageId } of orderedResponses) {
+      if (recordPromptResponseUsage(conversation, response.usage, promptMessageId)) {
+        continue;
+      }
+      const perRequest = conversation.request_token_usage;
+      if (!promptMessageId || !Object.hasOwn(perRequest, promptMessageId)) {
+        continue;
+      }
+      const reported = perRequest[promptMessageId];
+      if (notificationUsage?.has(reported)) {
+        conversation.cumulative_token_usage = reported;
+      }
+    }
+  }
+
   private async finalizeRuntimeTurnRecord(turn: RunningRuntimeTurn): Promise<boolean> {
     if (!turn.connected) {
       turn.acpxState = cloneSessionAcpxState(turn.record.acpx);
     }
-    // A late usage notification may arrive during a cancellation drain. Apply
-    // final response counts in arrival order, retaining notification-only costs.
-    for (const { response, promptMessageId } of turn.orderedResponses ?? []) {
-      recordPromptResponseUsage(turn.conversation, response.usage, promptMessageId);
-    }
+    this.applyOrderedResponseUsage(turn);
     await turn.owner.checkpoint.checkpoint();
     this.attachFinalRuntimeProjection(turn);
     // A loaded transport is not reusable until preference reconciliation succeeds.
