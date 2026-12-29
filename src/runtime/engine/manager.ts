@@ -60,7 +60,7 @@ import {
   createInitialSessionRecord,
   reconcileAgentSessionId,
 } from "./lifecycle.js";
-import { type OrderedPromptEvent, runPromptTurn } from "./prompt-turn.js";
+import { type OrderedTurn, runPromptTurn } from "./prompt-turn.js";
 import {
   connectAndLoadSession,
   type ConnectAndLoadSessionOptions,
@@ -261,7 +261,7 @@ type RunningRuntimeTurn = {
   activeSessionId: string;
   /** Session whose updates belong to this turn; unset while a replacement is being created. */
   updateSessionId: string | undefined;
-  orderedEvents?: OrderedPromptEvent[];
+  orderedTurn?: OrderedTurn;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
   lastPromptResult?: RuntimePromptResult;
@@ -584,13 +584,12 @@ export class AcpRuntimeManager {
     const previousUsage = turn.conversation.cumulative_token_usage;
     turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
     const usage = turn.conversation.cumulative_token_usage;
-    if (turn.orderedEvents && usage !== previousUsage) {
-      // Follow the reducer's attribution even when the prompt never replies.
-      const perRequest = turn.conversation.request_token_usage;
-      const promptMessageId = Object.keys(perRequest).find((id) => perRequest[id] === usage);
-      if (promptMessageId !== undefined) {
-        turn.orderedEvents.push({ promptMessageId, notificationUsage: usage });
-      }
+    if (turn.orderedTurn && usage !== previousUsage) {
+      // Session totals are valid even when no per-request entry is created.
+      turn.orderedTurn.events.push({
+        promptNumber: turn.orderedTurn.promptsSent,
+        notificationUsage: usage,
+      });
     }
   }
 
@@ -1510,7 +1509,7 @@ export class AcpRuntimeManager {
     }
     turn.acceptingSteers = false;
     return (
-      turn.orderedEvents?.findLast((event) => "response" in event)?.response ??
+      turn.orderedTurn?.events.findLast((event) => "response" in event)?.response ??
       turn.lastPromptResult
     );
   }
@@ -1570,7 +1569,7 @@ export class AcpRuntimeManager {
     let delivered = false;
     let promptMessageId: string | undefined;
     const steered = runPromptTurn({
-      orderedEvents: turn.orderedEvents,
+      orderedTurn: turn.orderedTurn,
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
@@ -1632,12 +1631,12 @@ export class AcpRuntimeManager {
         agentName: turn.client.initializeResult?.agentInfo?.name,
       }) === "ordered"
     ) {
-      turn.orderedEvents = [];
+      turn.orderedTurn = { promptsSent: 0, events: [] };
     }
     return await runPromptTurn({
       client: turn.client,
       sessionId,
-      orderedEvents: turn.orderedEvents,
+      orderedTurn: turn.orderedTurn,
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
@@ -2172,17 +2171,19 @@ export class AcpRuntimeManager {
   }
 
   private applyOrderedUsage(turn: RunningRuntimeTurn): void {
-    const { conversation, orderedEvents } = turn;
-    // Replay usage in arrival order, independently of which drains finish.
-    // The reducer replaces a request's usage object on every report. A late
-    // notice loses to a final response for that request, never to another one.
-    for (const event of orderedEvents ?? []) {
-      const { promptMessageId } = event;
+    const { conversation, orderedTurn } = turn;
+    if (!orderedTurn) {
+      return;
+    }
+    // Replay reports independently of drain completion. Only a final count
+    // from the same prompt can supersede a notification, including on timeout.
+    const finalized = new Set<number>();
+    for (const event of orderedTurn.events) {
       if ("response" in event) {
-        recordPromptResponseUsage(conversation, event.response.usage, promptMessageId);
-      } else if (
-        conversation.request_token_usage[event.promptMessageId] === event.notificationUsage
-      ) {
+        if (recordPromptResponseUsage(conversation, event.response.usage, event.promptMessageId)) {
+          finalized.add(event.promptNumber);
+        }
+      } else if (!finalized.has(event.promptNumber)) {
         conversation.cumulative_token_usage = event.notificationUsage;
       }
     }

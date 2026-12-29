@@ -6134,11 +6134,13 @@ test("AcpRuntimeManager steers an active turn with a concurrent prompt and settl
   await checkConcurrentSteering("ordered");
   await checkConcurrentSteering("late-notification");
   await checkConcurrentSteering("notification-only");
+  await checkConcurrentSteering("notification-only", "");
   await checkConcurrentSteering("unanswered");
 });
 
 async function checkConcurrentSteering(
   scenario: "ordered" | "late-notification" | "notification-only" | "unanswered",
+  steerId = "req-steer",
 ) {
   const cancelInitial = scenario !== "ordered";
   const fake = createSteeringClient({
@@ -6180,7 +6182,7 @@ async function checkConcurrentSteering(
 
   await manager.steerTurn({
     handle: createHandle("steer-session"),
-    requestId: "req-steer",
+    requestId: steerId,
     text: "stop now",
   });
   assert.deepEqual(
@@ -6228,19 +6230,24 @@ async function checkConcurrentSteering(
     ["reply:write facts", "reply:stop now"],
   );
   const saved = await store.load("steer-session");
-  assert.equal(saved?.lastRequestId, "req-steer");
+  assert.equal(saved?.lastRequestId, steerId);
   const perRequest = saved?.request_token_usage ?? {};
-  assert.deepEqual(Object.keys(perRequest).toSorted(), ["req-first", "req-steer"]);
+  assert.deepEqual(
+    Object.keys(perRequest).toSorted(),
+    steerId ? ["req-first", steerId] : ["req-first"],
+  );
   assert.equal(perRequest["req-first"].input_tokens, 3);
   assert.equal(perRequest["req-first"].output_tokens, 5);
-  assert.equal(perRequest["req-steer"].input_tokens, 7);
-  assert.equal(perRequest["req-steer"].output_tokens, 11);
+  if (steerId) {
+    assert.equal(perRequest[steerId].input_tokens, 7);
+    assert.equal(perRequest[steerId].output_tokens, 11);
+  }
   assert.equal(saved?.cumulative_token_usage.input_tokens, 7);
   assert.equal(saved?.cumulative_token_usage.output_tokens, 11);
   if (cancelInitial) {
     const { usage } = await manager.getStatus(createHandle("steer-session"));
     assert.equal(usage?.cumulative?.inputTokens, 7);
-    assert.equal(usage?.perRequest?.["req-steer"]?.outputTokens, 11);
+    assert.equal(usage?.perRequest?.[steerId]?.outputTokens, steerId ? 11 : undefined);
     assert.deepEqual(usage?.cost, { amount: 0.125, currency: "USD" });
   }
   if (result.status === "completed") {
