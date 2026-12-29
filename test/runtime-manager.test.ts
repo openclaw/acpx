@@ -18,6 +18,7 @@ import { createDeferred } from "../src/runtime/engine/turn.js";
 import type {
   AcpRuntimeEvent,
   AcpRuntimeHandle,
+  AcpRuntimeOptions,
   AcpSessionRecord,
   AcpRuntimeTurn,
   AcpRuntimeTurnResult,
@@ -6079,7 +6080,10 @@ function createSteeringClient(options: {
   return { client, prompts, promptWritten, steerRequests };
 }
 
-function createSteeringManager(client: unknown) {
+function createSteeringManager(
+  client: unknown,
+  turnCompletion?: AcpRuntimeOptions["turnCompletion"],
+) {
   const store = new InMemorySessionStore([
     makeSessionRecord({
       acpxRecordId: "steer-session",
@@ -6089,7 +6093,7 @@ function createSteeringManager(client: unknown) {
     }),
   ]);
   const manager = new AcpRuntimeManager(
-    createRuntimeOptions({ cwd: "/workspace", sessionStore: store }),
+    { ...createRuntimeOptions({ cwd: "/workspace", sessionStore: store }), turnCompletion },
     { clientFactory: () => client as never },
   );
   const turn = manager.startTurn({
@@ -6110,7 +6114,25 @@ const antigravityInitializeResult = {
 
 test("AcpRuntimeManager steers an active turn with a concurrent prompt and settles after the last prompt", async () => {
   const fake = createSteeringClient({ initializeResult: antigravityInitializeResult });
-  const { store, manager, turn } = createSteeringManager(fake.client);
+  const selected: string[] = [];
+  const drains: string[] = [];
+  const { store, manager, turn } = createSteeringManager(
+    {
+      ...fake.client,
+      async flushSessionUpdates() {
+        drains.push("flush");
+      },
+      async waitForSessionUpdatesIdle() {
+        drains.push("idle");
+      },
+    },
+    {
+      sessionUpdates: ({ sessionId }) => {
+        selected.push(sessionId);
+        return "ordered";
+      },
+    },
+  );
   const collected = collectTurn(turn);
   await fake.promptWritten.promise;
 
@@ -6138,6 +6160,8 @@ test("AcpRuntimeManager steers an active turn with a concurrent prompt and settl
   fake.prompts[1].release({ inputTokens: 7, outputTokens: 11 });
 
   const { events, result } = await collected;
+  assert.deepEqual(selected, ["steer-sid"]);
+  assert.deepEqual(drains, ["flush", "flush"]);
   assert.deepEqual(result, { status: "completed", stopReason: "end_turn" });
   assert.deepEqual(
     events.flatMap((event) => (event.type === "text_delta" ? [event.text] : [])),

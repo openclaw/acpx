@@ -111,10 +111,14 @@ By default the in-process runtime waits for late session updates. It can also
 look up a missing title after the first turn. An embedding host can opt out of
 each behavior independently in `AcpRuntimeOptions.turnCompletion`.
 
-- Set `sessionUpdates` to `"ordered"` only when the agent sends all turn updates
-  before the successful prompt response. On `end_turn`, the runtime waits for
-  updates already received to finish processing. A later notification could miss
-  the turn. Keep the default `"allow-late"` for other agents.
+- The optional `sessionUpdates` callback receives the connected `sessionId` and
+  `agentName` once per turn. Return `"ordered"` only for a session whose agent
+  sends all turn updates before the successful prompt response. On `end_turn`,
+  the runtime waits for updates already received to finish processing. The same
+  choice applies to concurrent steering prompts. A later notification could miss
+  the turn. Return `"allow-late"` for other sessions or omit the callback to keep
+  the default. Use a known session binding to select the policy. The name
+  advertised by a peer cannot establish that guarantee on its own.
 - Set `lookupFirstTurnTitle` to `false` if your application manages its own
   titles. This skips the first-turn `session/list` lookup. Titles provided by
   the agent still apply.

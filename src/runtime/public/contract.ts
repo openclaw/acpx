@@ -544,7 +544,10 @@ export type AcpRuntimeOptions = {
   /** Local runtime only. Defaults preserve late update draining and title discovery. */
   turnCompletion?: {
     /** Use "ordered" only when the agent emits all turn updates before its successful prompt reply. */
-    sessionUpdates?: "allow-late" | "ordered";
+    sessionUpdates?: (session: {
+      sessionId: string;
+      agentName: string | undefined;
+    }) => "allow-late" | "ordered";
     /** Set false when the host owns conversation titles. Does not suppress agent title updates. */
     lookupFirstTurnTitle?: boolean;
   };

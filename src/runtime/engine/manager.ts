@@ -260,6 +260,7 @@ type RunningRuntimeTurn = {
   activeSessionId: string;
   /** Session whose updates belong to this turn; unset while a replacement is being created. */
   updateSessionId: string | undefined;
+  orderedUpdates?: boolean;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
   lastPromptResult?: RuntimePromptResult;
@@ -1551,6 +1552,7 @@ export class AcpRuntimeManager {
     let delivered = false;
     let promptMessageId: string | undefined;
     const steered = runPromptTurn({
+      orderedUpdates: turn.orderedUpdates,
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
@@ -1602,10 +1604,17 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn,
     sessionId: string,
   ): ReturnType<typeof runPromptTurn> {
+    // Bind the policy to the connected peer once, before prompt submission.
+    // Concurrent steering prompts belong to this same turn.
+    turn.orderedUpdates =
+      this.options.turnCompletion?.sessionUpdates?.({
+        sessionId,
+        agentName: turn.client.initializeResult?.agentInfo?.name,
+      }) === "ordered";
     return await runPromptTurn({
       client: turn.client,
       sessionId,
-      orderedUpdates: this.options.turnCompletion?.sessionUpdates === "ordered",
+      orderedUpdates: turn.orderedUpdates,
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
