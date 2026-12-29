@@ -42,22 +42,7 @@ type PromptTurnClient = {
 
 type PromptResponse = Awaited<ReturnType<PromptTurnClient["prompt"]>>;
 
-function recoveredSessionResult(
-  response: PromptResponse,
-  conversation: SessionConversation,
-  promptMessageId: string,
-): {
-  stopReason: PromptResponse["stopReason"];
-  source: "session";
-  _meta?: Record<string, unknown> | null;
-} {
-  recordPromptResponseUsage(conversation, response.usage, promptMessageId);
-  return {
-    stopReason: response.stopReason,
-    source: "session",
-    ...responseMetaField(response._meta),
-  };
-}
+export type PromptOutcome = Pick<PromptResponse, "stopReason" | "_meta">;
 
 function abortTimedOutRequests(error: unknown, lifetime: AbortController): void {
   if (error instanceof TimeoutError) {
@@ -116,6 +101,8 @@ async function flushPromptUpdates(
 export async function runPromptTurn(params: {
   client: PromptTurnClient;
   orderedUpdates?: boolean;
+  /** Observe the response in arrival order, before concurrent prompts finish draining. */
+  onResponse?: (response: PromptOutcome) => void;
   sessionId: string;
   prompt: PromptInput | string;
   timeoutMs?: number;
@@ -135,6 +122,11 @@ export async function runPromptTurn(params: {
   _meta?: Record<string, unknown> | null;
 }> {
   let settledResponse: PromptResponse | undefined;
+  let acceptingResponse = true;
+  const recordResponse = (response: PromptResponse) => {
+    recordPromptResponseUsage(params.conversation, response.usage, params.promptMessageId);
+    params.onResponse?.(response);
+  };
   const lifetime = new AbortController();
   try {
     const promptPromise = params.client.prompt(
@@ -146,16 +138,24 @@ export async function runPromptTurn(params: {
       promptRequestAuthority(lifetime, params.authority),
       { steer: params.steer === true },
     );
-    void promptPromise.then(
-      (response) => {
+    const observed = promptPromise.then((response) => {
+      if (acceptingResponse) {
+        // A cancelled prompt can still be draining when a later steer completes.
+        if (params.orderedUpdates) {
+          recordResponse(response);
+        }
         settledResponse = response;
-      },
-      () => {},
-    );
+      }
+      return response;
+    });
+    // The request can fail before the caller finishes its startup hook.
+    void observed.catch(() => {});
     await params.onPromptStarted?.();
-    const response = await withTimeout(promptPromise, params.timeoutMs);
+    const response = await withTimeout(observed, params.timeoutMs);
     await flushPromptUpdates(params.client, response.stopReason, params.orderedUpdates);
-    recordPromptResponseUsage(params.conversation, response.usage, params.promptMessageId);
+    if (!params.orderedUpdates) {
+      recordResponse(response);
+    }
     return {
       stopReason: response.stopReason,
       source: "rpc",
@@ -170,11 +170,19 @@ export async function runPromptTurn(params: {
     await drainLateUpdates(params.client);
 
     if (settledResponse) {
-      return recoveredSessionResult(settledResponse, params.conversation, params.promptMessageId);
+      if (!params.orderedUpdates) {
+        recordResponse(settledResponse);
+      }
+      return {
+        stopReason: settledResponse.stopReason,
+        source: "session",
+        ...responseMetaField(settledResponse._meta),
+      };
     }
 
     throw error;
   } finally {
+    acceptingResponse = false;
     releasePromptRequests(lifetime, params.releaseRequestsAfter);
   }
 }

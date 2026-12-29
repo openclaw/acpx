@@ -545,6 +545,9 @@ export type AcpRuntimeOptions = {
   turnCompletion?: {
     /** Use "ordered" only when the agent emits all turn updates before its successful prompt reply. */
     sessionUpdates?: (session: {
+      /** Host identity, independent of the identifiers reported by the peer. */
+      sessionKey: string;
+      acpxRecordId: string;
       sessionId: string;
       agentName: string | undefined;
     }) => "allow-late" | "ordered";

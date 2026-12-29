@@ -59,7 +59,7 @@ import {
   createInitialSessionRecord,
   reconcileAgentSessionId,
 } from "./lifecycle.js";
-import { runPromptTurn } from "./prompt-turn.js";
+import { type PromptOutcome, runPromptTurn } from "./prompt-turn.js";
 import {
   connectAndLoadSession,
   type ConnectAndLoadSessionOptions,
@@ -263,7 +263,7 @@ type RunningRuntimeTurn = {
   orderedUpdates?: boolean;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
-  lastPromptResult?: RuntimePromptResult;
+  lastPromptResult?: PromptOutcome;
 };
 
 type RuntimeSessionProjection = {
@@ -1488,13 +1488,12 @@ export class AcpRuntimeManager {
   private async settleSteeredPrompts(
     turn: RunningRuntimeTurn,
     response: RuntimePromptResult,
-  ): Promise<RuntimePromptResult> {
-    turn.lastPromptResult = response;
+  ): Promise<PromptOutcome> {
     while (turn.steeredPrompts.size > 0) {
       await Promise.all(turn.steeredPrompts);
     }
     turn.acceptingSteers = false;
-    return turn.lastPromptResult;
+    return turn.lastPromptResult ?? response;
   }
 
   private releaseAfterSteeredPrompts(turn: RunningRuntimeTurn): Promise<void> | undefined {
@@ -1553,6 +1552,9 @@ export class AcpRuntimeManager {
     let promptMessageId: string | undefined;
     const steered = runPromptTurn({
       orderedUpdates: turn.orderedUpdates,
+      onResponse: (response) => {
+        turn.lastPromptResult = response;
+      },
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
@@ -1572,9 +1574,6 @@ export class AcpRuntimeManager {
       authority: task.input,
       steer: true,
       releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn),
-    }).then((result) => {
-      turn.lastPromptResult = result;
-      return result;
     });
     // A steer the agent never received fails only steerTurn, not the active turn.
     const tracked = steered.catch((error: unknown) => {
@@ -1608,6 +1607,8 @@ export class AcpRuntimeManager {
     // Concurrent steering prompts belong to this same turn.
     turn.orderedUpdates =
       this.options.turnCompletion?.sessionUpdates?.({
+        sessionKey: turn.owner.sessionKey,
+        acpxRecordId: turn.record.acpxRecordId,
         sessionId,
         agentName: turn.client.initializeResult?.agentInfo?.name,
       }) === "ordered";
@@ -1615,6 +1616,9 @@ export class AcpRuntimeManager {
       client: turn.client,
       sessionId,
       orderedUpdates: turn.orderedUpdates,
+      onResponse: (response) => {
+        turn.lastPromptResult = response;
+      },
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,

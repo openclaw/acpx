@@ -6014,6 +6014,7 @@ function createSteeringClient(options: {
   initializeResult: Record<string, unknown>;
   steerOutcome?: string;
   rejectSteerBeforeWrite?: boolean;
+  cancelInitial?: boolean;
 }) {
   let handlers: FakeClientHandlers = {};
   const prompts: Array<{
@@ -6059,7 +6060,8 @@ function createSteeringClient(options: {
         },
       });
       const usage = await response.promise;
-      return { stopReason: "end_turn", usage };
+      const cancelled = options.cancelInitial && !promptOptions?.steer;
+      return { stopReason: cancelled ? "cancelled" : "end_turn", usage };
     },
     steer: async (sessionId: string, prompt: unknown) => {
       steerRequests.push({ sessionId, prompt });
@@ -6113,7 +6115,16 @@ const antigravityInitializeResult = {
 };
 
 test("AcpRuntimeManager steers an active turn with a concurrent prompt and settles after the last prompt", async () => {
-  const fake = createSteeringClient({ initializeResult: antigravityInitializeResult });
+  await checkConcurrentSteering(false);
+  await checkConcurrentSteering(true);
+});
+
+async function checkConcurrentSteering(cancelInitial: boolean) {
+  const fake = createSteeringClient({
+    initializeResult: antigravityInitializeResult,
+    cancelInitial,
+  });
+  const releaseIdle = createDeferred<void>();
   const selected: string[] = [];
   const drains: string[] = [];
   const { store, manager, turn } = createSteeringManager(
@@ -6124,10 +6135,13 @@ test("AcpRuntimeManager steers an active turn with a concurrent prompt and settl
       },
       async waitForSessionUpdatesIdle() {
         drains.push("idle");
+        await releaseIdle.promise;
       },
     },
     {
-      sessionUpdates: ({ sessionId }) => {
+      sessionUpdates: ({ acpxRecordId, sessionKey, sessionId }) => {
+        assert.equal(acpxRecordId, "steer-session");
+        assert.equal(sessionKey, "steer-session");
         selected.push(sessionId);
         return "ordered";
       },
@@ -6159,9 +6173,14 @@ test("AcpRuntimeManager steers an active turn with a concurrent prompt and settl
   assert.equal(settled, false, "the turn stays active while the steered prompt runs");
   fake.prompts[1].release({ inputTokens: 7, outputTokens: 11 });
 
+  await nextTurn();
+  if (cancelInitial) {
+    assert.equal(settled, false, "cancellation still waits for late updates");
+  }
+  releaseIdle.resolve();
   const { events, result } = await collected;
   assert.deepEqual(selected, ["steer-sid"]);
-  assert.deepEqual(drains, ["flush", "flush"]);
+  assert.deepEqual(drains, [cancelInitial ? "idle" : "flush", "flush"]);
   assert.deepEqual(result, { status: "completed", stopReason: "end_turn" });
   assert.deepEqual(
     events.flatMap((event) => (event.type === "text_delta" ? [event.text] : [])),
@@ -6181,12 +6200,13 @@ test("AcpRuntimeManager steers an active turn with a concurrent prompt and settl
     ],
   );
   assert.equal(saved?.cumulative_token_usage.input_tokens, 7);
+  assert.equal(saved?.cumulative_token_usage.output_tokens, 11);
   assert.deepEqual(saved?.agentInfo, { name: "Antigravity ACP Server", version: "1.5.25" });
   await assert.rejects(
     manager.steerTurn({ handle: createHandle("steer-session"), requestId: "late", text: "x" }),
     { code: "ACP_TURN_NOT_ACTIVE" },
   );
-});
+}
 
 test("AcpRuntimeManager rejects steering before sending anything when the agent cannot steer", async () => {
   const fake = createSteeringClient({
