@@ -62,9 +62,10 @@ are unaffected by the compatibility recovery budget. Use
 `parseStrictJsonObject(text)` to require direct JSON, or `mode: "fenced"` to
 accept direct JSON and fenced blocks without embedded recovery. In that mode, if
 the first triple backticks do not hold JSON because the reply starts with a code
-example, the first later block with valid JSON is used. Its fences are on lines of
-their own, indented by at most three spaces, and its label is `json`, `jsonc` or
-missing. Literal triple
+example, the first later block with valid JSON is used. Its opening fence stands on
+its own line, indented by at most three spaces or right after a list marker, and
+its label is `json`, `jsonc` or missing. Blocks inside another block and text that
+is indented as code are skipped. Literal triple
 backticks inside JSON strings do not close the surrounding fence, including
 when those strings contain escaped quotes or backslashes.
 

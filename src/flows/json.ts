@@ -92,7 +92,7 @@ function parseLaterJsonBlock(text: string): { ok: true; value: unknown } | { ok:
 // A line that is indented by four spaces is code, not a fence. A list item can
 // start with a fence, and its closing fence is then indented like the item.
 function splitFenceLine(line: string): { fence: string; info: string; indent: number } {
-  const [prefix, marker, fence] = /^ {0,3}((?:(?:[-*+]|\d{1,9}[.)]) +)*)(`{3,}|~{3,})/.exec(
+  const [prefix, marker, fence] = /^ {0,3}((?:(?:[-*+]|\d{1,9}[.)]) {1,4})*)(`{3,}|~{3,})/.exec(
     line,
   ) ?? ["", "", ""];
   const info = line.slice(prefix.length).trim();
@@ -115,13 +115,25 @@ function findClosingFenceLine(
     if (
       fence.startsWith(opening) &&
       fence === opening[0].repeat(fence.length) &&
-      line.length - fence.length <= indent + 3
+      indentColumns(line) <= indent + 3
     ) {
       break;
     }
     index += 1;
   }
   return index;
+}
+
+// A tab moves to the next column that is a multiple of four.
+function indentColumns(line: string): number {
+  let columns = 0;
+  for (const char of line) {
+    if (char !== " " && char !== "\t") {
+      break;
+    }
+    columns += char === "\t" ? 4 - (columns % 4) : 1;
+  }
+  return columns;
 }
 
 const COMPAT_JSON_WORK_MULTIPLIER = 8;
