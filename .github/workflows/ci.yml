@@ -24,6 +24,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       docs_changed: ${{ steps.scope.outputs.docs_changed }}
+      autoreview_guide_only: ${{ steps.scope.outputs.autoreview_guide_only }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,55 +36,87 @@ jobs:
       - name: Detect changed scope
         id: scope
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_REPOSITORY: ${{ github.event.pull_request.base.repo.full_name }}
         run: |
           set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
 
-          # Manual recovery validates the whole ref even when no PR event exists.
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "docs_changed=true" >> "$GITHUB_OUTPUT"
+          write_scope() {
+            printf 'docs_only=%s\ndocs_changed=%s\nautoreview_guide_only=%s\n' \
+              "$1" "$2" "$3" >> "$GITHUB_OUTPUT"
+          }
+
+          full_scope() {
+            write_scope false true false
             exit 0
+          }
+
+          # Manual recovery and unverifiable comparisons run all checks.
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | push) ;;
+            *) full_scope ;;
+          esac
+
+          sha_pattern='^[0-9a-f]{40}$'
+          [[ "${BASE_SHA:-}" =~ $sha_pattern && "$GITHUB_SHA" =~ $sha_pattern ]] || full_scope
+          checkout_sha="$(git rev-parse HEAD)" || full_scope
+          [[ "$checkout_sha" == "$GITHUB_SHA" ]] || full_scope
+
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "${PR_HEAD_SHA:-}" =~ $sha_pattern && "${PR_NUMBER:-}" =~ ^[1-9][0-9]*$ ]] || full_scope
+            [[ "${PR_BASE_REPOSITORY:-}" == "$GITHUB_REPOSITORY" && "$GITHUB_BASE_REF" == main ]] || full_scope
+            [[ "$GITHUB_REF" == "refs/pull/$PR_NUMBER/merge" ]] || full_scope
+            parents="$(git show -s --format=%P HEAD)" || full_scope
+            [[ "$parents" == "$BASE_SHA $PR_HEAD_SHA" ]] || full_scope
           fi
 
-          if [ "${{ github.event_name }}" = "push" ]; then
-            BASE_SHA="${{ github.event.before }}"
-            BASE_REF="origin/${{ github.ref_name }}"
-          else
-            BASE_SHA="${{ github.event.pull_request.base.sha }}"
-            BASE_REF="origin/${{ github.event.pull_request.base.ref }}"
+          diff_file="$(mktemp)"
+          trap 'rm -f -- "$diff_file"' EXIT
+          # Compare the actual ref update, including removals on a rewritten push
+          # and any conflict resolutions in a PR merge tree.
+          if ! git diff --raw --no-abbrev --no-renames --no-ext-diff --no-textconv \
+            --ignore-submodules=none -z "$BASE_SHA" "$GITHUB_SHA" -- > "$diff_file"; then
+            full_scope
           fi
-
-          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            git fetch --no-tags origin "${BASE_REF#origin/}" --depth=1
-          fi
-
-          mapfile -t changed_files < <(git diff --name-only "${BASE_SHA}"...HEAD)
 
           docs_changed=false
           docs_only=true
-
-          if [ "${#changed_files[@]}" -eq 0 ]; then
-            docs_only=false
-          fi
-
-          for file in "${changed_files[@]}"; do
+          guide_edit=false
+          changed=0
+          record_pattern='^:[0-7]{6} [0-7]{6} [0-9a-f]{40} [0-9a-f]{40} [ADMT]$'
+          guide_edit_pattern='^:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M$'
+          while IFS= read -r -d '' record; do
+            IFS= read -r -d '' file || full_scope
+            [[ -n "$file" && "$record" =~ $record_pattern ]] || full_scope
             case "$file" in
-              docs/**|README.md|CONTRIBUTING.md|CHANGELOG.md)
+              docs/** | README.md | CONTRIBUTING.md | CHANGELOG.md)
                 docs_changed=true
                 ;;
               *)
                 docs_only=false
                 ;;
             esac
-          done
+            if [[ "$file" == .agents/skills/autoreview/SKILL.md && "$record" =~ $guide_edit_pattern ]]; then
+              guide_edit=true
+            fi
+            changed=$((changed + 1))
+          done < "$diff_file"
+          [[ -z "$record" && "$changed" -gt 0 ]] || full_scope
 
-          echo "docs_only=${docs_only}" >> "$GITHUB_OUTPUT"
-          echo "docs_changed=${docs_changed}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$changed" -eq 1 && "$guide_edit" == true ]]; then
+            write_scope false false true
+          else
+            write_scope "$docs_only" "$docs_changed" false
+          fi
 
   format:
     name: Format
     needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.autoreview_guide_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -107,7 +140,7 @@ jobs:
   checks:
     name: ${{ matrix.name }}
     needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.autoreview_guide_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -169,7 +202,7 @@ jobs:
   check-docs:
     name: Docs
     needs: scope
-    if: needs.scope.outputs.docs_changed == 'true'
+    if: needs.scope.outputs.docs_changed == 'true' || needs.scope.outputs.autoreview_guide_only == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -196,4 +229,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Check docs
+        if: needs.scope.outputs.docs_changed == 'true'
         run: pnpm run check:docs
+
+      - name: Check Auto Review forwarding guide
+        if: needs.scope.outputs.autoreview_guide_only == 'true'
+        run: |
+          pnpm exec oxfmt --check .agents/skills/autoreview/SKILL.md
+          pnpm exec markdownlint-cli2 .agents/skills/autoreview/SKILL.md
