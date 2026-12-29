@@ -59,20 +59,48 @@ function parseFencedJsonIfAllowed(
   if (mode !== "fenced" && mode !== "compat") {
     return { ok: false };
   }
-  let opening = text.indexOf("```");
-  while (opening !== -1) {
-    const start = fenceContentStart(text, opening);
-    const closing = findClosingJsonFence(text, start);
-    if (closing === -1) {
-      break;
+  const fencedText = extractFencedJsonText(text);
+  const first = fencedText === null ? ({ ok: false } as const) : tryParse(fencedText);
+  return first.ok ? first : parseFencedJsonBlock(text);
+}
+
+// Used when the first fence is not JSON, such as a code example. A fence must
+// stand on its own line here: backticks in prose or in code are not a block.
+function parseFencedJsonBlock(text: string): { ok: true; value: unknown } | { ok: false } {
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const { ticks, info } = splitFenceLine(lines[index]);
+    if (!ticks || info.includes("`")) {
+      continue;
     }
-    const parsed = tryParse(text.slice(start, closing).trim());
-    if (parsed.ok) {
-      return parsed;
+    const start = index + 1;
+    index = findClosingFenceLine(lines, start, ticks);
+    if (index < lines.length && /^(json)?$/i.test(info)) {
+      const parsed = tryParse(lines.slice(start, index).join("\n"));
+      if (parsed.ok) {
+        return parsed;
+      }
     }
-    opening = text.indexOf("```", closing + 3);
   }
   return { ok: false };
+}
+
+function splitFenceLine(line: string): { ticks: string; info: string } {
+  const trimmed = line.trim();
+  const ticks = /^`{3,}/.exec(trimmed)?.[0] ?? "";
+  return { ticks, info: trimmed.slice(ticks.length).trim() };
+}
+
+function findClosingFenceLine(lines: string[], start: number, opening: string): number {
+  let index = start;
+  while (index < lines.length) {
+    const { ticks, info } = splitFenceLine(lines[index]);
+    if (ticks.length >= opening.length && !info) {
+      break;
+    }
+    index += 1;
+  }
+  return index;
 }
 
 const COMPAT_JSON_WORK_MULTIPLIER = 8;
@@ -135,7 +163,12 @@ function tryParse(text: string): { ok: true; value: unknown } | { ok: false } {
   }
 }
 
-function fenceContentStart(text: string, openingFenceIndex: number): number {
+function extractFencedJsonText(text: string): string | null {
+  const openingFenceIndex = text.indexOf("```");
+  if (openingFenceIndex === -1) {
+    return null;
+  }
+
   let contentStart = openingFenceIndex + 3;
   if (
     text.slice(contentStart, contentStart + 4).toLowerCase() === "json" &&
@@ -148,7 +181,12 @@ function fenceContentStart(text: string, openingFenceIndex: number): number {
     contentStart += 1;
   }
 
-  return contentStart;
+  const closingFenceIndex = findClosingJsonFence(text, contentStart);
+  if (closingFenceIndex === -1) {
+    return null;
+  }
+
+  return text.slice(contentStart, closingFenceIndex).trim();
 }
 
 function findClosingJsonFence(text: string, contentStart: number): number {
@@ -156,12 +194,7 @@ function findClosingJsonFence(text: string, contentStart: number): number {
   let escaped = false;
   for (let index = contentStart; index < text.length; index += 1) {
     const char = text[index];
-    // A literal newline cannot continue a JSON string. A quote in an earlier
-    // shell example should not hide the end of its block.
-    if (char === "\n" || char === "\r") {
-      inString = false;
-      escaped = false;
-    } else if (inString) {
+    if (inString) {
       const next = scanStringChar(char, escaped);
       escaped = next.escaped;
       inString = next.inString;

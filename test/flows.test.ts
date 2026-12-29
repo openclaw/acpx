@@ -3428,22 +3428,40 @@ for (const omitted of ["catalog", "option", "non-list catalog"] as const) {
   });
 }
 
-test("fenced JSON skips earlier code and malformed blocks", () => {
-  const text = [
-    "```ts",
-    'const options = {}; // "unfinished',
-    "```",
-    "```json",
-    '{"broken":}',
-    "```",
-    "```json",
-    '{"route":"bug"}',
-    "```",
-    "```",
-    '{"route":"other"}',
-    "```",
-  ].join("\n");
-  assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { route: "bug" });
-  assert.deepEqual(extractJsonObject(text), { route: "bug" });
-  assert.throws(() => parseStrictJsonObject(text), /Could not parse JSON/);
+test("fenced JSON skips earlier blocks that are not JSON", () => {
+  const answer = ["```json", '{"route":"bug"}', "```"];
+  const replies: Record<string, string[]> = {
+    "code with an empty object": ["```ts", "const options = {};", "```", ...answer],
+    "shell code with an open quote": ["```sh", "echo \"it's done", "```", ...answer],
+    "inline code after a code block": ["```ts", "log(1)", "```", "It prints ```42```.", ...answer],
+    "inline code at the start of a line": [
+      "```ts",
+      "log(1)",
+      "```",
+      "```42``` is right.",
+      ...answer,
+    ],
+    "a fence inside code": ["```ts", "const marker = '```';", "```", ...answer],
+    "a value in a block of another language": [
+      "```sh",
+      "ls",
+      "```",
+      "```text",
+      "42",
+      "```",
+      ...answer,
+    ],
+    "a broken JSON block": ["```json", '{"broken":}', "```", ...answer],
+    "a longer fence around an example": ["````md", "```json", '{"a":1}', "```", "````", ...answer],
+    "another JSON block after it": ["```ts", "log(1)", "```", ...answer, "```", "{}", "```"],
+  };
+  for (const [name, lines] of Object.entries(replies)) {
+    for (const newline of ["\n", "\r\n"]) {
+      const text = lines.join(newline);
+      for (const mode of ["fenced", "compat"] as const) {
+        assert.deepEqual(parseJsonObject(text, { mode }), { route: "bug" }, `${name}, ${mode}`);
+      }
+      assert.throws(() => parseStrictJsonObject(text), /Could not parse JSON/);
+    }
+  }
 });
