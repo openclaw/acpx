@@ -6079,7 +6079,18 @@ function createSteeringClient(options: {
       handlers = nextHandlers;
     },
   };
-  return { client, prompts, promptWritten, steerRequests };
+  const sendLateUsage = () =>
+    handlers.onSessionUpdate?.({
+      sessionId: "steer-sid",
+      update: {
+        sessionUpdate: "usage_update",
+        used: 8,
+        size: 1000,
+        _meta: { usage: { totalTokens: 8 } },
+        cost: { amount: 0.125, currency: "USD" },
+      },
+    });
+  return { client, prompts, promptWritten, steerRequests, sendLateUsage };
 }
 
 function createSteeringManager(
@@ -6133,9 +6144,13 @@ async function checkConcurrentSteering(cancelInitial: boolean) {
       async flushSessionUpdates() {
         drains.push("flush");
       },
-      async waitForSessionUpdatesIdle() {
+      async waitForSessionUpdatesIdle(options?: { idleMs?: number }) {
+        if (!options?.idleMs) {
+          return;
+        }
         drains.push("idle");
         await releaseIdle.promise;
+        fake.sendLateUsage();
       },
     },
     {
@@ -6188,19 +6203,20 @@ async function checkConcurrentSteering(cancelInitial: boolean) {
   );
   const saved = await store.load("steer-session");
   assert.equal(saved?.lastRequestId, "req-steer");
-  assert.deepEqual(
-    Object.entries(saved?.request_token_usage ?? {}).map(([requestId, usage]) => [
-      requestId,
-      usage.input_tokens,
-      usage.output_tokens,
-    ]),
-    [
-      ["req-first", 3, 5],
-      ["req-steer", 7, 11],
-    ],
-  );
+  const perRequest = saved?.request_token_usage ?? {};
+  assert.deepEqual(Object.keys(perRequest).toSorted(), ["req-first", "req-steer"]);
+  assert.equal(perRequest["req-first"].input_tokens, 3);
+  assert.equal(perRequest["req-first"].output_tokens, 5);
+  assert.equal(perRequest["req-steer"].input_tokens, 7);
+  assert.equal(perRequest["req-steer"].output_tokens, 11);
   assert.equal(saved?.cumulative_token_usage.input_tokens, 7);
   assert.equal(saved?.cumulative_token_usage.output_tokens, 11);
+  if (cancelInitial) {
+    const { usage } = await manager.getStatus(createHandle("steer-session"));
+    assert.equal(usage?.cumulative?.inputTokens, 7);
+    assert.equal(usage?.perRequest?.["req-steer"]?.outputTokens, 11);
+    assert.deepEqual(usage?.cost, { amount: 0.125, currency: "USD" });
+  }
   assert.deepEqual(saved?.agentInfo, { name: "Antigravity ACP Server", version: "1.5.25" });
   await assert.rejects(
     manager.steerTurn({ handle: createHandle("steer-session"), requestId: "late", text: "x" }),

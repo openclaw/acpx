@@ -121,8 +121,10 @@ each behavior independently in `AcpRuntimeOptions.turnCompletion`.
   choice applies to concurrent steering prompts. A later notification could miss
   the turn. Return `"allow-late"` for other sessions or omit the callback to keep
   the default. The last prompt response determines the result even if an
-  earlier cancelled prompt finishes draining later. Usage stays attached to
-  each request and the last usage report supplies the aggregate.
+  earlier cancelled prompt finishes draining later. After draining, the
+  runtime applies final response usage to each request in arrival order.
+  The last response with usage supplies the aggregate. Notification-only
+  usage and costs are retained when the response omits them.
 - Set `lookupFirstTurnTitle` to `false` if your application manages its own
   titles. This skips the first-turn `session/list` lookup. Titles provided by
   the agent still apply.

@@ -28,6 +28,7 @@ import {
   cloneSessionAcpxState,
   cloneSessionConversation,
   recordClientOperation,
+  recordPromptResponseUsage,
   recordPromptSubmission,
   recordSessionUpdate,
 } from "../../session/conversation-model.js";
@@ -59,7 +60,7 @@ import {
   createInitialSessionRecord,
   reconcileAgentSessionId,
 } from "./lifecycle.js";
-import { type PromptOutcome, runPromptTurn } from "./prompt-turn.js";
+import { type OrderedPromptResponse, runPromptTurn } from "./prompt-turn.js";
 import {
   connectAndLoadSession,
   type ConnectAndLoadSessionOptions,
@@ -260,10 +261,10 @@ type RunningRuntimeTurn = {
   activeSessionId: string;
   /** Session whose updates belong to this turn; unset while a replacement is being created. */
   updateSessionId: string | undefined;
-  orderedUpdates?: boolean;
+  orderedResponses?: OrderedPromptResponse[];
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
-  lastPromptResult?: PromptOutcome;
+  lastPromptResult?: RuntimePromptResult;
 };
 
 type RuntimeSessionProjection = {
@@ -1488,12 +1489,13 @@ export class AcpRuntimeManager {
   private async settleSteeredPrompts(
     turn: RunningRuntimeTurn,
     response: RuntimePromptResult,
-  ): Promise<PromptOutcome> {
+  ): Promise<Pick<RuntimePromptResult, "stopReason" | "_meta">> {
+    turn.lastPromptResult = response;
     while (turn.steeredPrompts.size > 0) {
       await Promise.all(turn.steeredPrompts);
     }
     turn.acceptingSteers = false;
-    return turn.lastPromptResult ?? response;
+    return turn.orderedResponses?.at(-1)?.response ?? turn.lastPromptResult;
   }
 
   private releaseAfterSteeredPrompts(turn: RunningRuntimeTurn): Promise<void> | undefined {
@@ -1551,10 +1553,7 @@ export class AcpRuntimeManager {
     let delivered = false;
     let promptMessageId: string | undefined;
     const steered = runPromptTurn({
-      orderedUpdates: turn.orderedUpdates,
-      onResponse: (response) => {
-        turn.lastPromptResult = response;
-      },
+      orderedResponses: turn.orderedResponses,
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
@@ -1574,6 +1573,9 @@ export class AcpRuntimeManager {
       authority: task.input,
       steer: true,
       releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn),
+    }).then((result) => {
+      turn.lastPromptResult = result;
+      return result;
     });
     // A steer the agent never received fails only steerTurn, not the active turn.
     const tracked = steered.catch((error: unknown) => {
@@ -1605,20 +1607,20 @@ export class AcpRuntimeManager {
   ): ReturnType<typeof runPromptTurn> {
     // Bind the policy to the connected peer once, before prompt submission.
     // Concurrent steering prompts belong to this same turn.
-    turn.orderedUpdates =
+    if (
       this.options.turnCompletion?.sessionUpdates?.({
         sessionKey: turn.owner.sessionKey,
         acpxRecordId: turn.record.acpxRecordId,
         sessionId,
         agentName: turn.client.initializeResult?.agentInfo?.name,
-      }) === "ordered";
+      }) === "ordered"
+    ) {
+      turn.orderedResponses = [];
+    }
     return await runPromptTurn({
       client: turn.client,
       sessionId,
-      orderedUpdates: turn.orderedUpdates,
-      onResponse: (response) => {
-        turn.lastPromptResult = response;
-      },
+      orderedResponses: turn.orderedResponses,
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
@@ -2155,6 +2157,11 @@ export class AcpRuntimeManager {
   private async finalizeRuntimeTurnRecord(turn: RunningRuntimeTurn): Promise<boolean> {
     if (!turn.connected) {
       turn.acpxState = cloneSessionAcpxState(turn.record.acpx);
+    }
+    // A late usage notification may arrive during a cancellation drain. Apply
+    // final response counts in arrival order, retaining notification-only costs.
+    for (const { response, promptMessageId } of turn.orderedResponses ?? []) {
+      recordPromptResponseUsage(turn.conversation, response.usage, promptMessageId);
     }
     await turn.owner.checkpoint.checkpoint();
     this.attachFinalRuntimeProjection(turn);
