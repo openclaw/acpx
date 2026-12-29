@@ -543,7 +543,10 @@ export type AcpRuntimeSessionPermissions = Partial<
 export type AcpRuntimeOptions = {
   /** Local runtime only. Defaults preserve late update draining and title discovery. */
   turnCompletion?: {
-    /** Use "ordered" only when the agent emits all turn updates before its successful prompt reply. */
+    /**
+     * Use "ordered" only when all turn updates precede the successful reply.
+     * Agents that steer via concurrent prompts always keep the default wait.
+     */
     sessionUpdates?: (session: {
       /** Host identity, independent of the identifiers reported by the peer. */
       sessionKey: string;

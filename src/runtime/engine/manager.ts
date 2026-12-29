@@ -28,7 +28,6 @@ import {
   cloneSessionAcpxState,
   cloneSessionConversation,
   recordClientOperation,
-  recordPromptResponseUsage,
   recordPromptSubmission,
   recordSessionUpdate,
 } from "../../session/conversation-model.js";
@@ -60,7 +59,7 @@ import {
   createInitialSessionRecord,
   reconcileAgentSessionId,
 } from "./lifecycle.js";
-import { type OrderedTurn, runPromptTurn } from "./prompt-turn.js";
+import { runPromptTurn } from "./prompt-turn.js";
 import {
   connectAndLoadSession,
   type ConnectAndLoadSessionOptions,
@@ -261,7 +260,6 @@ type RunningRuntimeTurn = {
   activeSessionId: string;
   /** Session whose updates belong to this turn; unset while a replacement is being created. */
   updateSessionId: string | undefined;
-  orderedTurn?: OrderedTurn;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
   lastPromptResult?: RuntimePromptResult;
@@ -580,19 +578,6 @@ export class AcpRuntimeManager {
     await this.options.sessionStore.save(record);
   }
 
-  private recordConnectedUpdate(turn: RunningRuntimeTurn, notification: SessionNotification): void {
-    const previousUsage = turn.conversation.cumulative_token_usage;
-    turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
-    const usage = turn.conversation.cumulative_token_usage;
-    if (turn.orderedTurn && usage !== previousUsage) {
-      // Session totals are valid even when no per-request entry is created.
-      turn.orderedTurn.events.push({
-        promptNumber: turn.orderedTurn.promptsSent,
-        notificationUsage: usage,
-      });
-    }
-  }
-
   private routeOwnedSessionUpdate(
     owner: RuntimeSessionOwner,
     notification: SessionNotification,
@@ -604,7 +589,7 @@ export class AcpRuntimeManager {
         return;
       }
       if (turn.connected) {
-        this.recordConnectedUpdate(turn, notification);
+        turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
         owner.checkpoint.request();
       } else {
         // Reconnect setters and their notifications share the record so an older
@@ -1502,16 +1487,13 @@ export class AcpRuntimeManager {
   private async settleSteeredPrompts(
     turn: RunningRuntimeTurn,
     response: RuntimePromptResult,
-  ): Promise<Pick<RuntimePromptResult, "stopReason" | "_meta">> {
+  ): Promise<RuntimePromptResult> {
     turn.lastPromptResult = response;
     while (turn.steeredPrompts.size > 0) {
       await Promise.all(turn.steeredPrompts);
     }
     turn.acceptingSteers = false;
-    return (
-      turn.orderedTurn?.events.findLast((event) => "response" in event)?.response ??
-      turn.lastPromptResult
-    );
+    return turn.lastPromptResult;
   }
 
   private releaseAfterSteeredPrompts(turn: RunningRuntimeTurn): Promise<void> | undefined {
@@ -1569,7 +1551,6 @@ export class AcpRuntimeManager {
     let delivered = false;
     let promptMessageId: string | undefined;
     const steered = runPromptTurn({
-      orderedTurn: turn.orderedTurn,
       client: turn.client,
       sessionId: turn.activeSessionId,
       prompt,
@@ -1621,22 +1602,20 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn,
     sessionId: string,
   ): ReturnType<typeof runPromptTurn> {
-    // Bind the policy to the connected peer once, before prompt submission.
-    // Concurrent steering prompts belong to this same turn.
-    if (
+    // Concurrent prompts settle after their individual drains. Shortening one
+    // of those waits can change the result and usage observed by the host.
+    const orderedUpdates =
+      resolveSteeringMethod(turn.client.initializeResult) !== "session/prompt" &&
       this.options.turnCompletion?.sessionUpdates?.({
         sessionKey: turn.owner.sessionKey,
         acpxRecordId: turn.record.acpxRecordId,
         sessionId,
         agentName: turn.client.initializeResult?.agentInfo?.name,
-      }) === "ordered"
-    ) {
-      turn.orderedTurn = { promptsSent: 0, events: [] };
-    }
+      }) === "ordered";
     return await runPromptTurn({
       client: turn.client,
       sessionId,
-      orderedTurn: turn.orderedTurn,
+      orderedUpdates,
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
@@ -2170,30 +2149,10 @@ export class AcpRuntimeManager {
     task.queue.close();
   }
 
-  private applyOrderedUsage(turn: RunningRuntimeTurn): void {
-    const { conversation, orderedTurn } = turn;
-    if (!orderedTurn) {
-      return;
-    }
-    // Replay reports independently of drain completion. Only a final count
-    // from the same prompt can supersede a notification, including on timeout.
-    const finalized = new Set<number>();
-    for (const event of orderedTurn.events) {
-      if ("response" in event) {
-        if (recordPromptResponseUsage(conversation, event.response.usage, event.promptMessageId)) {
-          finalized.add(event.promptNumber);
-        }
-      } else if (!finalized.has(event.promptNumber)) {
-        conversation.cumulative_token_usage = event.notificationUsage;
-      }
-    }
-  }
-
   private async finalizeRuntimeTurnRecord(turn: RunningRuntimeTurn): Promise<boolean> {
     if (!turn.connected) {
       turn.acpxState = cloneSessionAcpxState(turn.record.acpx);
     }
-    this.applyOrderedUsage(turn);
     await turn.owner.checkpoint.checkpoint();
     this.attachFinalRuntimeProjection(turn);
     // A loaded transport is not reusable until preference reconciliation succeeds.

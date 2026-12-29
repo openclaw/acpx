@@ -11,7 +11,6 @@ import type {
   PromptInput,
   RunPromptResult,
   SessionConversation,
-  SessionTokenUsage,
 } from "../../types.js";
 
 const SESSION_REPLY_IDLE_MS = 1_000;
@@ -37,19 +36,27 @@ type PromptTurnClient = {
     usage?: unknown;
     _meta?: Record<string, unknown> | null;
   }>;
-  flushSessionUpdates?: () => Promise<void>;
   waitForSessionUpdatesIdle?: (options?: { idleMs?: number; timeoutMs?: number }) => Promise<void>;
 };
 
 type PromptResponse = Awaited<ReturnType<PromptTurnClient["prompt"]>>;
 
-export type OrderedTurn = {
-  promptsSent: number;
-  events: Array<
-    | { promptNumber: number; promptMessageId: string | undefined; response: PromptResponse }
-    | { promptNumber: number; notificationUsage: SessionTokenUsage }
-  >;
-};
+function recoveredSessionResult(
+  response: PromptResponse,
+  conversation: SessionConversation,
+  promptMessageId: string,
+): {
+  stopReason: PromptResponse["stopReason"];
+  source: "session";
+  _meta?: Record<string, unknown> | null;
+} {
+  recordPromptResponseUsage(conversation, response.usage, promptMessageId);
+  return {
+    stopReason: response.stopReason,
+    source: "session",
+    ...responseMetaField(response._meta),
+  };
+}
 
 function abortTimedOutRequests(error: unknown, lifetime: AbortController): void {
   if (error instanceof TimeoutError) {
@@ -82,33 +89,13 @@ function releasePromptRequests(
   }
 }
 
-async function drainLateUpdates(client: PromptTurnClient): Promise<void> {
-  await client
-    .waitForSessionUpdatesIdle?.({
-      idleMs: SESSION_REPLY_IDLE_MS,
-      timeoutMs: SESSION_REPLY_DRAIN_TIMEOUT_MS,
-    })
-    .catch(() => {
-      // A late-update timeout must not replace the original reply or prompt error.
-    });
-}
-
-async function flushPromptUpdates(
-  client: PromptTurnClient,
-  stopReason: PromptResponse["stopReason"],
-  ordered: boolean,
-): Promise<void> {
-  if (ordered && stopReason === "end_turn" && client.flushSessionUpdates) {
-    await client.flushSessionUpdates();
-    return;
-  }
-  await drainLateUpdates(client);
+function replyIdleMs(stopReason: PromptResponse["stopReason"], orderedUpdates = false): number {
+  return orderedUpdates && stopReason === "end_turn" ? 0 : SESSION_REPLY_IDLE_MS;
 }
 
 export async function runPromptTurn(params: {
   client: PromptTurnClient;
-  /** Shared by the prompts in one turn when the host guarantees ordered updates. */
-  orderedTurn?: OrderedTurn;
+  orderedUpdates?: boolean;
   sessionId: string;
   prompt: PromptInput | string;
   timeoutMs?: number;
@@ -128,28 +115,12 @@ export async function runPromptTurn(params: {
   _meta?: Record<string, unknown> | null;
 }> {
   let settledResponse: PromptResponse | undefined;
-  let acceptingResponse = true;
-  const { orderedTurn } = params;
-  let promptNumber = 0;
-  // User-provided request IDs may be empty or repeated. Count only writes
-  // accepted by the transport, never a steer rejected before submission.
-  const onWritten = orderedTurn
-    ? () => {
-        promptNumber = ++orderedTurn.promptsSent;
-        return params.onPromptRequestWritten?.();
-      }
-    : params.onPromptRequestWritten;
-  const recordUsage = (response: PromptResponse) => {
-    if (!orderedTurn) {
-      recordPromptResponseUsage(params.conversation, response.usage, params.promptMessageId);
-    }
-  };
   const lifetime = new AbortController();
   try {
     const promptPromise = params.client.prompt(
       params.sessionId,
       params.prompt,
-      onWritten,
+      params.onPromptRequestWritten,
       params.onElicitation,
       params.onPermissionRequest,
       promptRequestAuthority(lifetime, params.authority),
@@ -158,21 +129,21 @@ export async function runPromptTurn(params: {
     void promptPromise.then(
       (response) => {
         settledResponse = response;
-        // A cancelled prompt can still be draining when a later steer completes.
-        if (acceptingResponse) {
-          orderedTurn?.events.push({
-            promptNumber,
-            promptMessageId: params.promptMessageId,
-            response,
-          });
-        }
       },
       () => {},
     );
     await params.onPromptStarted?.();
     const response = await withTimeout(promptPromise, params.timeoutMs);
-    await flushPromptUpdates(params.client, response.stopReason, Boolean(orderedTurn));
-    recordUsage(response);
+    await params.client
+      .waitForSessionUpdatesIdle?.({
+        idleMs: replyIdleMs(response.stopReason, params.orderedUpdates),
+        timeoutMs: SESSION_REPLY_DRAIN_TIMEOUT_MS,
+      })
+      .catch(() => {
+        // Best effort. The prompt already completed successfully, so keep the
+        // original stop reason if late update draining itself times out.
+      });
+    recordPromptResponseUsage(params.conversation, response.usage, params.promptMessageId);
     return {
       stopReason: response.stopReason,
       source: "rpc",
@@ -184,20 +155,21 @@ export async function runPromptTurn(params: {
       throw error;
     }
 
-    await drainLateUpdates(params.client);
+    await params.client
+      .waitForSessionUpdatesIdle?.({
+        idleMs: SESSION_REPLY_IDLE_MS,
+        timeoutMs: SESSION_REPLY_DRAIN_TIMEOUT_MS,
+      })
+      .catch(() => {
+        // Best effort. If the update drain itself times out, fall back to the prompt error.
+      });
 
     if (settledResponse) {
-      recordUsage(settledResponse);
-      return {
-        stopReason: settledResponse.stopReason,
-        source: "session",
-        ...responseMetaField(settledResponse._meta),
-      };
+      return recoveredSessionResult(settledResponse, params.conversation, params.promptMessageId);
     }
 
     throw error;
   } finally {
-    acceptingResponse = false;
     releasePromptRequests(lifetime, params.releaseRequestsAfter);
   }
 }

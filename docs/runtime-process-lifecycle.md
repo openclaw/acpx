@@ -115,18 +115,13 @@ each behavior independently in `AcpRuntimeOptions.turnCompletion`.
   `acpxRecordId` alongside the peer's `sessionId` and `agentName`. Check the
   host binding on every turn, including after reconnects. Two different
   processes can report the same name and session ID.
-  Return `"ordered"` only for a session whose agent
-  sends all turn updates before the successful prompt response. On `end_turn`,
-  the runtime waits for updates already received to finish processing. The same
-  choice applies to concurrent steering prompts. A later notification could miss
-  the turn. Return `"allow-late"` for other sessions or omit the callback to keep
-  the default. The last prompt response determines the result even if an
-  earlier cancelled prompt finishes draining later. After draining, the
-  runtime applies final response usage to each request in arrival order.
-  For each request, final response counts take precedence over counts from
-  notifications. The latest applicable report supplies the aggregate, even
-  when a steer reports usage and times out without replying. Costs reported
-  through notifications are retained.
+  Return `"ordered"` only if all updates precede the successful prompt
+  response. On `end_turn` the runtime still drains received updates but
+  requires no additional idle time. Later notifications can miss the turn.
+  Return `"allow-late"` or omit the callback to keep the default.
+  Agents that steer with concurrent `session/prompt` requests always use
+  the default wait for every prompt and skip the callback. This preserves
+  the order in which prompts settle and record usage.
 - Set `lookupFirstTurnTitle` to `false` if your application manages its own
   titles. This skips the first-turn `session/list` lookup. Titles provided by
   the agent still apply.

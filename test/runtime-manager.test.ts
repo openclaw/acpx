@@ -5,7 +5,6 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import type { SessionModelState } from "../src/acp/model-support.js";
-import { TimeoutError } from "../src/async-control.js";
 import { AcpxOperationalError } from "../src/errors.js";
 import { createAgentRegistry, createFileSessionStore } from "../src/runtime.js";
 import { AcpRuntimeManager } from "../src/runtime/engine/manager.js";
@@ -6015,8 +6014,6 @@ function createSteeringClient(options: {
   initializeResult: Record<string, unknown>;
   steerOutcome?: string;
   rejectSteerBeforeWrite?: boolean;
-  cancelInitial?: boolean;
-  timeoutSteer?: boolean;
 }) {
   let handlers: FakeClientHandlers = {};
   const prompts: Array<{
@@ -6024,6 +6021,7 @@ function createSteeringClient(options: {
     steer: boolean;
     release: (usage: Record<string, unknown>) => void;
   }> = [];
+  const idleWindows: number[] = [];
   const promptWritten = createDeferred<void>();
   const steerRequests: unknown[] = [];
   const client = {
@@ -6062,17 +6060,17 @@ function createSteeringClient(options: {
         },
       });
       const usage = await response.promise;
-      if (options.timeoutSteer && promptOptions?.steer) {
-        throw new TimeoutError(1000);
-      }
-      const cancelled = options.cancelInitial && !promptOptions?.steer;
-      return { stopReason: cancelled ? "cancelled" : "end_turn", usage };
+      return { stopReason: "end_turn", usage };
     },
     steer: async (sessionId: string, prompt: unknown) => {
       steerRequests.push({ sessionId, prompt });
       return options.steerOutcome;
     },
-    waitForSessionUpdatesIdle: async () => {},
+    waitForSessionUpdatesIdle: async (options?: { idleMs?: number }) => {
+      if (options?.idleMs !== undefined) {
+        idleWindows.push(options.idleMs);
+      }
+    },
     requestCancelActivePrompt: async () => false,
     hasActivePrompt: () => prompts.length > 0,
     setSessionMode: async () => {},
@@ -6084,18 +6082,7 @@ function createSteeringClient(options: {
       handlers = nextHandlers;
     },
   };
-  const sendUsage = (inputTokens: number, outputTokens: number) =>
-    handlers.onSessionUpdate?.({
-      sessionId: "steer-sid",
-      update: {
-        sessionUpdate: "usage_update",
-        used: inputTokens + outputTokens,
-        size: 1000,
-        _meta: { usage: { inputTokens, outputTokens } },
-        cost: { amount: 0.125, currency: "USD" },
-      },
-    });
-  return { client, prompts, promptWritten, steerRequests, sendUsage };
+  return { client, prompts, promptWritten, steerRequests, idleWindows };
 }
 
 function createSteeringManager(
@@ -6131,58 +6118,16 @@ const antigravityInitializeResult = {
 };
 
 test("AcpRuntimeManager steers an active turn with a concurrent prompt and settles after the last prompt", async () => {
-  await checkConcurrentSteering("ordered");
-  await checkConcurrentSteering("late-notification");
-  await checkConcurrentSteering("notification-only");
-  await checkConcurrentSteering("notification-only", "");
-  await checkConcurrentSteering("unanswered");
-});
-
-async function checkConcurrentSteering(
-  scenario: "ordered" | "late-notification" | "notification-only" | "unanswered",
-  steerId = "req-steer",
-) {
-  const cancelInitial = scenario !== "ordered";
-  const fake = createSteeringClient({
-    initializeResult: antigravityInitializeResult,
-    cancelInitial,
-    timeoutSteer: scenario === "unanswered",
+  const fake = createSteeringClient({ initializeResult: antigravityInitializeResult });
+  const { store, manager, turn } = createSteeringManager(fake.client, {
+    sessionUpdates: () => "ordered",
   });
-  const releaseIdle = createDeferred<void>();
-  const selected: string[] = [];
-  const drains: string[] = [];
-  const { store, manager, turn } = createSteeringManager(
-    {
-      ...fake.client,
-      async flushSessionUpdates() {
-        drains.push("flush");
-      },
-      async waitForSessionUpdatesIdle(options?: { idleMs?: number }) {
-        if (!options?.idleMs) {
-          return;
-        }
-        drains.push("idle");
-        await releaseIdle.promise;
-        if (scenario === "late-notification") {
-          fake.sendUsage(3, 5);
-        }
-      },
-    },
-    {
-      sessionUpdates: ({ acpxRecordId, sessionKey, sessionId }) => {
-        assert.equal(acpxRecordId, "steer-session");
-        assert.equal(sessionKey, "steer-session");
-        selected.push(sessionId);
-        return "ordered";
-      },
-    },
-  );
   const collected = collectTurn(turn);
   await fake.promptWritten.promise;
 
   await manager.steerTurn({
     handle: createHandle("steer-session"),
-    requestId: steerId,
+    requestId: "req-steer",
     text: "stop now",
   });
   assert.deepEqual(
@@ -6201,63 +6146,35 @@ async function checkConcurrentSteering(
   await nextTurn();
   await nextTurn();
   assert.equal(settled, false, "the turn stays active while the steered prompt runs");
-  if (scenario === "notification-only" || scenario === "unanswered") {
-    releaseIdle.resolve();
-    await nextTurn();
-    fake.sendUsage(7, 11);
-    fake.prompts[1].release({});
-  } else {
-    fake.prompts[1].release({ inputTokens: 7, outputTokens: 11 });
-  }
+  fake.prompts[1].release({ inputTokens: 7, outputTokens: 11 });
 
-  await nextTurn();
-  if (scenario === "late-notification") {
-    assert.equal(settled, false, "cancellation still waits for late updates");
-  }
-  releaseIdle.resolve();
   const { events, result } = await collected;
-  assert.deepEqual(selected, ["steer-sid"]);
-  if (scenario === "unanswered") {
-    assert.deepEqual(drains, ["idle", "idle"]);
-    assert.equal(result.status, "failed");
-    assert.equal(result.error.code, "TIMEOUT");
-  } else {
-    assert.deepEqual(drains, [cancelInitial ? "idle" : "flush", "flush"]);
-    assert.deepEqual(result, { status: "completed", stopReason: "end_turn" });
-  }
+  assert.deepEqual(fake.idleWindows, [1_000, 1_000]);
+  assert.deepEqual(result, { status: "completed", stopReason: "end_turn" });
   assert.deepEqual(
     events.flatMap((event) => (event.type === "text_delta" ? [event.text] : [])),
     ["reply:write facts", "reply:stop now"],
   );
   const saved = await store.load("steer-session");
-  assert.equal(saved?.lastRequestId, steerId);
-  const perRequest = saved?.request_token_usage ?? {};
+  assert.equal(saved?.lastRequestId, "req-steer");
   assert.deepEqual(
-    Object.keys(perRequest).toSorted(),
-    steerId ? ["req-first", steerId] : ["req-first"],
+    Object.entries(saved?.request_token_usage ?? {}).map(([requestId, usage]) => [
+      requestId,
+      usage.input_tokens,
+      usage.output_tokens,
+    ]),
+    [
+      ["req-first", 3, 5],
+      ["req-steer", 7, 11],
+    ],
   );
-  assert.equal(perRequest["req-first"].input_tokens, 3);
-  assert.equal(perRequest["req-first"].output_tokens, 5);
-  if (steerId) {
-    assert.equal(perRequest[steerId].input_tokens, 7);
-    assert.equal(perRequest[steerId].output_tokens, 11);
-  }
   assert.equal(saved?.cumulative_token_usage.input_tokens, 7);
-  assert.equal(saved?.cumulative_token_usage.output_tokens, 11);
-  if (cancelInitial) {
-    const { usage } = await manager.getStatus(createHandle("steer-session"));
-    assert.equal(usage?.cumulative?.inputTokens, 7);
-    assert.equal(usage?.perRequest?.[steerId]?.outputTokens, steerId ? 11 : undefined);
-    assert.deepEqual(usage?.cost, { amount: 0.125, currency: "USD" });
-  }
-  if (result.status === "completed") {
-    assert.deepEqual(saved?.agentInfo, { name: "Antigravity ACP Server", version: "1.5.25" });
-  }
+  assert.deepEqual(saved?.agentInfo, { name: "Antigravity ACP Server", version: "1.5.25" });
   await assert.rejects(
     manager.steerTurn({ handle: createHandle("steer-session"), requestId: "late", text: "x" }),
     { code: "ACP_TURN_NOT_ACTIVE" },
   );
-}
+});
 
 test("AcpRuntimeManager rejects steering before sending anything when the agent cannot steer", async () => {
   const fake = createSteeringClient({
@@ -6267,7 +6184,10 @@ test("AcpRuntimeManager rejects steering before sending anything when the agent 
       agentInfo: { name: "antigravity-acp", version: "2.0.0" },
     },
   });
-  const { manager, turn } = createSteeringManager(fake.client);
+  const { manager, turn } = createSteeringManager(fake.client, {
+    sessionUpdates: ({ acpxRecordId, sessionId }) =>
+      acpxRecordId === "steer-session" && sessionId === "steer-sid" ? "ordered" : "allow-late",
+  });
   const collected = collectTurn(turn);
   await fake.promptWritten.promise;
 
@@ -6279,6 +6199,7 @@ test("AcpRuntimeManager rejects steering before sending anything when the agent 
   assert.deepEqual(fake.steerRequests, []);
   fake.prompts[0].release({});
   assert.equal((await collected).result.status, "completed");
+  assert.deepEqual(fake.idleWindows, [0]);
 });
 
 test("AcpRuntimeManager refuses steering before dispatch for standalone antigravity-acp 1.5.2", async () => {
