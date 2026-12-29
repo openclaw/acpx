@@ -3441,6 +3441,23 @@ test("fenced JSON keeps the value of the first triple backticks", () => {
   });
 });
 
+test("compatibility recovery keeps a value outside code examples", () => {
+  const code = "```ts\nlog(1)\n```\n";
+  const example = '```json\n{"route":"docs"}\n```';
+  const replies = [
+    `Result: {"route":"bug"}\n~~~json\n{"route":"docs"}\n~~~`,
+    `${code}Result: {"route":"bug"}\n${example}`,
+    `Result: {"route":"bug"}\n${code}${example}`,
+    `\`\`\`json\n// answer\n{"route":"bug"}\n\`\`\`\n${example}`,
+  ];
+  for (const text of replies) {
+    assert.deepEqual(extractJsonObject(text), { route: "bug" }, text);
+    assert.deepEqual(parseJsonObject(text, { mode: "fenced" }), { route: "docs" }, text);
+  }
+  // Without a JSON block, the value from the example is still used.
+  assert.deepEqual(extractJsonObject('```ts\nconst o = {"a":1};\n```'), { a: 1 });
+});
+
 test("fenced JSON skips earlier blocks that are not JSON", () => {
   const answer = ["```json", '{"route":"bug"}', "```"];
   const replies: Record<string, string[]> = {

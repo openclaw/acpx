@@ -2,7 +2,7 @@ export type JsonObjectParseMode = "strict" | "fenced" | "compat";
 
 function normalizeJsonText(text: unknown): string {
   if (typeof text === "string") {
-    return text.trim();
+    return text;
   }
   if (text == null) {
     return "";
@@ -13,7 +13,7 @@ function normalizeJsonText(text: unknown): string {
     typeof text === "bigint" ||
     typeof text === "symbol"
   ) {
-    return String(text).trim();
+    return String(text);
   }
   return "";
 }
@@ -26,7 +26,8 @@ export function parseJsonObject(
     mode?: JsonObjectParseMode;
   } = {},
 ): unknown {
-  const trimmed = normalizeJsonText(text);
+  const normalized = normalizeJsonText(text);
+  const trimmed = normalized.trim();
   if (!trimmed) {
     throw new Error("Expected JSON output, got empty text");
   }
@@ -37,16 +38,14 @@ export function parseJsonObject(
     return direct.value;
   }
 
-  const fenced = parseFencedJsonIfAllowed(trimmed, String(text), mode);
+  const fenced = parseFencedJsonIfAllowed(trimmed, mode);
   if (fenced.ok) {
     return fenced.value;
   }
 
-  if (mode === "compat") {
-    const balanced = parseBalancedJsonCandidate(trimmed);
-    if (balanced.ok) {
-      return balanced.value;
-    }
+  const recovered = recoverJsonIfAllowed(normalized, mode);
+  if (recovered.ok) {
+    return recovered.value;
   }
 
   throw new Error(`Could not parse JSON from assistant output:\n${trimmed}`);
@@ -54,43 +53,89 @@ export function parseJsonObject(
 
 function parseFencedJsonIfAllowed(
   text: string,
-  untrimmed: string,
   mode: JsonObjectParseMode,
 ): { ok: true; value: unknown } | { ok: false } {
   if (mode !== "fenced" && mode !== "compat") {
     return { ok: false };
   }
   const fencedText = extractFencedJsonText(text);
-  const first = fencedText === null ? ({ ok: false } as const) : tryParse(fencedText);
-  return first.ok ? first : parseFencedJsonBlock(untrimmed);
+  return fencedText === null ? { ok: false } : tryParse(fencedText);
 }
 
-// Finds a later Markdown block that is JSON when the first fence is not, such as
-// a code example. Fences are lines of their own here: backticks in prose or in
-// code do not count, and the indentation of the first line does.
-function parseFencedJsonBlock(text: string): { ok: true; value: unknown } | { ok: false } {
-  const lines = text.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const { fence, info } = splitFenceLine(lines[index]);
-    if (!fence || (fence[0] === "`" && info.includes("`"))) {
+// Runs when the first triple backticks are not JSON, such as a code example.
+// In compatibility mode a value embedded in the reply keeps its priority over a
+// later JSON block, unless it is part of a code example before that block.
+function recoverJsonIfAllowed(
+  text: string,
+  mode: JsonObjectParseMode,
+): { ok: true; value: unknown } | { ok: false } {
+  if (mode !== "fenced" && mode !== "compat") {
+    return { ok: false };
+  }
+  const block = findJsonBlock(text);
+  if (mode === "fenced") {
+    return block.parsed;
+  }
+  const embedded = parseBalancedJsonCandidate(text);
+  if (!embedded.ok) {
+    return block.parsed;
+  }
+  const inExample = block.examples.some(
+    ({ start, end }) => start <= embedded.start && embedded.start < end,
+  );
+  return block.parsed.ok && inExample ? block.parsed : embedded;
+}
+
+type JsonBlockSearch = {
+  parsed: { ok: true; value: unknown } | { ok: false };
+  // The blocks with another label that come before the JSON block.
+  examples: MarkdownBlock[];
+};
+
+function findJsonBlock(text: string): JsonBlockSearch {
+  const examples: MarkdownBlock[] = [];
+  for (const block of markdownBlocks(text)) {
+    if (!/^(json)?$/i.test(block.info)) {
+      examples.push(block);
       continue;
     }
-    const start = index + 1;
-    index = findClosingFenceLine(lines, start, fence);
-    if (index < lines.length && /^(json)?$/i.test(info)) {
-      const parsed = tryParse(lines.slice(start, index).join("\n"));
-      if (parsed.ok) {
-        return parsed;
-      }
+    const parsed = tryParse(block.content);
+    if (parsed.ok) {
+      return { parsed, examples };
     }
   }
-  return { ok: false };
+  return { parsed: { ok: false }, examples };
+}
+
+type MarkdownBlock = { info: string; content: string; start: number; end: number };
+
+// Fences are lines of their own: backticks in prose or in code do not count.
+function* markdownBlocks(text: string): Generator<MarkdownBlock> {
+  const lines = text.split("\n");
+  let start = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const { fence, info } = splitFenceLine(lines[index]);
+    if (!fence) {
+      start += lines[index].length + 1;
+      continue;
+    }
+    const closing = findClosingFenceLine(lines, index + 1, fence);
+    if (closing === lines.length) {
+      return;
+    }
+    const end = start + lines.slice(index, closing + 1).join("\n").length;
+    yield { info, content: lines.slice(index + 1, closing).join("\n"), start, end };
+    start = end + 1;
+    index = closing;
+  }
 }
 
 function splitFenceLine(line: string): { fence: string; info: string } {
   // Markdown reads a line that is indented by four spaces as code, not as a fence.
   const [prefix, fence] = /^ {0,3}(`{3,}|~{3,})/.exec(line) ?? ["", ""];
-  return { fence, info: line.slice(prefix.length).trim() };
+  const info = line.slice(prefix.length).trim();
+  // Backticks after a fence of backticks make it inline code.
+  return fence.startsWith("`") && info.includes("`") ? { fence: "", info } : { fence, info };
 }
 
 function findClosingFenceLine(lines: string[], start: number, opening: string): number {
@@ -118,7 +163,9 @@ function consumeRecoveryWork(budget: JsonRecoveryBudget, units: number): boolean
   return true;
 }
 
-function parseBalancedJsonCandidate(text: string): { ok: true; value: unknown } | { ok: false } {
+function parseBalancedJsonCandidate(
+  text: string,
+): { ok: true; value: unknown; start: number } | { ok: false } {
   const budget = { remaining: text.length * COMPAT_JSON_WORK_MULTIPLIER };
   for (let index = 0; index < text.length && budget.remaining > 0; index += 1) {
     if (text[index] !== "{" && text[index] !== "[") {
@@ -134,7 +181,7 @@ function parseBalancedJsonCandidate(text: string): { ok: true; value: unknown } 
     }
     const parsed = tryParse(text.slice(index, end));
     if (parsed.ok) {
-      return parsed;
+      return { ...parsed, start: index };
     }
   }
   return { ok: false };
