@@ -71,7 +71,9 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
       private: true,
       scripts: {
         acpx: "acpx",
-        fixture: "acpx --format json --json-strict --deny-all --timeout 20 --ttl 0.1 fixture",
+        fixture: "acpx --format json --json-strict --deny-all --timeout 20 fixture",
+        override:
+          "acpx --format json --json-strict --deny-all --timeout 20 --model smart-model fixture",
       },
     }),
   );
@@ -127,9 +129,13 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
     assert.equal(stream(first), "first packaged turn");
     assert.ok(first.some((frame) => frame.result?.stopReason === "end_turn"));
 
-    const resumed = JSON.parse(
-      cli("fixture", ["sessions", "new", "--resume-session", created.acpxRecordId]),
-    );
+    const resumeArgs = ["sessions", "new", "--resume-session", created.acpxRecordId];
+    await fs.writeFile(marker, "retired-session");
+    const refused = JSON.parse(cli("fixture", resumeArgs, 1));
+    assert.equal(refused.error?.data?.detailCode, "SESSION_RESUME_REQUIRED");
+    await fs.writeFile(marker, created.acpxSessionId);
+
+    const resumed = JSON.parse(cli("fixture", resumeArgs));
     assert.equal(resumed.acpxRecordId, created.acpxRecordId);
     assert.equal(resumed.acpxSessionId, created.acpxSessionId);
     assert.equal((await fs.readFile(marker, "utf8")).trim(), created.acpxSessionId);
@@ -162,7 +168,18 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
     assert.equal(denied.at(-1)?.error?.data?.acpxCode, "PERMISSION_DENIED");
 
     assert.equal(stream(await turn("echo recovered packaged turn")), "recovered packaged turn");
-  } finally {
-    cli("fixture", ["sessions", "close"]);
+
+    const overridden = JSON.parse(cli("override", resumeArgs));
+    assert.equal(overridden.acpxRecordId, created.acpxRecordId);
+    assert.equal(overridden.acpxSessionId, created.acpxSessionId);
+    assert.equal(JSON.parse(cli("fixture", ["status"])).model, "smart-model");
+  } catch (error) {
+    try {
+      cli("fixture", ["sessions", "close"]);
+    } catch (cleanupError) {
+      t.diagnostic(String(cleanupError));
+    }
+    throw error;
   }
+  cli("fixture", ["sessions", "close"]);
 });

@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
+import { normalizeOutputError } from "../src/acp/error-normalization.js";
 import type { SessionModelState } from "../src/acp/model-support.js";
 import {
   connectAndLoadSession,
@@ -1880,6 +1881,43 @@ test("connectAndLoadSession restores the provider before validating a saved mode
     });
     assert.deepEqual(calls, []);
     assert.equal(record.acpx?.current_model_id, "first-model");
+
+    const explicitlyResumed = await connectAndLoadSession({
+      ...reconnect,
+      strictResume: true,
+      requestedModel: { id: "first-model" },
+    });
+    assert.deepEqual(calls, []);
+    assert.equal(explicitlyResumed.replayedModel, true);
+    assert.equal(record.acpx?.session_options?.model, "first-model");
+    assert.equal(record.acpx?.desired_config_options?.provider, undefined);
+    assert.equal(record.acpSessionId, "provider-replay-session");
+
+    const noModelMetadata: FakeClient = {
+      ...client,
+      loadSessionWithOptions: async () => ({}),
+    };
+    await assert.rejects(
+      connectAndLoadSession({
+        ...reconnect,
+        client: noModelMetadata as never,
+        strictResume: true,
+        requestedModel: { id: "first-model" },
+      }),
+      /Cannot apply --model "first-model": the ACP agent did not advertise model support/,
+    );
+
+    const authRequired: FakeClient = {
+      ...client,
+      loadSessionWithOptions: async () => {
+        throw Object.assign(new Error("Authentication required"), { code: -32000 });
+      },
+    };
+    await assert.rejects(
+      connectAndLoadSession({ ...reconnect, client: authRequired as never, strictResume: true }),
+      (error: unknown) => normalizeOutputError(error).detailCode === "AUTH_REQUIRED",
+    );
+    assert.deepEqual(calls, []);
   });
 });
 

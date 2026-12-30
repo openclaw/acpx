@@ -206,6 +206,7 @@ async function resumeSavedSessionWithClient(
   client: AcpClient,
   options: SessionCreateOptions,
   saved: SessionRecord,
+  requestedModel: string | undefined,
 ): Promise<SessionRecord> {
   const record: SessionRecord = {
     ...saved,
@@ -220,6 +221,9 @@ async function resumeSavedSessionWithClient(
     client,
     record,
     strictResume: true,
+    requestedModel: requestedModel
+      ? { id: requestedModel, onWarning: options.onModelWarning }
+      : undefined,
     timeoutMs: options.timeoutMs,
     authority: { signal: options.signal },
     suppressWarnings: options.onModelWarning === undefined,
@@ -234,6 +238,7 @@ export async function createSessionWithClient(
   options: SessionCreateOptions,
 ): Promise<SessionCreateWithClientResult> {
   assertControlAuthority({ signal: options.signal });
+  const requestedModel = options.sessionOptions?.model?.trim();
   let saved: SessionRecord | undefined;
   if (options.resumeSessionId) {
     const resumedRecord = await readSessionRecord(options.resumeSessionId);
@@ -272,7 +277,7 @@ export async function createSessionWithClient(
     const create = async () => {
       assertControlAuthority({ signal: options.signal });
       const record = saved
-        ? await resumeSavedSessionWithClient(client, options, saved)
+        ? await resumeSavedSessionWithClient(client, options, saved, requestedModel)
         : await createSessionRecordWithClient(client, options);
       assertControlAuthority({ signal: options.signal });
       await writeSessionRecord(record);
