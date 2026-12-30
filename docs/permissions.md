@@ -162,6 +162,9 @@ Set a project default if you want CI runs to fail loudly:
 
 If, by the end of a prompt, every permission request was denied or cancelled and none were approved, `acpx` exits with code `5` (`PERMISSION_DENIED`). This makes the "agent could not do anything because permissions were locked down" case detectable from a wrapping script.
 
+In JSON output, ACPX preserves the adapter's final ACP response and then emits
+its own JSON-RPC error with `error.data.acpxCode: "PERMISSION_DENIED"`.
+
 If at least one request was approved (auto or explicit), exit code is whatever the prompt result indicates — typically `0` for success, `1` for an agent/runtime error.
 
 ## Working directory and filesystem guardrails
