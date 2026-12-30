@@ -82,6 +82,24 @@ test("resolveAgentCommand returns raw value for unknown agents", () => {
   assert.equal(resolveAgentCommand("custom-acp-server"), "custom-acp-server");
 });
 
+test("installed ACP profiles resolve and inspect their upstream commands", () => {
+  const registry = createAgentRegistry({ resolveExecutable: (name) => `/fixture/${name}` });
+  const launchers = {
+    blackbox: ["blackbox", "--experimental-acp"],
+    "command-code": ["command-code", "acp"],
+    empryo: ["empryo", "acp"],
+    gptme: ["gptme-acp"],
+    hermes: ["hermes", "acp"],
+  };
+  for (const [id, argv] of Object.entries(launchers)) {
+    assert.deepEqual(registry.resolve(id), argv);
+    assert.deepEqual(registry.inspect(id)?.launch, {
+      kind: "installed",
+      argv: [`/fixture/${argv[0]}`, ...argv.slice(1)],
+    });
+  }
+});
+
 test("prototype property names remain raw commands unless explicitly configured", () => {
   const registry = createAgentRegistry();
   for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
@@ -236,9 +254,11 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "antigravity",
     "auggie",
     "autohand",
+    "blackbox",
     "bob",
     "cline",
     "codebuddy",
+    "command-code",
     "cortex-code",
     "corust-agent",
     "crow-cli",
@@ -249,13 +269,16 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "dimcode",
     "dirac",
     "droid",
+    "empryo",
     "fast-agent",
     "fx",
     "gitlab-duo",
     "glm-acp-agent",
     "goose",
+    "gptme",
     "grok-build",
     "harn",
+    "hermes",
     "iflow",
     "junie",
     "kilocode",

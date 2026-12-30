@@ -98,9 +98,11 @@ Friendly agent names resolve to commands:
 - `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice `interaction_` permission questions are cancelled whatever name the server reports, including with `--approve-all`, host permission callbacks, and custom launchers; acpx cannot supply user answers through permission approval. The CLI server asks `ask_question` questions through form elicitation when the host advertises it. Check `(await runtime.getCapabilities({ handle })).steer` before using embedded `steerTurn()`. Queue follow-ups on older standalone builds that cannot handle concurrent prompts. CLI `steer` requires an explicit steering advertisement. Configured `http` MCP servers are sent to servers advertising `antigravity` capability metadata when `mcpCapabilities.http` is unset, as with `agy acp`.
 - `auggie` -> `auggie --acp` (see `agents/Auggie.md`)
 - `autohand` -> `autohand --acp` (see `agents/Autohand.md`)
+- `blackbox` -> `blackbox --experimental-acp` (see `agents/Blackbox.md`)
 - `bob` -> `bob acp` (see `agents/Bob.md`)
 - `cline` -> `cline --acp` (install Cline and configure its provider first. See `agents/Cline.md`.)
 - `codebuddy` -> `codebuddy --acp` (see `agents/CodeBuddy.md`)
+- `command-code` -> `command-code acp` (see `agents/CommandCode.md`)
 - `cortex-code` -> `cortex acp serve` (see `agents/CortexCode.md`)
 - `corust-agent` -> `corust-agent-acp` (see `agents/CorustAgent.md`)
 - `crow-cli` -> `crow-cli acp` (see `agents/CrowCli.md`)
@@ -111,12 +113,15 @@ Friendly agent names resolve to commands:
 - `dimcode` -> `dim acp` (see `agents/DimCode.md`)
 - `dirac` -> `dirac --acp` (see `agents/Dirac.md`)
 - `droid` -> `droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
+- `empryo` -> `empryo acp` (see `agents/Empryo.md`)
 - `fast-agent` -> `uvx fast-agent-mcp acp` (operator-owned Python/tool environment; see [Fast Agent](https://github.com/openclaw/acpx/blob/main/agents/FastAgent.md) for patched-runtime selection and isolated recovery)
 - `fx` -> `fx acp` (install and authenticate a provider first; see the [fx guide](https://github.com/openclaw/acpx/blob/main/agents/Fx.md))
 - `gitlab-duo` -> `duo acp` (see `agents/GitLabDuo.md`)
 - `grok-build` -> `grok agent stdio` (Grok Build CLI, distinct from Grok Bot cloud routines and their webhook triggers; see the [Grok Build guide](https://github.com/openclaw/acpx/blob/main/agents/GrokBuild.md)).
+- `hermes` -> `hermes acp` (see `agents/Hermes.md`)
 - `glm-acp-agent` -> `glm-acp-agent` (see `agents/GlmAcpAgent.md`)
 - `goose` -> `goose acp` (install Goose and configure its provider first; see the [Goose guide](https://github.com/openclaw/acpx/blob/main/agents/Goose.md))
+- `gptme` -> `gptme-acp` (see `agents/Gptme.md`)
 - `harn` -> `harn serve acp --session-environment inherited` (see `agents/Harn.md`)
 - `iflow` -> `iflow --experimental-acp`
 - `junie` -> `junie --acp=true` (install and authenticate Junie first; see the [Junie guide](https://github.com/openclaw/acpx/blob/main/agents/Junie.md))
