@@ -347,6 +347,35 @@ test("text formatter reports malformed tool call fields instead of throwing", ()
   assert.doesNotMatch(valid.toString(), /\[error\]/);
 });
 
+test("text formatter counts the lines of a new file without its final newline", () => {
+  const cases = [
+    { oldText: null, newText: "one\ntwo\n", summary: "+2 lines" },
+    { oldText: "", newText: "one\ntwo\n", summary: "+2 lines" },
+    { oldText: null, newText: "one\ntwo", summary: "+2 lines" },
+    { oldText: null, newText: "", summary: "line count unchanged" },
+    { oldText: "one\n", newText: "one\ntwo\n", summary: "+1 lines" },
+    { oldText: "one", newText: "one\n", summary: "+1 lines" },
+    { oldText: "one\ntwo\n", newText: "", summary: "-2 lines" },
+  ];
+  for (const { oldText, newText, summary } of cases) {
+    const writer = new CaptureWriter();
+    const formatter = createOutputFormatter("text", { stdout: writer });
+    formatter.onAcpMessage(
+      sessionUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId: "diff",
+        title: "write",
+        status: "completed",
+        content: [{ type: "diff", path: "notes.txt", oldText, newText }],
+      }) as never,
+    );
+    assert.ok(
+      writer.toString().includes(`diff notes.txt (${summary})`),
+      `${JSON.stringify({ oldText, newText })}: ${writer.toString()}`,
+    );
+  }
+});
+
 for (const sessionUpdateKind of ["tool_call", "tool_call_update"]) {
   for (const field of ["uri", "mimeType"]) {
     test(`text formatter rejects malformed resource metadata ${sessionUpdateKind} ${field}`, () => {
