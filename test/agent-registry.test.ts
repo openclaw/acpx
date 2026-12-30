@@ -32,6 +32,10 @@ test("resolveAgentCommand maps known agents to commands", () => {
   assert.equal(resolveAgentCommand("auggie"), "auggie --acp");
   assert.equal(resolveAgentCommand("codebuddy"), "codebuddy --acp");
   assert.equal(resolveAgentCommand("crush"), "crush acp");
+  assert.deepEqual(resolveAgentArgv("amp"), ["amp-acp"]);
+  assert.deepEqual(resolveAgentArgv("bob"), ["bob", "acp"]);
+  assert.deepEqual(resolveAgentArgv("deepagents"), ["dcode", "--acp"]);
+  assert.deepEqual(resolveAgentArgv("gitlab-duo"), ["duo", "acp"]);
   assert.equal(resolveAgentCommand("fx"), "fx acp");
   assert.equal(resolveAgentCommand(" JUNIE "), "junie --acp=true");
   for (const [name, command] of Object.entries(AGENT_REGISTRY)) {
@@ -192,17 +196,21 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "copilot",
   ]);
   assert.deepEqual(agents.slice(7), [
+    "amp",
     "ante",
     "antigravity",
     "auggie",
+    "bob",
     "cline",
     "codebuddy",
     "crush",
+    "deepagents",
     "deepseek-harness",
     "devin",
     "droid",
     "fast-agent",
     "fx",
+    "gitlab-duo",
     "goose",
     "grok-build",
     "iflow",
