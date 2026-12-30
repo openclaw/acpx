@@ -29,6 +29,9 @@ test("built-in command displays stay synchronized with structured argv", () => {
 
 test("resolveAgentCommand maps known agents to commands", () => {
   assert.equal(resolveAgentCommand("devin"), "devin acp");
+  assert.equal(resolveAgentCommand("auggie"), "auggie --acp");
+  assert.equal(resolveAgentCommand("codebuddy"), "codebuddy --acp");
+  assert.equal(resolveAgentCommand("crush"), "crush acp");
   assert.equal(resolveAgentCommand("fx"), "fx acp");
   assert.equal(resolveAgentCommand(" JUNIE "), "junie --acp=true");
   for (const [name, command] of Object.entries(AGENT_REGISTRY)) {
@@ -175,6 +178,9 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
   assert.deepEqual(agents.slice(7), [
     "ante",
     "antigravity",
+    "auggie",
+    "codebuddy",
+    "crush",
     "deepseek-harness",
     "devin",
     "droid",

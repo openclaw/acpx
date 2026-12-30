@@ -118,6 +118,9 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
         ? ["agy_acp_server.exe"]
         : ["agy_acp_server.par", ...(process.platform === "linux" ? ["--uid="] : [])],
   },
+  auggie: { name: "Auggie", argv: ["auggie", "--acp"] },
+  codebuddy: { name: "CodeBuddy", argv: ["codebuddy", "--acp"] },
+  crush: { name: "Crush", argv: ["crush", "acp"] },
   "deepseek-harness": { name: "DeepSeek Harness", argv: ["dsh", "--profile", "acp"] },
   devin: { name: "Devin", argv: ["devin", "acp"] },
   droid: { name: "Factory Droid", argv: ["droid", "exec", "--output-format", "acp"] },
