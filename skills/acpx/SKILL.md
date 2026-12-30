@@ -104,11 +104,14 @@ Friendly agent names resolve to commands:
 - `deepagents` -> `dcode --acp` (see `agents/DeepAgents.md`)
 - `deepseek-harness` -> `dsh --profile acp` (DeepSeek Harness, separate from DeepSeek models; configure the provider in dsh first. Uses advertised `session/resume` without transcript replay, not `session/load`; see the [DeepSeek Harness guide](https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md))
 - `devin` -> `devin acp`
+- `dimcode` -> `dim acp` (see `agents/DimCode.md`)
+- `dirac` -> `dirac --acp` (see `agents/Dirac.md`)
 - `droid` -> `droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
 - `fast-agent` -> `uvx fast-agent-mcp acp` (operator-owned Python/tool environment; see [Fast Agent](https://github.com/openclaw/acpx/blob/main/agents/FastAgent.md) for patched-runtime selection and isolated recovery)
 - `fx` -> `fx acp` (install and authenticate a provider first; see the [fx guide](https://github.com/openclaw/acpx/blob/main/agents/Fx.md))
 - `gitlab-duo` -> `duo acp` (see `agents/GitLabDuo.md`)
 - `grok-build` -> `grok agent stdio` (Grok Build CLI, distinct from Grok Bot cloud routines and their webhook triggers; see the [Grok Build guide](https://github.com/openclaw/acpx/blob/main/agents/GrokBuild.md)).
+- `glm-acp-agent` -> `glm-acp-agent` (see `agents/GlmAcpAgent.md`)
 - `goose` -> `goose acp` (install Goose and configure its provider first; see the [Goose guide](https://github.com/openclaw/acpx/blob/main/agents/Goose.md))
 - `iflow` -> `iflow --experimental-acp`
 - `junie` -> `junie --acp=true` (install and authenticate Junie first; see the [Junie guide](https://github.com/openclaw/acpx/blob/main/agents/Junie.md))
@@ -116,7 +119,9 @@ Friendly agent names resolve to commands:
 - `kimi` -> `kimi acp`
 - `kiro` -> `kiro-cli-chat acp`
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
+- `minion-code` -> `uvx … minion-code acp` (uses an isolated Python installation with a compatible ACP SDK; see `agents/MinionCode.md`)
 - `mux` -> `npx -y --package=mux -- mux acp` via an ACPX-owned npm range
+- `nova` -> `nova acp` (see `agents/Nova.md`)
 - `octomind` -> `octomind acp developer:general` (install Octomind and sign in with `octomind login` or provider keys first; see the [Octomind guide](https://github.com/openclaw/acpx/blob/main/agents/Octomind.md))
 - `omp` -> `omp acp` (install Oh My Pi and configure its provider first. See `agents/Omp.md`.)
 - `opencode` -> `opencode acp` when a nonempty `PATH` entry names its directory, otherwise `npx -y --package=opencode-ai -- opencode acp` (both launches omit empty POSIX `PATH` entries)
@@ -124,6 +129,7 @@ Friendly agent names resolve to commands:
 - `qoder` -> `qodercli --acp`
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.
 - `qwen` -> `qwen --acp` (Qwen Code, distinct from QwenWork; see the [Qwen Code guide](https://github.com/openclaw/acpx/blob/main/agents/Qwen.md) for text filesystem delegation and native file discovery)
+- `sigit` -> `sigit --acp` (see `agents/Sigit.md`)
 - `trae` -> `traecli acp serve`
 - `vibe` -> `vibe-acp` (install and authenticate [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md) first)
 - `zeroclaw` -> `zeroclaw acp`

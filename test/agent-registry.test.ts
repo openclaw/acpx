@@ -43,6 +43,23 @@ test("resolveAgentCommand maps known agents to commands", () => {
   }
 });
 
+test("registry package profiles use their installed ACP launchers", () => {
+  assert.deepEqual(resolveAgentArgv("dimcode"), ["dim", "acp"]);
+  assert.deepEqual(resolveAgentArgv("dirac"), ["dirac", "--acp"]);
+  assert.deepEqual(resolveAgentArgv("glm-acp-agent"), ["glm-acp-agent"]);
+  assert.deepEqual(resolveAgentArgv("minion-code"), [
+    "uvx",
+    "--from",
+    "minion-code==0.1.44",
+    "--with",
+    "agent-client-protocol==0.8.1",
+    "minion-code",
+    "acp",
+  ]);
+  assert.deepEqual(resolveAgentArgv("nova"), ["nova", "acp"]);
+  assert.deepEqual(resolveAgentArgv("sigit"), ["sigit", "--acp"]);
+});
+
 test("resolveAgentCommand returns raw value for unknown agents", () => {
   assert.equal(resolveAgentCommand("custom-acp-server"), "custom-acp-server");
 });
@@ -207,10 +224,13 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "deepagents",
     "deepseek-harness",
     "devin",
+    "dimcode",
+    "dirac",
     "droid",
     "fast-agent",
     "fx",
     "gitlab-duo",
+    "glm-acp-agent",
     "goose",
     "grok-build",
     "iflow",
@@ -219,13 +239,16 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "kimi",
     "kiro",
     "mcode",
+    "minion-code",
     "mux",
+    "nova",
     "octomind",
     "omp",
     "opencode",
     "pool",
     "qoder",
     "qwen",
+    "sigit",
     "trae",
     "vibe",
     "zeroclaw",
