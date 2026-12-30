@@ -108,6 +108,7 @@ Friendly agent names resolve to commands:
 - `crow-cli` -> `crow-cli acp` (see `agents/CrowCli.md`)
 - `crush` -> `crush acp` (see `agents/Crush.md`)
 - `deepagents` -> `dcode --acp` (see `agents/DeepAgents.md`)
+- `deepagents-js` -> `npx -y --package=deepagents-acp -- deepagents-acp` (see `agents/DeepAgentsJs.md`)
 - `deepseek-harness` -> `dsh --profile acp` (DeepSeek Harness, separate from DeepSeek models; configure the provider in dsh first. Uses advertised `session/resume` without transcript replay, not `session/load`; see the [DeepSeek Harness guide](https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md))
 - `devin` -> `devin acp`
 - `dimcode` -> `dim acp` (see `agents/DimCode.md`)
@@ -128,6 +129,7 @@ Friendly agent names resolve to commands:
 - `kilocode` -> `npx -y --package=@kilocode/cli -- kilo acp`
 - `kimchi` -> `kimchi --mode acp` (see `agents/Kimchi.md`)
 - `kimi` -> `kimi acp`
+- `kimi-code` -> `npx -y --package=@moonshot-ai/kimi-code -- kimi acp` (see `agents/KimiCode.md`)
 - `kiro` -> `kiro-cli-chat acp`
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
 - `minion-code` -> `uvx … minion-code acp` (uses an isolated Python installation with a compatible ACP SDK; see `agents/MinionCode.md`)

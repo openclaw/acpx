@@ -24,6 +24,7 @@ Built-in agents:
 - `crow-cli -> crow-cli acp`
 - `crush -> crush acp`
 - `deepagents -> dcode --acp`
+- `deepagents-js -> npx -y --package=deepagents-acp -- deepagents-acp`
 - `deepseek-harness -> dsh --profile acp`
 - `devin -> devin acp`
 - `dimcode -> dim acp`
@@ -44,6 +45,7 @@ Built-in agents:
 - `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
 - `kimchi -> kimchi --mode acp`
 - `kimi -> kimi acp`
+- `kimi-code -> npx -y --package=@moonshot-ai/kimi-code -- kimi acp`
 - `kiro -> kiro-cli-chat acp`
 - `mcode -> mcode acp`
 - `minion-code -> uvx … minion-code acp`
@@ -87,6 +89,7 @@ Harness-specific docs in this directory:
 - [Crow CLI](CrowCli.md): built-in `crow-cli -> crow-cli acp`
 - [Crush](Crush.md): built-in `crush -> crush acp`
 - [Deep Agents Code](DeepAgents.md): built-in `deepagents -> dcode --acp`
+- [Deep Agents JS](DeepAgentsJs.md): built-in `deepagents-js -> npx -y --package=deepagents-acp -- deepagents-acp`
 - [DeepSeek Harness](DeepSeekHarness.md): built-in `deepseek-harness -> dsh --profile acp`
 - [DimCode](DimCode.md): built-in `dimcode -> dim acp`
 - [Dirac](Dirac.md): built-in `dirac -> dirac --acp`
@@ -107,6 +110,7 @@ Harness-specific docs in this directory:
 - [Kilocode](Kilocode.md): built-in `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
 - [Kimchi](Kimchi.md): built-in `kimchi -> kimchi --mode acp`
 - [Kimi](Kimi.md): built-in `kimi -> kimi acp`
+- [Kimi Code CLI](KimiCode.md): built-in `kimi-code -> npx -y --package=@moonshot-ai/kimi-code -- kimi acp`
 - [Kiro](Kiro.md): built-in `kiro -> kiro-cli-chat acp`
 - [MCode](MCode.md): built-in `mcode -> mcode acp`
 - [Minion Code](MinionCode.md): built-in `minion-code -> uvx … minion-code acp`

@@ -131,6 +131,10 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   "crow-cli": { name: "Crow CLI", argv: ["crow-cli", "acp"] },
   crush: { name: "Crush", argv: ["crush", "acp"] },
   deepagents: { name: "Deep Agents Code", argv: ["dcode", "--acp"] },
+  "deepagents-js": {
+    name: "Deep Agents JavaScript",
+    argv: ["npx", "-y", "--package=deepagents-acp", "--", "deepagents-acp"],
+  },
   "deepseek-harness": { name: "DeepSeek Harness", argv: ["dsh", "--profile", "acp"] },
   devin: { name: "Devin", argv: ["devin", "acp"] },
   dimcode: { name: "DimCode", argv: ["dim", "acp"] },
@@ -159,6 +163,10 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   },
   kimchi: { name: "Kimchi", argv: ["kimchi", "--mode", "acp"] },
   kimi: { name: "Kimi Code", argv: ["kimi", "acp"] },
+  "kimi-code": {
+    name: "Kimi Code CLI",
+    argv: ["npx", "-y", "--package=@moonshot-ai/kimi-code", "--", "kimi", "acp"],
+  },
   kiro: { name: "Kiro", argv: ["kiro-cli-chat", "acp"] },
   mcode: { name: "MCode", argv: ["mcode", "acp"] },
   "minion-code": {
