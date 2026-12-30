@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { queueLockFilePath } from "../src/session/queue/paths.js";
 import type { SessionRecord } from "../src/types.js";
+import { probeWindowsProcessHelpers } from "./package-windows-process-trace.js";
 
 test("npm-installed ACPX resumes a session and reports streamed errors", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "acpx package e2e "));
@@ -188,6 +189,9 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
       await reportWindowsProcessTrace(t, home, created.acpxRecordId, tracePath).catch(() =>
         t.diagnostic("Windows process diagnostics unavailable."),
       );
+      await probeWindowsProcessHelpers(env, workspace)
+        .then((probes) => t.diagnostic(`Windows helper probes: ${JSON.stringify(probes)}`))
+        .catch(() => t.diagnostic("Windows helper probes unavailable."));
     }
     try {
       cli("fixture", ["sessions", "close"]);
