@@ -26,9 +26,11 @@ assert.ok(
 for (const agent of agents) {
   test(`live CLI: ${agent} returns a fresh nonce`, async () => {
     const nonce = `acpx_live_${randomUUID().replaceAll("-", "")}`;
-    const stdout = await runLivePrompt(agent, [
-      { type: "text", text: `Reply with exactly ${nonce}. Do not use tools.` },
-    ]);
+    const text =
+      agent === "harn"
+        ? `harness.stdio.println(${JSON.stringify(nonce)})`
+        : `Reply with exactly ${nonce}. Do not use tools.`;
+    const stdout = await runLivePrompt(agent, [{ type: "text", text }]);
     assert.ok(stdout.includes(nonce), "agent response must contain the requested nonce");
   });
 }

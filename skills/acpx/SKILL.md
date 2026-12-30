@@ -98,31 +98,38 @@ Friendly agent names resolve to commands:
 - `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice `interaction_` permission questions are cancelled whatever name the server reports, including with `--approve-all`, host permission callbacks, and custom launchers; acpx cannot supply user answers through permission approval. The CLI server asks `ask_question` questions through form elicitation when the host advertises it. Check `(await runtime.getCapabilities({ handle })).steer` before using embedded `steerTurn()`. Queue follow-ups on older standalone builds that cannot handle concurrent prompts. CLI `steer` requires an explicit steering advertisement. Configured `http` MCP servers are sent to servers advertising `antigravity` capability metadata when `mcpCapabilities.http` is unset, as with `agy acp`.
 - `auggie` -> `auggie --acp` (see `agents/Auggie.md`)
 - `autohand` -> `autohand --acp` (see `agents/Autohand.md`)
+- `blackbox` -> `blackbox --experimental-acp` (see `agents/Blackbox.md`)
 - `bob` -> `bob acp` (see `agents/Bob.md`)
 - `cline` -> `cline --acp` (install Cline and configure its provider first. See `agents/Cline.md`.)
 - `codebuddy` -> `codebuddy --acp` (see `agents/CodeBuddy.md`)
+- `command-code` -> `command-code acp` (see `agents/CommandCode.md`)
 - `cortex-code` -> `cortex acp serve` (see `agents/CortexCode.md`)
 - `corust-agent` -> `corust-agent-acp` (see `agents/CorustAgent.md`)
 - `crow-cli` -> `crow-cli acp` (see `agents/CrowCli.md`)
 - `crush` -> `crush acp` (see `agents/Crush.md`)
 - `deepagents` -> `dcode --acp` (see `agents/DeepAgents.md`)
+- `deepagents-js` -> `npx -y --package=deepagents-acp -- deepagents-acp` (see `agents/DeepAgentsJs.md`)
 - `deepseek-harness` -> `dsh --profile acp` (DeepSeek Harness, separate from DeepSeek models; configure the provider in dsh first. Uses advertised `session/resume` without transcript replay, not `session/load`; see the [DeepSeek Harness guide](https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md))
 - `devin` -> `devin acp`
 - `dimcode` -> `dim acp` (see `agents/DimCode.md`)
 - `dirac` -> `dirac --acp` (see `agents/Dirac.md`)
 - `droid` -> `droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
+- `empryo` -> `empryo acp` (see `agents/Empryo.md`)
 - `fast-agent` -> `uvx fast-agent-mcp acp` (operator-owned Python/tool environment; see [Fast Agent](https://github.com/openclaw/acpx/blob/main/agents/FastAgent.md) for patched-runtime selection and isolated recovery)
 - `fx` -> `fx acp` (install and authenticate a provider first; see the [fx guide](https://github.com/openclaw/acpx/blob/main/agents/Fx.md))
 - `gitlab-duo` -> `duo acp` (see `agents/GitLabDuo.md`)
 - `grok-build` -> `grok agent stdio` (Grok Build CLI, distinct from Grok Bot cloud routines and their webhook triggers; see the [Grok Build guide](https://github.com/openclaw/acpx/blob/main/agents/GrokBuild.md)).
+- `hermes` -> `hermes acp` (see `agents/Hermes.md`)
 - `glm-acp-agent` -> `glm-acp-agent` (see `agents/GlmAcpAgent.md`)
 - `goose` -> `goose acp` (install Goose and configure its provider first; see the [Goose guide](https://github.com/openclaw/acpx/blob/main/agents/Goose.md))
+- `gptme` -> `gptme-acp` (see `agents/Gptme.md`)
 - `harn` -> `harn serve acp --session-environment inherited` (see `agents/Harn.md`)
 - `iflow` -> `iflow --experimental-acp`
 - `junie` -> `junie --acp=true` (install and authenticate Junie first; see the [Junie guide](https://github.com/openclaw/acpx/blob/main/agents/Junie.md))
 - `kilocode` -> `npx -y --package=@kilocode/cli -- kilo acp`
 - `kimchi` -> `kimchi --mode acp` (see `agents/Kimchi.md`)
 - `kimi` -> `kimi acp`
+- `kimi-code` -> `npx -y --package=@moonshot-ai/kimi-code -- kimi acp` (see `agents/KimiCode.md`)
 - `kiro` -> `kiro-cli-chat acp`
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
 - `minion-code` -> `uvx … minion-code acp` (uses an isolated Python installation with a compatible ACP SDK; see `agents/MinionCode.md`)
@@ -174,6 +181,8 @@ An unprompted persistent session recorded as created through `session/new` may b
 For persistent sessions, compatible `ensureSession` calls may reuse an active record, including from permission callbacks during control reconnects. Changing its working directory, adapter invocation, or resume identity while turns or controls remain unfinished rejects with `ACP_SESSION_INIT_FAILED`; await that work or use a different key. After an active close, await its turn result before reopening. Idle replacement retires the old owner before initializing the successor; other records and distinct one-shot sessions remain independent.
 
 For installed entrypoints and prerequisites, read the matching [agent guide](https://github.com/openclaw/acpx/tree/main/agents). For resolver callbacks, custom command overrides, and lifecycle details, read [embedded agent discovery](https://github.com/openclaw/acpx/blob/main/docs/session-control.md#embedded-agent-discovery).
+
+For a launcher that takes a configuration file, see the [Docker Agent named profile](https://github.com/openclaw/acpx/blob/main/agents/DockerAgent.md).
 
 ## Commands
 

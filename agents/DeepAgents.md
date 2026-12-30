@@ -12,7 +12,4 @@ Install the Python CLI with ACP support using
 acpx deepagents exec 'summarize this repository'
 ```
 
-The [JavaScript DeepAgents adapter](https://reference.langchain.com/javascript/deepagents-acp/ide-integration)
-has its own launcher. On Unix, run
-`acpx --agent 'npx -y deepagents-acp' exec 'summarize this repository'`, or
-configure a [custom agent](../docs/custom-agents.md) with structured argv.
+Use [`deepagents-js`](DeepAgentsJs.md) to launch the JavaScript ACP adapter.

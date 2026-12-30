@@ -53,6 +53,8 @@ Maintainers add user-facing changelog entries when landing contributions.
 all built-in agent mappings, one at a time. Each agent must return a fresh nonce;
 a missing executable, authentication failure, timeout, or wrong response fails
 its test. The Cursor selection also retains the structured image check.
+The Harn selection sends an inline Harn program and exercises its live ACP
+transport without a model provider.
 
 To run a subset on a prepared host:
 

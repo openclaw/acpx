@@ -14,31 +14,38 @@ Built-in agents:
 - `antigravity -> agy_acp_server.par` (`--uid=` on Linux; `.exe` on Windows)
 - `auggie -> auggie --acp`
 - `autohand -> autohand --acp`
+- `blackbox -> blackbox --experimental-acp`
 - `bob -> bob acp`
 - `cline -> cline --acp`
 - `codebuddy -> codebuddy --acp`
+- `command-code -> command-code acp`
 - `cortex-code -> cortex acp serve`
 - `corust-agent -> corust-agent-acp`
 - `crow-cli -> crow-cli acp`
 - `crush -> crush acp`
 - `deepagents -> dcode --acp`
+- `deepagents-js -> npx -y --package=deepagents-acp -- deepagents-acp`
 - `deepseek-harness -> dsh --profile acp`
 - `devin -> devin acp`
 - `dimcode -> dim acp`
 - `dirac -> dirac --acp`
 - `droid -> droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
+- `empryo -> empryo acp`
 - `fast-agent -> uvx fast-agent-mcp acp`
 - `fx -> fx acp`
 - `gitlab-duo -> duo acp`
 - `glm-acp-agent -> glm-acp-agent`
 - `goose -> goose acp`
+- `gptme -> gptme-acp`
 - `grok-build -> grok agent stdio`
 - `harn -> harn serve acp --session-environment inherited`
+- `hermes -> hermes acp`
 - `iflow -> iflow --experimental-acp`
 - `junie -> junie --acp=true`
 - `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
 - `kimchi -> kimchi --mode acp`
 - `kimi -> kimi acp`
+- `kimi-code -> npx -y --package=@moonshot-ai/kimi-code -- kimi acp`
 - `kiro -> kiro-cli-chat acp`
 - `mcode -> mcode acp`
 - `minion-code -> uvx … minion-code acp`
@@ -72,31 +79,39 @@ Harness-specific docs in this directory:
 - [Antigravity](Antigravity.md): Google's official ACP runtime, setup and limitations
 - [Auggie](Auggie.md): built-in `auggie -> auggie --acp`
 - [Autohand Code](Autohand.md): built-in `autohand -> autohand --acp`
+- [BLACKBOX AI](Blackbox.md): built-in `blackbox -> blackbox --experimental-acp`
 - [IBM Bob](Bob.md): built-in `bob -> bob acp`
 - [Cline](Cline.md): built-in `cline -> cline --acp`
 - [CodeBuddy](CodeBuddy.md): built-in `codebuddy -> codebuddy --acp`
+- [Command Code](CommandCode.md): built-in `command-code -> command-code acp`
 - [Cortex Code](CortexCode.md): built-in `cortex-code -> cortex acp serve`
 - [Corust Agent](CorustAgent.md): built-in `corust-agent -> corust-agent-acp`
 - [Crow CLI](CrowCli.md): built-in `crow-cli -> crow-cli acp`
 - [Crush](Crush.md): built-in `crush -> crush acp`
 - [Deep Agents Code](DeepAgents.md): built-in `deepagents -> dcode --acp`
+- [Deep Agents JS](DeepAgentsJs.md): built-in `deepagents-js -> npx -y --package=deepagents-acp -- deepagents-acp`
 - [DeepSeek Harness](DeepSeekHarness.md): built-in `deepseek-harness -> dsh --profile acp`
 - [DimCode](DimCode.md): built-in `dimcode -> dim acp`
 - [Dirac](Dirac.md): built-in `dirac -> dirac --acp`
 - [Devin](Devin.md): built-in `devin -> devin acp`
 - [Droid](Droid.md): built-in `droid -> droid exec --output-format acp` with `factory-droid` and `factorydroid` aliases
+- [Docker Agent](DockerAgent.md): named profile with a Docker Agent configuration file
+- [Empryo](Empryo.md): built-in `empryo -> empryo acp`
 - [fast-agent](FastAgent.md): built-in `fast-agent -> uvx fast-agent-mcp acp`
 - [fx](Fx.md): built-in `fx -> fx acp`
 - [GitLab Duo](GitLabDuo.md): built-in `gitlab-duo -> duo acp`
 - [GLM Agent](GlmAcpAgent.md): built-in `glm-acp-agent -> glm-acp-agent`
 - [Goose](Goose.md): built-in `goose -> goose acp`
+- [gptme](Gptme.md): built-in `gptme -> gptme-acp`
 - [Grok Build](GrokBuild.md): built-in `grok-build -> grok agent stdio`
 - [Harn](Harn.md): built-in `harn -> harn serve acp --session-environment inherited`
+- [Hermes Agent](Hermes.md): built-in `hermes -> hermes acp`
 - [iFlow](Iflow.md): built-in `iflow -> iflow --experimental-acp`
 - [Junie](Junie.md): built-in `junie -> junie --acp=true`
 - [Kilocode](Kilocode.md): built-in `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
 - [Kimchi](Kimchi.md): built-in `kimchi -> kimchi --mode acp`
 - [Kimi](Kimi.md): built-in `kimi -> kimi acp`
+- [Kimi Code CLI](KimiCode.md): built-in `kimi-code -> npx -y --package=@moonshot-ai/kimi-code -- kimi acp`
 - [Kiro](Kiro.md): built-in `kiro -> kiro-cli-chat acp`
 - [MCode](MCode.md): built-in `mcode -> mcode acp`
 - [Minion Code](MinionCode.md): built-in `minion-code -> uvx … minion-code acp`
