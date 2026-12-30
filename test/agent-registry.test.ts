@@ -60,6 +60,24 @@ test("registry package profiles use their installed ACP launchers", () => {
   assert.deepEqual(resolveAgentArgv("sigit"), ["sigit", "--acp"]);
 });
 
+test("registry binary profiles use exact native ACP launch arguments", () => {
+  assert.deepEqual(resolveAgentArgv("autohand"), ["autohand", "--acp"]);
+  assert.deepEqual(resolveAgentArgv("cortex-code"), ["cortex", "acp", "serve"]);
+  assert.deepEqual(resolveAgentArgv("corust-agent"), ["corust-agent-acp"]);
+  assert.deepEqual(resolveAgentArgv("crow-cli"), ["crow-cli", "acp"]);
+  assert.deepEqual(resolveAgentArgv("harn"), [
+    "harn",
+    "serve",
+    "acp",
+    "--session-environment",
+    "inherited",
+  ]);
+  assert.deepEqual(resolveAgentArgv("kimchi"), ["kimchi", "--mode", "acp"]);
+  assert.deepEqual(resolveAgentArgv("muse-code"), ["muse", "acp"]);
+  assert.deepEqual(resolveAgentArgv("stakpak"), ["stakpak", "acp"]);
+  assert.deepEqual(resolveAgentArgv("vtcode"), ["vtcode", "acp"]);
+});
+
 test("resolveAgentCommand returns raw value for unknown agents", () => {
   assert.equal(resolveAgentCommand("custom-acp-server"), "custom-acp-server");
 });
@@ -217,9 +235,13 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "ante",
     "antigravity",
     "auggie",
+    "autohand",
     "bob",
     "cline",
     "codebuddy",
+    "cortex-code",
+    "corust-agent",
+    "crow-cli",
     "crush",
     "deepagents",
     "deepseek-harness",
@@ -233,13 +255,16 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "glm-acp-agent",
     "goose",
     "grok-build",
+    "harn",
     "iflow",
     "junie",
     "kilocode",
+    "kimchi",
     "kimi",
     "kiro",
     "mcode",
     "minion-code",
+    "muse-code",
     "mux",
     "nova",
     "octomind",
@@ -249,8 +274,10 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "qoder",
     "qwen",
     "sigit",
+    "stakpak",
     "trae",
     "vibe",
+    "vtcode",
     "zeroclaw",
   ]);
 });

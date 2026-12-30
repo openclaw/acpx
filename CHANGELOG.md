@@ -12,6 +12,7 @@ Repo: https://github.com/openclaw/acpx
 - Launch Cline and Oh My Pi by name with `acpx cline` and `acpx omp`.
 - Launch Amp, IBM Bob, Deep Agents Code, and GitLab Duo by name.
 - Launch DimCode, Dirac, GLM Agent, Minion Code, Nova, and siGit Code by name.
+- Launch Autohand Code, Cortex Code, Corust Agent, Crow CLI, Harn, Kimchi, Muse Code, Stakpak, and VT Code by name.
 
 ### Fixes
 

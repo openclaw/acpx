@@ -13,9 +13,13 @@ Built-in agents:
 - `ante -> ante acp` (experimental)
 - `antigravity -> agy_acp_server.par` (`--uid=` on Linux; `.exe` on Windows)
 - `auggie -> auggie --acp`
+- `autohand -> autohand --acp`
 - `bob -> bob acp`
 - `cline -> cline --acp`
 - `codebuddy -> codebuddy --acp`
+- `cortex-code -> cortex acp serve`
+- `corust-agent -> corust-agent-acp`
+- `crow-cli -> crow-cli acp`
 - `crush -> crush acp`
 - `deepagents -> dcode --acp`
 - `deepseek-harness -> dsh --profile acp`
@@ -29,13 +33,16 @@ Built-in agents:
 - `glm-acp-agent -> glm-acp-agent`
 - `goose -> goose acp`
 - `grok-build -> grok agent stdio`
+- `harn -> harn serve acp --session-environment inherited`
 - `iflow -> iflow --experimental-acp`
 - `junie -> junie --acp=true`
 - `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
+- `kimchi -> kimchi --mode acp`
 - `kimi -> kimi acp`
 - `kiro -> kiro-cli-chat acp`
 - `mcode -> mcode acp`
 - `minion-code -> uvx … minion-code acp`
+- `muse-code -> muse acp`
 - `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `nova -> nova acp`
 - `octomind -> octomind acp developer:general`
@@ -45,8 +52,10 @@ Built-in agents:
 - `qoder -> qodercli --acp`
 - `qwen -> qwen --acp`
 - `sigit -> sigit --acp`
+- `stakpak -> stakpak acp`
 - `trae -> traecli acp serve`
 - `vibe -> vibe-acp`
+- `vtcode -> vtcode acp`
 - `zeroclaw -> zeroclaw acp`
 
 Harness-specific docs in this directory:
@@ -62,9 +71,13 @@ Harness-specific docs in this directory:
 - [Ante](Ante.md): experimental built-in `ante -> ante acp`, fresh sessions only
 - [Antigravity](Antigravity.md): Google's official ACP runtime, setup and limitations
 - [Auggie](Auggie.md): built-in `auggie -> auggie --acp`
+- [Autohand Code](Autohand.md): built-in `autohand -> autohand --acp`
 - [IBM Bob](Bob.md): built-in `bob -> bob acp`
 - [Cline](Cline.md): built-in `cline -> cline --acp`
 - [CodeBuddy](CodeBuddy.md): built-in `codebuddy -> codebuddy --acp`
+- [Cortex Code](CortexCode.md): built-in `cortex-code -> cortex acp serve`
+- [Corust Agent](CorustAgent.md): built-in `corust-agent -> corust-agent-acp`
+- [Crow CLI](CrowCli.md): built-in `crow-cli -> crow-cli acp`
 - [Crush](Crush.md): built-in `crush -> crush acp`
 - [Deep Agents Code](DeepAgents.md): built-in `deepagents -> dcode --acp`
 - [DeepSeek Harness](DeepSeekHarness.md): built-in `deepseek-harness -> dsh --profile acp`
@@ -78,13 +91,16 @@ Harness-specific docs in this directory:
 - [GLM Agent](GlmAcpAgent.md): built-in `glm-acp-agent -> glm-acp-agent`
 - [Goose](Goose.md): built-in `goose -> goose acp`
 - [Grok Build](GrokBuild.md): built-in `grok-build -> grok agent stdio`
+- [Harn](Harn.md): built-in `harn -> harn serve acp --session-environment inherited`
 - [iFlow](Iflow.md): built-in `iflow -> iflow --experimental-acp`
 - [Junie](Junie.md): built-in `junie -> junie --acp=true`
 - [Kilocode](Kilocode.md): built-in `kilocode -> npx -y --package=@kilocode/cli -- kilo acp`
+- [Kimchi](Kimchi.md): built-in `kimchi -> kimchi --mode acp`
 - [Kimi](Kimi.md): built-in `kimi -> kimi acp`
 - [Kiro](Kiro.md): built-in `kiro -> kiro-cli-chat acp`
 - [MCode](MCode.md): built-in `mcode -> mcode acp`
 - [Minion Code](MinionCode.md): built-in `minion-code -> uvx … minion-code acp`
+- [Muse Code](MuseCode.md): built-in `muse-code -> muse acp`
 - [Mux](Mux.md): built-in `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - [Nova](Nova.md): built-in `nova -> nova acp`
 - [Octomind](Octomind.md): built-in `octomind -> octomind acp developer:general`
@@ -94,6 +110,8 @@ Harness-specific docs in this directory:
 - [Qoder](Qoder.md): built-in `qoder -> qodercli --acp`
 - [Qwen](Qwen.md): built-in `qwen -> qwen --acp`
 - [siGit Code](Sigit.md): built-in `sigit -> sigit --acp`
+- [Stakpak](Stakpak.md): built-in `stakpak -> stakpak acp`
 - [Trae](Trae.md): built-in `trae -> traecli acp serve`
 - [Mistral Vibe](Vibe.md): built-in `vibe -> vibe-acp`
+- [VT Code](Vtcode.md): built-in `vtcode -> vtcode acp`
 - [ZeroClaw](ZeroClaw.md): built-in `zeroclaw -> zeroclaw acp`
