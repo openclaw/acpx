@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { queueLockFilePath } from "../src/session/queue/paths.js";
 import type { SessionRecord } from "../src/types.js";
 
 test("npm-installed ACPX resumes a session and reports streamed errors", async (t) => {
@@ -13,6 +14,14 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
   const home = path.join(root, "home");
   const workspace = path.join(root, "workspace");
   const npmrc = path.join(root, "empty.npmrc");
+  const tracePath = path.join(root, "process-trace.jsonl");
+  const windowsTraceEnv =
+    process.platform === "win32"
+      ? {
+          ACPX_TEST_PROCESS_TRACE: tracePath,
+          NODE_OPTIONS: `--import=${new URL("./package-windows-process-trace.js", import.meta.url).href}`,
+        }
+      : {};
   await fs.mkdir(home);
   await fs.mkdir(workspace);
   await fs.writeFile(npmrc, "");
@@ -50,14 +59,14 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
     assert.ifError(result.error);
     return result;
   };
-  const run = (args: string[], code = 0) => {
-    const result = npm(args);
+  const run = (args: string[], code = 0, extraEnv = {}) => {
+    const result = npm(args, workspace, extraEnv);
     assert.equal(result.status, code, `${args.join(" ")}\n${result.stderr}\n${result.stdout}`);
     assert.equal(result.stderr, "");
     return result.stdout;
   };
   const cli = (script: string, args: string[] = [], code = 0) =>
-    run(["run", "--silent", script, "--", ...args], code);
+    run(["run", "--silent", script, "--", ...args], code, windowsTraceEnv);
 
   const packed = npm(["pack", "--ignore-scripts", "--json"], process.cwd(), {
     npm_config_pack_destination: root,
@@ -175,6 +184,11 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
     assert.equal(overridden.acpxSessionId, created.acpxSessionId);
     assert.equal(JSON.parse(cli("fixture", ["status"])).model, "smart-model");
   } catch (error) {
+    if (process.platform === "win32") {
+      await reportWindowsProcessTrace(t, home, created.acpxRecordId, tracePath).catch(() =>
+        t.diagnostic("Windows process diagnostics unavailable."),
+      );
+    }
     try {
       cli("fixture", ["sessions", "close"]);
     } catch (cleanupError) {
@@ -184,3 +198,22 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
   }
   cli("fixture", ["sessions", "close"]);
 });
+
+async function reportWindowsProcessTrace(
+  t: test.TestContext,
+  home: string,
+  recordId: string,
+  tracePath: string,
+): Promise<void> {
+  const record = await fs.readFile(queueLockFilePath(recordId, home), "utf8").catch(() => "");
+  if (record) {
+    const lease = JSON.parse(record) as { processIdentity?: unknown; retirement?: unknown };
+    t.diagnostic(
+      `Queue owner at failure had birth identity: ${Boolean(lease.processIdentity)}. Retirement receipt: ${Boolean(lease.retirement)}.`,
+    );
+  } else {
+    t.diagnostic("Queue owner lease absent at failure.");
+  }
+  const trace = await fs.readFile(tracePath, "utf8").catch(() => "");
+  t.diagnostic(trace.trim() || "No Windows process helper trace captured.");
+}
