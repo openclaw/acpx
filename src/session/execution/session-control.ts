@@ -39,7 +39,6 @@ import {
 } from "./prompt-runner.js";
 import { splitWindowsProcessCommandLine } from "./windows-process-command.js";
 
-/** How long the agent may take to answer session/close before it is stopped. */
 const SESSION_CLOSE_DEADLINE_MS = 10_000;
 
 export async function cancelSessionPrompt(

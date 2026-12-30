@@ -5748,14 +5748,22 @@ test("integration: sessions close finishes when the agent ignores session/close"
     const owner = await readQueueOwnerLock(homeDir, acpxRecordId);
     const { pid: agentPid } = await readRecord();
     assert.ok(agentPid);
+    const processes = await Promise.all(
+      [owner.pid, agentPid].map(async (pid) => {
+        const probe = await probeProcessIdentity(pid);
+        assert.ok(probe.state === "alive", `process ${pid} must be running before the close`);
+        return { pid, identity: probe.identity };
+      }),
+    );
 
     const closed = await runCli([...base, "sessions", "close"], homeDir, { timeoutMs: 30_000 });
 
     assert.equal(closed.code, 0, closed.stderr);
     assert.notEqual(await fs.readFile(closeMarker, "utf8"), "");
     assert.equal((await readRecord()).closed, true);
-    for (const pid of [owner.pid, agentPid]) {
+    for (const { pid, identity } of processes) {
       assert.equal(await waitForPidExit(pid, 5_000), true, `process ${pid} survived`);
+      assert.equal(await observeProcessIncarnation(pid, identity), "gone");
     }
   });
 });
