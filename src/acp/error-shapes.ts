@@ -1,7 +1,5 @@
 import type { OutputErrorAcpPayload } from "../types.js";
 
-const RESOURCE_NOT_FOUND_ACP_CODES = new Set([-32001, -32002]);
-
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -130,7 +128,9 @@ export function extractAcpError(error: unknown): OutputErrorAcpPayload | undefin
 
 export function isAcpResourceNotFoundError(error: unknown): boolean {
   const acp = extractAcpError(error);
-  if (acp && RESOURCE_NOT_FOUND_ACP_CODES.has(acp.code)) {
+  // Adapters also use -32001 for other failures, including permission denial.
+  // Legacy adapters can still identify a missing session in the error text.
+  if (acp?.code === -32002) {
     return true;
   }
 

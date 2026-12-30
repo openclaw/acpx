@@ -79,6 +79,16 @@ test("normalizeOutputError maps ACP resource not found errors to NO_SESSION", ()
   assert.equal(isAcpResourceNotFoundError(error), true);
 });
 
+test("normalizeOutputError preserves adapter-specific errors without assuming the session is missing", () => {
+  const acp = { code: -32001, message: "Permission denied" };
+  const normalized = normalizeOutputError({ error: acp }, { origin: "acp" });
+
+  assert.equal(normalized.code, "RUNTIME");
+  assert.deepEqual(normalized.acp, { ...acp, data: undefined });
+  assert.equal(isAcpResourceNotFoundError(acp), false);
+  assert.equal(isAcpResourceNotFoundError({ ...acp, message: "Session not found" }), true);
+});
+
 test("local session lookup errors keep their code whatever the user-chosen name says", () => {
   for (const name of ["plain", "unknown session", "session abc not found", "resource not found"]) {
     const normalized = normalizeOutputError(
