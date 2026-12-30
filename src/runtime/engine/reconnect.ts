@@ -6,6 +6,7 @@ import {
   extractAcpError,
   formatErrorMessage,
   isAcpResourceNotFoundError,
+  normalizeOutputError,
 } from "../../acp/error-normalization.js";
 import {
   assertRequestedModelSupported,
@@ -45,6 +46,7 @@ import {
   normalizeModeId,
   syncAdvertisedModelState,
 } from "../../session/mode-preference.js";
+import { applyRequestedModelIfAdvertised } from "../../session/model-application.js";
 import {
   advertisedModelState,
   clearAdvertisedModelState,
@@ -82,6 +84,7 @@ export type ConnectAndLoadSessionOptions = {
   strictResume?: boolean;
   sessionOptions?: SessionAgentOptions;
   replacingMode?: true;
+  requestedModel?: { id: string; onWarning?: (message: string) => void };
   replacingConfigOption?: {
     key: string;
     value?: string;
@@ -97,7 +100,7 @@ export type ConnectAndLoadSessionOptions = {
    * record no prompt and so must show no user history to be eligible for a fresh session.
    */
   promptRecorded?: boolean;
-  activeController: ConnectedSessionController;
+  activeController?: ConnectedSessionController;
   onClientAvailable?: (controller: ConnectedSessionController) => void;
   onConnectedRecord?: (record: SessionRecord) => void;
   /** Runs without an ID when replacement starts, then with the ID before its metadata is applied. */
@@ -111,6 +114,7 @@ export type ConnectAndLoadSessionResult = {
   agentSessionId?: string;
   resumed: boolean;
   loadError?: string;
+  replayedModel?: true;
 };
 
 const SESSION_LOAD_UNSUPPORTED_CODES = new Set([-32601, -32602]);
@@ -490,6 +494,30 @@ function restoreOriginalSessionState(params: {
   params.record.agentSessionId = params.agentSessionId;
 }
 
+async function prepareReconnectClient(options: ConnectAndLoadSessionOptions): Promise<boolean> {
+  const record = options.record;
+  const client = options.client;
+  const reusingLoadedSession = client.hasReusableSession(record.acpSessionId);
+  if (reusingLoadedSession) {
+    incrementPerfCounter("runtime.connect_and_load.reused_session");
+  } else {
+    await withTimeout(
+      client.start(options.authority, {
+        sessionOptions: mergeSessionOptions(
+          options.sessionOptions,
+          sessionOptionsFromRecord(record),
+        ),
+      }),
+      options.timeoutMs,
+    );
+  }
+  assertControlAuthority(options.authority);
+  if (options.activeController) {
+    options.onClientAvailable?.(options.activeController);
+  }
+  return reusingLoadedSession;
+}
+
 export async function connectAndLoadSession(
   options: ConnectAndLoadSessionOptions,
 ): Promise<ConnectAndLoadSessionResult> {
@@ -508,22 +536,8 @@ export async function connectAndLoadSession(
 
   logReconnectAttempt(record, storedProcessAlive, shouldReconnect, options.verbose);
 
-  const reusingLoadedSession = client.hasReusableSession(record.acpSessionId);
-  if (reusingLoadedSession) {
-    incrementPerfCounter("runtime.connect_and_load.reused_session");
-  } else {
-    await withTimeout(
-      client.start(options.authority, {
-        sessionOptions: mergeSessionOptions(
-          options.sessionOptions,
-          sessionOptionsFromRecord(record),
-        ),
-      }),
-      options.timeoutMs,
-    );
-  }
+  const reusingLoadedSession = await prepareReconnectClient(options);
   assertControlAuthority(options.authority);
-  options.onClientAvailable?.(options.activeController);
   applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
   record.closed = false;
   record.closedAt = undefined;
@@ -563,6 +577,7 @@ export async function connectAndLoadSession(
     createdFreshSession,
     reusingLoadedSession,
     replacingConfigOption: options.replacingConfigOption,
+    requestedModel: options.requestedModel,
     sessionId,
     pendingAgentSessionId,
     originalSessionId,
@@ -596,6 +611,7 @@ export async function connectAndLoadSession(
     agentSessionId: record.agentSessionId,
     resumed,
     loadError,
+    ...(preferenceReplay.modelReplay.replayed ? { replayedModel: true } : {}),
   };
 }
 
@@ -737,6 +753,7 @@ type ReplaySessionPreferencesOptions = {
   createdFreshSession: boolean;
   reusingLoadedSession: boolean;
   replacingConfigOption?: ConnectAndLoadSessionOptions["replacingConfigOption"];
+  requestedModel?: ConnectAndLoadSessionOptions["requestedModel"];
   sessionId: string;
   pendingAgentSessionId: string | undefined;
   originalSessionId: string;
@@ -860,6 +877,14 @@ function canReplaceModelOnLiveProvider(
   params: ReplaySessionPreferencesOptions,
   models: SessionModelState | undefined,
 ): boolean {
+  if (params.requestedModel) {
+    const requested = resolveRequestedModelId({
+      requestedModel: params.requestedModel.id,
+      models,
+      agentCommand: params.record.agentCommand,
+    });
+    return models?.availableModels.some((model) => model.modelId === requested) === true;
+  }
   if (!replacesModel(params.replacingConfigOption, models, params.originalAcpx)) {
     return false;
   }
@@ -867,6 +892,23 @@ function canReplaceModelOnLiveProvider(
   return (
     !requested || models?.availableModels.some((model) => model.modelId === requested) === true
   );
+}
+
+function discardSupersededProvider(
+  params: ReplaySessionPreferencesOptions,
+  provider: ReturnType<typeof providerSelectionForReplay>,
+  models: SessionModelState | undefined,
+): void {
+  if (
+    params.requestedModel &&
+    models &&
+    provider &&
+    provider.saved !== provider.option.currentValue &&
+    params.record.acpx
+  ) {
+    // An explicit model chosen on the live provider must survive the next reconnect.
+    clearDesiredConfigOption(params.record.acpx, provider.option.id);
+  }
 }
 
 async function replayBeforeModel(
@@ -887,6 +929,9 @@ async function replayBeforeModel(
   // Restore the provider before validating the saved catalog. An explicit
   // replacement that the live provider offers still works with a pinned provider.
   const useLiveProvider = canReplaceModelOnLiveProvider(params, initialModels);
+  if (useLiveProvider) {
+    discardSupersededProvider(params, provider, initialModels);
+  }
   // Some agents include controls in write acknowledgements that load omits.
   // Refresh those choices before replaying siblings when no model write will.
   const refreshCatalog =
@@ -905,6 +950,38 @@ async function replayBeforeModel(
   return { provider, providerReplay, preModelMetadata };
 }
 
+async function applyExplicitModelOnResume(
+  params: ReplaySessionPreferencesOptions,
+  context: ConfigReplayContext,
+  models: SessionModelState | undefined,
+): Promise<ModelReplayResult> {
+  const applied = await applyRequestedModelIfAdvertised({
+    client: params.client,
+    sessionId: params.sessionId,
+    requestedModel: params.requestedModel?.id,
+    models,
+    agentCommand: params.record.agentCommand,
+    timeoutMs: params.timeoutMs,
+    authority: context.replay.authority,
+    onWarning: params.requestedModel?.onWarning,
+  });
+  if (!applied.applied) {
+    return { replayed: false };
+  }
+  context.replay.acknowledged = true;
+  params.record.acpx = applyModelSelection(
+    params.record.acpx,
+    applied.modelId,
+    applied.response,
+    applied.resolvedModelId,
+  );
+  return {
+    replayed: true,
+    models: advertisedModelState(params.record.acpx),
+    configOptions: applied.response?.configOptions,
+  };
+}
+
 async function replayLoadedSessionControls(
   params: ReplaySessionPreferencesOptions,
   replay: ReplayState,
@@ -921,13 +998,15 @@ async function replayLoadedSessionControls(
   const { provider, providerReplay, preModelMetadata } = await replayBeforeModel(params, context);
   const models = resolvePreModelReplayModels(preModelMetadata, params.sessionModels);
   const replacingModel = replacesModel(params.replacingConfigOption, models, params.originalAcpx);
-  const modelReplay = await replayDesiredModel({
-    ...context,
-    desiredModelId: replacingModel || provider?.switching ? undefined : params.desiredModelId,
-    models,
-    createdFreshSession: params.createdFreshSession,
-    suppressWarnings: params.suppressWarnings,
-  });
+  const modelReplay = params.requestedModel
+    ? await applyExplicitModelOnResume(params, context, models)
+    : await replayDesiredModel({
+        ...context,
+        desiredModelId: replacingModel || provider?.switching ? undefined : params.desiredModelId,
+        models,
+        createdFreshSession: params.createdFreshSession,
+        suppressWarnings: params.suppressWarnings,
+      });
   const config = configForReplay(params, modelReplay, preModelMetadata, replacingModel);
   const desiredAfterModel = { ...config.desired };
   if (provider) {
@@ -1151,6 +1230,9 @@ async function recoverRuntimeSessionLoadFailure(
   },
   error: unknown,
 ): Promise<RuntimeSessionLoadState> {
+  if (normalizeOutputError(error).detailCode === "AUTH_REQUIRED") {
+    throw error;
+  }
   const loadError = formatErrorMessage(error);
   if (!canRecoverLoadWithFreshSession(params, error)) {
     if (params.sameSessionOnly) {

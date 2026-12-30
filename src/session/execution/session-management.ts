@@ -4,10 +4,16 @@ import { AcpClient } from "../../acp/client.js";
 import { formatErrorMessage } from "../../acp/error-normalization.js";
 import { assertControlAuthority, withInterrupt, withTimeout } from "../../async-control.js";
 import {
+  applyInitializeResultToRecord,
   applyLifecycleSnapshotToRecord,
   createInitialSessionRecord,
 } from "../../runtime/engine/lifecycle.js";
-import { persistSessionOptions } from "../../runtime/engine/session-options.js";
+import { connectAndLoadSession } from "../../runtime/engine/reconnect.js";
+import {
+  mergeSessionOptions,
+  persistSessionOptions,
+  sessionOptionsFromRecord,
+} from "../../runtime/engine/session-options.js";
 import type { SessionEnsureResult, SessionRecord } from "../../types.js";
 import { applyConfigOptionsToRecord, applyInitialModelSelection } from "../config-options.js";
 import { applySessionConfigOptions, describeSessionConfiguration } from "../configuration.js";
@@ -42,7 +48,6 @@ type CreatedSessionState = {
 async function createSessionRecordWithClient(
   client: AcpClient,
   options: SessionCreateOptions,
-  resumedRecordId?: string,
 ): Promise<SessionRecord> {
   const cwd = absolutePath(options.cwd);
   await withTimeout(client.start({ signal: options.signal }), options.timeoutMs);
@@ -56,7 +61,7 @@ async function createSessionRecordWithClient(
   const lifecycle = client.getAgentLifecycleSnapshot();
   const record: SessionRecord = {
     ...createInitialSessionRecord({
-      recordId: resumedRecordId ?? randomUUID(),
+      recordId: randomUUID(),
       sessionId,
       agentSessionId,
       sessionOrigin: options.resumeSessionId ? "resume" : "new",
@@ -81,9 +86,6 @@ async function createSessionRecordWithClient(
   );
 
   await configureCreatedSession(client, options, record, createdState.modelApplication.applied);
-  assertControlAuthority({ signal: options.signal });
-  await writeSessionRecord(record);
-  assertControlAuthority({ signal: options.signal });
   return record;
 }
 
@@ -200,20 +202,57 @@ async function resumeSessionRecordWithClient(
   }
 }
 
+async function resumeSavedSessionWithClient(
+  client: AcpClient,
+  options: SessionCreateOptions,
+  saved: SessionRecord,
+  requestedModel: string | undefined,
+): Promise<SessionRecord> {
+  const record: SessionRecord = {
+    ...saved,
+    agentArgv: options.agentArgv,
+    cwd: absolutePath(options.cwd),
+    name: normalizeName(options.name),
+    lastUsedAt: new Date().toISOString(),
+    acpx: { ...saved.acpx, session_origin: "resume" },
+  };
+  persistSessionOptions(record, options.sessionOptions);
+  const modelOverride = requestedModel?.trim();
+  const loaded = await connectAndLoadSession({
+    client,
+    record,
+    strictResume: true,
+    requestedModel: modelOverride
+      ? { id: modelOverride, onWarning: options.onModelWarning }
+      : undefined,
+    timeoutMs: options.timeoutMs,
+    authority: { signal: options.signal },
+    suppressWarnings: options.onModelWarning === undefined,
+  });
+  assertControlAuthority({ signal: options.signal });
+  applyInitializeResultToRecord(record, client.initializeResult);
+  await configureCreatedSession(client, options, record, loaded.replayedModel === true);
+  return record;
+}
+
 export async function createSessionWithClient(
   options: SessionCreateOptions,
 ): Promise<SessionCreateWithClientResult> {
   assertControlAuthority({ signal: options.signal });
-  let resumedRecordId: string | undefined;
+  const requestedModel = options.sessionOptions?.model;
+  let saved: SessionRecord | undefined;
   if (options.resumeSessionId) {
     const resumedRecord = await readSessionRecord(options.resumeSessionId);
     assertControlAuthority({ signal: options.signal });
     if (resumedRecord && resumedRecord.agentCommand === options.agentCommand) {
-      resumedRecordId = resumedRecord.acpxRecordId;
-      if (!resumedRecord.closed) {
-        await closeSession(resumedRecord.acpxRecordId);
-      }
-      options = { ...options, resumeSessionId: resumedRecord.acpSessionId };
+      saved = resumedRecord.closed ? resumedRecord : await closeSession(resumedRecord.acpxRecordId);
+      options = {
+        ...options,
+        sessionOptions: mergeSessionOptions(
+          options.sessionOptions,
+          sessionOptionsFromRecord(saved),
+        ),
+      };
       assertControlAuthority({ signal: options.signal });
     }
   }
@@ -238,7 +277,11 @@ export async function createSessionWithClient(
   try {
     const create = async () => {
       assertControlAuthority({ signal: options.signal });
-      const record = await createSessionRecordWithClient(client, options, resumedRecordId);
+      const record = saved
+        ? await resumeSavedSessionWithClient(client, options, saved, requestedModel)
+        : await createSessionRecordWithClient(client, options);
+      assertControlAuthority({ signal: options.signal });
+      await writeSessionRecord(record);
       assertControlAuthority({ signal: options.signal });
       return record;
     };
