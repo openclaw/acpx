@@ -120,9 +120,13 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
         : ["agy_acp_server.par", ...(process.platform === "linux" ? ["--uid="] : [])],
   },
   auggie: { name: "Auggie", argv: ["auggie", "--acp"] },
+  autohand: { name: "Autohand Code", argv: ["autohand", "--acp"] },
   bob: { name: "IBM Bob", argv: ["bob", "acp"] },
   cline: { name: "Cline", argv: ["cline", "--acp"] },
   codebuddy: { name: "CodeBuddy", argv: ["codebuddy", "--acp"] },
+  "cortex-code": { name: "Cortex Code", argv: ["cortex", "acp", "serve"] },
+  "corust-agent": { name: "Corust Agent", argv: ["corust-agent-acp"] },
+  "crow-cli": { name: "Crow CLI", argv: ["crow-cli", "acp"] },
   crush: { name: "Crush", argv: ["crush", "acp"] },
   deepagents: { name: "Deep Agents Code", argv: ["dcode", "--acp"] },
   "deepseek-harness": { name: "DeepSeek Harness", argv: ["dsh", "--profile", "acp"] },
@@ -136,6 +140,11 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   "glm-acp-agent": { name: "GLM Agent", argv: ["glm-acp-agent"] },
   goose: { name: "Goose", argv: ["goose", "acp"] },
   "grok-build": { name: "Grok Build", argv: ["grok", "agent", "stdio"] },
+  harn: {
+    name: "Harn",
+    // Harn requires an explicit policy when a standard ACP client opens a session.
+    argv: ["harn", "serve", "acp", "--session-environment", "inherited"],
+  },
   iflow: { name: "iFlow", argv: ["iflow", "--experimental-acp"] },
   junie: { name: "Junie", argv: ["junie", "--acp=true"] },
   kilocode: {
@@ -143,6 +152,7 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
     argv: ["npx", "-y", "--package=@kilocode/cli", "--", "kilo", "acp"],
     installedArgv: ["kilo", "acp"],
   },
+  kimchi: { name: "Kimchi", argv: ["kimchi", "--mode", "acp"] },
   kimi: { name: "Kimi Code", argv: ["kimi", "acp"] },
   kiro: { name: "Kiro", argv: ["kiro-cli-chat", "acp"] },
   mcode: { name: "MCode", argv: ["mcode", "acp"] },
@@ -159,6 +169,7 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
       "acp",
     ],
   },
+  "muse-code": { name: "Muse Code", argv: ["muse", "acp"] },
   mux: {
     name: "Mux",
     argv: ["npx", "-y", `--package=mux@${ACP_ADAPTER_PACKAGE_RANGES.mux}`, "--", "mux", "acp"],
@@ -176,8 +187,10 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   qoder: { name: "Qoder", argv: ["qodercli", "--acp"] },
   qwen: { name: "Qwen Code", argv: ["qwen", "--acp"] },
   sigit: { name: "siGit Code", argv: ["sigit", "--acp"] },
+  stakpak: { name: "Stakpak", argv: ["stakpak", "acp"] },
   trae: { name: "Trae", argv: ["traecli", "acp", "serve"] },
   vibe: { name: "Mistral Vibe", argv: ["vibe-acp"] },
+  vtcode: { name: "VT Code", argv: ["vtcode", "acp"] },
   zeroclaw: { name: "ZeroClaw", argv: ["zeroclaw", "acp"] },
 };
 

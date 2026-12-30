@@ -97,9 +97,13 @@ Friendly agent names resolve to commands:
 - `ante` -> `ante acp` (experimental). Requires Ante 0.2.1 or newer and a separately installed `ante-acp` on `PATH`. Prefer `exec` for fresh work; context is limited to the live ACP connection, with no reopening after disconnect. AskUser is excluded, and client-supplied MCP servers and extra directories are ignored. See [Ante](https://github.com/openclaw/acpx/blob/main/agents/Ante.md).
 - `antigravity` -> `agy_acp_server.par` (`--uid=` on Linux; `agy_acp_server.exe` on Windows). Install the official runtime/helper pair and configure its own sign-in first; see [Antigravity](https://github.com/openclaw/acpx/blob/main/agents/Antigravity.md). A CLI that advertises `agy acp` can instead use an explicit `argv: ["agy", "acp"]` override and its own sign-in; start a new session when switching servers. Fixed-choice `interaction_` permission questions are cancelled whatever name the server reports, including with `--approve-all`, host permission callbacks, and custom launchers; acpx cannot supply user answers through permission approval. The CLI server asks `ask_question` questions through form elicitation when the host advertises it. Check `(await runtime.getCapabilities({ handle })).steer` before using embedded `steerTurn()`. Queue follow-ups on older standalone builds that cannot handle concurrent prompts. CLI `steer` requires an explicit steering advertisement. Configured `http` MCP servers are sent to servers advertising `antigravity` capability metadata when `mcpCapabilities.http` is unset, as with `agy acp`.
 - `auggie` -> `auggie --acp` (see `agents/Auggie.md`)
+- `autohand` -> `autohand --acp` (see `agents/Autohand.md`)
 - `bob` -> `bob acp` (see `agents/Bob.md`)
 - `cline` -> `cline --acp` (install Cline and configure its provider first. See `agents/Cline.md`.)
 - `codebuddy` -> `codebuddy --acp` (see `agents/CodeBuddy.md`)
+- `cortex-code` -> `cortex acp serve` (see `agents/CortexCode.md`)
+- `corust-agent` -> `corust-agent-acp` (see `agents/CorustAgent.md`)
+- `crow-cli` -> `crow-cli acp` (see `agents/CrowCli.md`)
 - `crush` -> `crush acp` (see `agents/Crush.md`)
 - `deepagents` -> `dcode --acp` (see `agents/DeepAgents.md`)
 - `deepseek-harness` -> `dsh --profile acp` (DeepSeek Harness, separate from DeepSeek models; configure the provider in dsh first. Uses advertised `session/resume` without transcript replay, not `session/load`; see the [DeepSeek Harness guide](https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md))
@@ -113,13 +117,16 @@ Friendly agent names resolve to commands:
 - `grok-build` -> `grok agent stdio` (Grok Build CLI, distinct from Grok Bot cloud routines and their webhook triggers; see the [Grok Build guide](https://github.com/openclaw/acpx/blob/main/agents/GrokBuild.md)).
 - `glm-acp-agent` -> `glm-acp-agent` (see `agents/GlmAcpAgent.md`)
 - `goose` -> `goose acp` (install Goose and configure its provider first; see the [Goose guide](https://github.com/openclaw/acpx/blob/main/agents/Goose.md))
+- `harn` -> `harn serve acp --session-environment inherited` (see `agents/Harn.md`)
 - `iflow` -> `iflow --experimental-acp`
 - `junie` -> `junie --acp=true` (install and authenticate Junie first; see the [Junie guide](https://github.com/openclaw/acpx/blob/main/agents/Junie.md))
 - `kilocode` -> `npx -y --package=@kilocode/cli -- kilo acp`
+- `kimchi` -> `kimchi --mode acp` (see `agents/Kimchi.md`)
 - `kimi` -> `kimi acp`
 - `kiro` -> `kiro-cli-chat acp`
 - `mcode` -> `mcode acp` (install/authenticate MCode first; prefer `exec` for one-shot work, and require advertised ACP reload support for cross-invocation continuity)
 - `minion-code` -> `uvx … minion-code acp` (uses an isolated Python installation with a compatible ACP SDK; see `agents/MinionCode.md`)
+- `muse-code` -> `muse acp` (experimental; enable `MUSE_EXPERIMENTAL_ACP` first; see `agents/MuseCode.md`)
 - `mux` -> `npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `nova` -> `nova acp` (see `agents/Nova.md`)
 - `octomind` -> `octomind acp developer:general` (install Octomind and sign in with `octomind login` or provider keys first; see the [Octomind guide](https://github.com/openclaw/acpx/blob/main/agents/Octomind.md))
@@ -130,8 +137,10 @@ Friendly agent names resolve to commands:
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.
 - `qwen` -> `qwen --acp` (Qwen Code, distinct from QwenWork; see the [Qwen Code guide](https://github.com/openclaw/acpx/blob/main/agents/Qwen.md) for text filesystem delegation and native file discovery)
 - `sigit` -> `sigit --acp` (see `agents/Sigit.md`)
+- `stakpak` -> `stakpak acp` (see `agents/Stakpak.md`)
 - `trae` -> `traecli acp serve`
 - `vibe` -> `vibe-acp` (install and authenticate [Mistral Vibe](https://github.com/openclaw/acpx/blob/main/agents/Vibe.md) first)
+- `vtcode` -> `vtcode acp` (enable the upstream ACP bridge first; see `agents/Vtcode.md`)
 - `zeroclaw` -> `zeroclaw acp`
 
 Rules:
@@ -426,6 +435,11 @@ Supported keys:
 - `auth` map (`authMethodId -> credential`)
 
 Use `acpx config show` to inspect the resolved config and `acpx config init` to create the global template.
+
+If a new built-in shares the command of an existing profile with its own
+environment, configure the exact built-in name with the same command and
+environment settings to keep the saved session scope. See
+[Keep sessions when a built-in name is added](https://github.com/openclaw/acpx/blob/main/docs/config.md#keep-sessions-when-a-built-in-name-is-added).
 
 For ACP `authenticate` handshakes, use either config `auth` entries or explicit
 `ACPX_AUTH_<METHOD_ID>` environment variables such as `ACPX_AUTH_OPENAI_API_KEY`.

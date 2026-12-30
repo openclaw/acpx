@@ -195,6 +195,30 @@ the invoking directory's config. The session record does not keep an
 environment. Use a distinct command per environment when project configs in
 nested directories differ.
 
+#### Keep sessions when a built-in name is added
+
+After an upgrade, a new built-in may use the same command as a profile you
+already configured. If that profile sets `envAllow`, `envBlock`, or `env`, add an
+entry under the exact built-in name with the same command and environment
+settings. Keep the original profile and command to keep its session scope.
+For example, an existing `work-vt` profile can share its sessions with `vtcode`
+using this configuration.
+
+```json
+{
+  "agents": {
+    "work-vt": {
+      "argv": ["vtcode", "acp"],
+      "env": { "VT_ACP_ENABLED": "1", "VT_ACP_ZED_ENABLED": "1" }
+    },
+    "vtcode": {
+      "argv": ["vtcode", "acp"],
+      "env": { "VT_ACP_ENABLED": "1", "VT_ACP_ZED_ENABLED": "1" }
+    }
+  }
+}
+```
+
 ## Authentication
 
 ACP `authenticate` handshakes need credentials. `acpx` resolves them from two sources, in order:

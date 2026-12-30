@@ -230,6 +230,18 @@ test("agents sharing a session command need equivalent environment policies", as
     assert.throws(check(agents, "claude-work"), /Agents "claude-work" and "claude"/u);
     assert.throws(check(agents, "claude"), /agents\.claude-work sets/u);
 
+    // An upgrade can add a built-in with an existing profile's command.
+    const vtcode = {
+      argv: ["vtcode", "acp"],
+      env: { VT_ACP_ENABLED: "1", VT_ACP_ZED_ENABLED: "1" },
+    };
+    agents = await load({ "work-vt": vtcode });
+    assert.throws(check(agents, "work-vt"), /Agents "work-vt" and "vtcode"/u);
+    agents = await load({ "work-vt": vtcode, vtcode });
+    assert.doesNotThrow(check(agents, "work-vt"));
+    assert.doesNotThrow(check(agents, "vtcode"));
+    assert.equal(agents["work-vt"].command, agents.vtcode.command);
+
     // An earlier built-in default command is filed under the current one.
     agents = await load({ "gemini-work": { command: "gemini", envAllow: [] } });
     assert.throws(check(agents, "gemini-work"), /Agents "gemini-work" and "gemini"/u);
