@@ -9,17 +9,21 @@ Built-in agents:
 - `gemini -> gemini --acp`
 - `cursor -> cursor-agent acp`
 - `copilot -> copilot --acp --stdio`
+- `amp -> amp-acp`
 - `ante -> ante acp` (experimental)
 - `antigravity -> agy_acp_server.par` (`--uid=` on Linux; `.exe` on Windows)
 - `auggie -> auggie --acp`
+- `bob -> bob acp`
 - `cline -> cline --acp`
 - `codebuddy -> codebuddy --acp`
 - `crush -> crush acp`
+- `deepagents -> dcode --acp`
 - `deepseek-harness -> dsh --profile acp`
 - `devin -> devin acp`
 - `droid -> droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
 - `fast-agent -> uvx fast-agent-mcp acp`
 - `fx -> fx acp`
+- `gitlab-duo -> duo acp`
 - `goose -> goose acp`
 - `grok-build -> grok agent stdio`
 - `iflow -> iflow --experimental-acp`
@@ -48,17 +52,21 @@ Harness-specific docs in this directory:
 - [Gemini](Gemini.md): built-in `gemini -> gemini --acp`
 - [Cursor](Cursor.md): built-in `cursor -> cursor-agent acp`
 - [Copilot](Copilot.md): built-in `copilot -> copilot --acp --stdio`
+- [Amp](Amp.md): built-in `amp -> amp-acp`
 - [Ante](Ante.md): experimental built-in `ante -> ante acp`, fresh sessions only
 - [Antigravity](Antigravity.md): Google's official ACP runtime, setup and limitations
 - [Auggie](Auggie.md): built-in `auggie -> auggie --acp`
+- [IBM Bob](Bob.md): built-in `bob -> bob acp`
 - [Cline](Cline.md): built-in `cline -> cline --acp`
 - [CodeBuddy](CodeBuddy.md): built-in `codebuddy -> codebuddy --acp`
 - [Crush](Crush.md): built-in `crush -> crush acp`
+- [Deep Agents Code](DeepAgents.md): built-in `deepagents -> dcode --acp`
 - [DeepSeek Harness](DeepSeekHarness.md): built-in `deepseek-harness -> dsh --profile acp`
 - [Devin](Devin.md): built-in `devin -> devin acp`
 - [Droid](Droid.md): built-in `droid -> droid exec --output-format acp` with `factory-droid` and `factorydroid` aliases
 - [fast-agent](FastAgent.md): built-in `fast-agent -> uvx fast-agent-mcp acp`
 - [fx](Fx.md): built-in `fx -> fx acp`
+- [GitLab Duo](GitLabDuo.md): built-in `gitlab-duo -> duo acp`
 - [Goose](Goose.md): built-in `goose -> goose acp`
 - [Grok Build](GrokBuild.md): built-in `grok-build -> grok agent stdio`
 - [iFlow](Iflow.md): built-in `iflow -> iflow --experimental-acp`
