@@ -182,6 +182,8 @@ For persistent sessions, compatible `ensureSession` calls may reuse an active re
 
 For installed entrypoints and prerequisites, read the matching [agent guide](https://github.com/openclaw/acpx/tree/main/agents). For resolver callbacks, custom command overrides, and lifecycle details, read [embedded agent discovery](https://github.com/openclaw/acpx/blob/main/docs/session-control.md#embedded-agent-discovery).
 
+For a launcher that takes a configuration file, see the [Docker Agent named profile](https://github.com/openclaw/acpx/blob/main/agents/DockerAgent.md).
+
 ## Commands
 
 ### Prompt (default, persistent session)

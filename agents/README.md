@@ -95,6 +95,7 @@ Harness-specific docs in this directory:
 - [Dirac](Dirac.md): built-in `dirac -> dirac --acp`
 - [Devin](Devin.md): built-in `devin -> devin acp`
 - [Droid](Droid.md): built-in `droid -> droid exec --output-format acp` with `factory-droid` and `factorydroid` aliases
+- [Docker Agent](DockerAgent.md): named profile with a Docker Agent configuration file
 - [Empryo](Empryo.md): built-in `empryo -> empryo acp`
 - [fast-agent](FastAgent.md): built-in `fast-agent -> uvx fast-agent-mcp acp`
 - [fx](Fx.md): built-in `fx -> fx acp`
