@@ -16,6 +16,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Report permission-denied turns as structured errors in JSON output while preserving the adapter response.
 - Preserve saved sessions and display the adapter error when a reload returns `-32001`.
 - Restore a saved provider before validating the saved model against its catalog when reconnecting.
 - Development: lint the Auto Review forwarding guide on pull requests that only edit that guide, without running the ACPX test matrix.

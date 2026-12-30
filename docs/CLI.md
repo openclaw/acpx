@@ -689,7 +689,7 @@ cleanup is safe; if exclusive access cannot be established, preserve the files.
 ### Prompt/exec output behavior
 
 - `text`: assistant text, tool status blocks, client-operation logs, plan updates, and `[done] <reason>`
-- `json`: one raw ACP JSON-RPC message per line
+- `json`: one raw ACP JSON-RPC message per line, plus JSON-RPC responses for local CLI errors
 - `quiet`: concatenated assistant text on stdout; failed prompts emit one structured `[acpx] error:` line on stderr
 
 For failed prompts, text and quiet output prefer the adapter's nonempty error

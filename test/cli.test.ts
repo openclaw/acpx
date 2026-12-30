@@ -2623,6 +2623,45 @@ test("non-queued write permission denial exits with code 5", async () => {
   });
 });
 
+test("permission-denied exec and prompt emit a terminal JSON error", async () => {
+  await withTempHome(async (homeDir) => {
+    const cwd = path.join(homeDir, "workspace");
+    await fs.mkdir(cwd, { recursive: true });
+    const common = [
+      "--agent",
+      MOCK_AGENT_COMMAND,
+      "--cwd",
+      cwd,
+      "--format",
+      "json",
+      "--json-strict",
+      "--deny-all",
+    ];
+    const session = await runCli([...common, "sessions", "new"], homeDir);
+    assert.equal(session.code, 0, session.stderr);
+
+    for (const command of ["exec", "prompt"]) {
+      const result = await runCli([...common, command, "permission edit fixture"], homeDir);
+      assert.equal(result.code, 5);
+      assert.equal(result.stderr, "");
+      const frames = parseJsonRpcLines(result.stdout);
+      assert.ok(
+        frames.some(
+          (frame) =>
+            (frame.result as { stopReason?: string } | undefined)?.stopReason === "end_turn",
+        ),
+        `${command} must retain the adapter's end_turn frame`,
+      );
+      const terminal = frames.at(-1);
+      assert.equal(terminal?.id, null, `${command} needs a local JSON-RPC error`);
+      const error = terminal?.error as ParsedAcpError | undefined;
+      assert.equal(error?.code, -32071);
+      assert.equal(error?.data?.acpxCode, "PERMISSION_DENIED");
+      assert.equal(error?.data?.origin, "runtime");
+    }
+  });
+});
+
 test("--json-strict suppresses session banners on stderr", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");

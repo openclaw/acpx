@@ -83,7 +83,7 @@ function loadOutputRenderModule(): Promise<OutputRenderModule> {
   return outputRenderModulePromise;
 }
 
-function applyPermissionExitCode(
+function reportPermissionDenial(
   result: {
     permissionStats: {
       requested: number;
@@ -92,19 +92,19 @@ function applyPermissionExitCode(
       cancelled: number;
     };
   },
-  quietOutput?: OutputFormatter,
+  output: OutputFormatter,
 ): void {
   const stats = result.permissionStats;
   const deniedOrCancelled = stats.denied + stats.cancelled;
 
   if (stats.requested > 0 && stats.approved === 0 && deniedOrCancelled > 0) {
     process.exitCode = EXIT_CODES.PERMISSION_DENIED;
-    quietOutput?.onError({
+    output.onError({
       code: "PERMISSION_DENIED",
       origin: "runtime",
       message: "Permission request denied or cancelled",
     });
-    quietOutput?.flush();
+    output.flush();
   }
 }
 
@@ -344,7 +344,7 @@ export async function handlePrompt(
     return;
   }
 
-  applyPermissionExitCode(result, outputPolicy.format === "quiet" ? outputFormatter : undefined);
+  reportPermissionDenial(result, outputFormatter);
 
   if (globalFlags.verbose && result.loadError) {
     process.stderr.write(
@@ -403,7 +403,7 @@ export async function handleExec(
     configOptions: flags.configOption,
   });
 
-  applyPermissionExitCode(result, outputPolicy.format === "quiet" ? outputFormatter : undefined);
+  reportPermissionDenial(result, outputFormatter);
 }
 
 function printCancelResultByFormat(
