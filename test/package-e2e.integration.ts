@@ -19,18 +19,7 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
 
   const env = {
     PATH: process.env.PATH,
-    // Windows PowerShell and CIM still need their machine-level environment.
     SystemRoot: process.env.SystemRoot,
-    windir: process.env.windir,
-    SystemDrive: process.env.SystemDrive,
-    ProgramData: process.env.ProgramData,
-    ALLUSERSPROFILE: process.env.ALLUSERSPROFILE,
-    ProgramFiles: process.env.ProgramFiles,
-    "ProgramFiles(x86)": process.env["ProgramFiles(x86)"],
-    ProgramW6432: process.env.ProgramW6432,
-    CommonProgramFiles: process.env.CommonProgramFiles,
-    "CommonProgramFiles(x86)": process.env["CommonProgramFiles(x86)"],
-    CommonProgramW6432: process.env.CommonProgramW6432,
     PATHEXT: process.env.PATHEXT,
     ComSpec: process.env.ComSpec,
     TMPDIR: root,

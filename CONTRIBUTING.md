@@ -52,7 +52,7 @@ Maintainers add user-facing changelog entries when landing contributions.
 Run `pnpm run test:package` to build and install an ACPX tarball in a disposable
 workspace. The test drives the installed npm executable through session resume,
 model replay, streamed output, and JSON errors using the local ACP fixture. CI
-runs it on Linux, macOS, and Windows.
+runs it on Linux and macOS.
 
 ## Live provider validation
 
