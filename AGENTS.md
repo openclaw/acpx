@@ -9,6 +9,16 @@ exports, and output as public contracts. Favor stable conventions over convenien
 See [usage](README.md), [CLI reference](docs/CLI.md), [agent guidance](skills/acpx/SKILL.md),
 and [contribution requirements](CONTRIBUTING.md).
 
+Omit explanatory source comments by default. Use clear names and code to
+express intent, and test important invariants. An explicit resume after a
+disconnect must reuse the requested ACP session ID or fail without creating
+a replacement.
+
+When removing comments, preserve documentation, licenses, legal notices,
+shebangs and machine-readable directives, including compiler, build, lint,
+type and coverage annotations. Remove blank lines and trailing spaces left by
+the deleted comments.
+
 ## Repo
 
 - GitHub: `https://github.com/openclaw/acpx`
