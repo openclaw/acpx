@@ -20,10 +20,13 @@ Built-in agents:
 - `deepagents -> dcode --acp`
 - `deepseek-harness -> dsh --profile acp`
 - `devin -> devin acp`
+- `dimcode -> dim acp`
+- `dirac -> dirac --acp`
 - `droid -> droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
 - `fast-agent -> uvx fast-agent-mcp acp`
 - `fx -> fx acp`
 - `gitlab-duo -> duo acp`
+- `glm-acp-agent -> glm-acp-agent`
 - `goose -> goose acp`
 - `grok-build -> grok agent stdio`
 - `iflow -> iflow --experimental-acp`
@@ -32,13 +35,16 @@ Built-in agents:
 - `kimi -> kimi acp`
 - `kiro -> kiro-cli-chat acp`
 - `mcode -> mcode acp`
+- `minion-code -> uvx … minion-code acp`
 - `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
+- `nova -> nova acp`
 - `octomind -> octomind acp developer:general`
 - `omp -> omp acp`
 - `opencode -> opencode acp` when installed, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - `pool -> pool acp`
 - `qoder -> qodercli --acp`
 - `qwen -> qwen --acp`
+- `sigit -> sigit --acp`
 - `trae -> traecli acp serve`
 - `vibe -> vibe-acp`
 - `zeroclaw -> zeroclaw acp`
@@ -62,11 +68,14 @@ Harness-specific docs in this directory:
 - [Crush](Crush.md): built-in `crush -> crush acp`
 - [Deep Agents Code](DeepAgents.md): built-in `deepagents -> dcode --acp`
 - [DeepSeek Harness](DeepSeekHarness.md): built-in `deepseek-harness -> dsh --profile acp`
+- [DimCode](DimCode.md): built-in `dimcode -> dim acp`
+- [Dirac](Dirac.md): built-in `dirac -> dirac --acp`
 - [Devin](Devin.md): built-in `devin -> devin acp`
 - [Droid](Droid.md): built-in `droid -> droid exec --output-format acp` with `factory-droid` and `factorydroid` aliases
 - [fast-agent](FastAgent.md): built-in `fast-agent -> uvx fast-agent-mcp acp`
 - [fx](Fx.md): built-in `fx -> fx acp`
 - [GitLab Duo](GitLabDuo.md): built-in `gitlab-duo -> duo acp`
+- [GLM Agent](GlmAcpAgent.md): built-in `glm-acp-agent -> glm-acp-agent`
 - [Goose](Goose.md): built-in `goose -> goose acp`
 - [Grok Build](GrokBuild.md): built-in `grok-build -> grok agent stdio`
 - [iFlow](Iflow.md): built-in `iflow -> iflow --experimental-acp`
@@ -75,13 +84,16 @@ Harness-specific docs in this directory:
 - [Kimi](Kimi.md): built-in `kimi -> kimi acp`
 - [Kiro](Kiro.md): built-in `kiro -> kiro-cli-chat acp`
 - [MCode](MCode.md): built-in `mcode -> mcode acp`
+- [Minion Code](MinionCode.md): built-in `minion-code -> uvx … minion-code acp`
 - [Mux](Mux.md): built-in `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
+- [Nova](Nova.md): built-in `nova -> nova acp`
 - [Octomind](Octomind.md): built-in `octomind -> octomind acp developer:general`
 - [Oh My Pi](Omp.md): built-in `omp -> omp acp`
 - [OpenCode](OpenCode.md): built-in `opencode -> opencode acp` when installed, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - [Pool](Pool.md): built-in `pool -> pool acp`
 - [Qoder](Qoder.md): built-in `qoder -> qodercli --acp`
 - [Qwen](Qwen.md): built-in `qwen -> qwen --acp`
+- [siGit Code](Sigit.md): built-in `sigit -> sigit --acp`
 - [Trae](Trae.md): built-in `trae -> traecli acp serve`
 - [Mistral Vibe](Vibe.md): built-in `vibe -> vibe-acp`
 - [ZeroClaw](ZeroClaw.md): built-in `zeroclaw -> zeroclaw acp`

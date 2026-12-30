@@ -11,6 +11,7 @@ Repo: https://github.com/openclaw/acpx
 - Launch Auggie, CodeBuddy, and Crush by name from ACPX.
 - Launch Cline and Oh My Pi by name with `acpx cline` and `acpx omp`.
 - Launch Amp, IBM Bob, Deep Agents Code, and GitLab Duo by name.
+- Launch DimCode, Dirac, GLM Agent, Minion Code, Nova, and siGit Code by name.
 
 ### Fixes
 
