@@ -134,7 +134,7 @@ type ControlInvocation<T> = (
 export type IdleControlOptions = {
   deadline: QueueControlDeadline;
   replacingMode?: true;
-  replacingConfigOption?: { key: string };
+  replacingConfigOption?: { key: string; value?: string };
 };
 
 type IdleControlReplacement = Pick<IdleControlOptions, "replacingMode" | "replacingConfigOption">;

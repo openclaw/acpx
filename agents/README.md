@@ -12,6 +12,7 @@ Built-in agents:
 - `ante -> ante acp` (experimental)
 - `antigravity -> agy_acp_server.par` (`--uid=` on Linux; `.exe` on Windows)
 - `auggie -> auggie --acp`
+- `cline -> cline --acp`
 - `codebuddy -> codebuddy --acp`
 - `crush -> crush acp`
 - `deepseek-harness -> dsh --profile acp`
@@ -29,6 +30,7 @@ Built-in agents:
 - `mcode -> mcode acp`
 - `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - `octomind -> octomind acp developer:general`
+- `omp -> omp acp`
 - `opencode -> opencode acp` when installed, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - `pool -> pool acp`
 - `qoder -> qodercli --acp`
@@ -49,6 +51,7 @@ Harness-specific docs in this directory:
 - [Ante](Ante.md): experimental built-in `ante -> ante acp`, fresh sessions only
 - [Antigravity](Antigravity.md): Google's official ACP runtime, setup and limitations
 - [Auggie](Auggie.md): built-in `auggie -> auggie --acp`
+- [Cline](Cline.md): built-in `cline -> cline --acp`
 - [CodeBuddy](CodeBuddy.md): built-in `codebuddy -> codebuddy --acp`
 - [Crush](Crush.md): built-in `crush -> crush acp`
 - [DeepSeek Harness](DeepSeekHarness.md): built-in `deepseek-harness -> dsh --profile acp`
@@ -66,6 +69,7 @@ Harness-specific docs in this directory:
 - [MCode](MCode.md): built-in `mcode -> mcode acp`
 - [Mux](Mux.md): built-in `mux -> npx -y --package=mux -- mux acp` via an ACPX-owned npm range
 - [Octomind](Octomind.md): built-in `octomind -> octomind acp developer:general`
+- [Oh My Pi](Omp.md): built-in `omp -> omp acp`
 - [OpenCode](OpenCode.md): built-in `opencode -> opencode acp` when installed, otherwise `npx -y --package=opencode-ai -- opencode acp`
 - [Pool](Pool.md): built-in `pool -> pool acp`
 - [Qoder](Qoder.md): built-in `qoder -> qodercli --acp`

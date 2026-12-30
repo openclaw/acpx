@@ -119,6 +119,7 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
         : ["agy_acp_server.par", ...(process.platform === "linux" ? ["--uid="] : [])],
   },
   auggie: { name: "Auggie", argv: ["auggie", "--acp"] },
+  cline: { name: "Cline", argv: ["cline", "--acp"] },
   codebuddy: { name: "CodeBuddy", argv: ["codebuddy", "--acp"] },
   crush: { name: "Crush", argv: ["crush", "acp"] },
   "deepseek-harness": { name: "DeepSeek Harness", argv: ["dsh", "--profile", "acp"] },
@@ -143,6 +144,7 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
     argv: ["npx", "-y", `--package=mux@${ACP_ADAPTER_PACKAGE_RANGES.mux}`, "--", "mux", "acp"],
   },
   octomind: { name: "Octomind", argv: ["octomind", "acp", "developer:general"] },
+  omp: { name: "Oh My Pi", argv: ["omp", "acp"] },
   opencode: {
     name: "OpenCode",
     argv: ["npx", "-y", "--package=opencode-ai", "--", "opencode", "acp"],

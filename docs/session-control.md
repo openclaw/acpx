@@ -104,7 +104,7 @@ Calls ACP `session/set_config_option` with the adapter's config key. Values for 
 
 A config key named `mode` keeps config-option transport; `set-mode` uses the separate legacy mode control. Their saved preferences remain independent. Existing legacy-mode preferences are not reinterpreted as config selections.
 
-After a genuine resume or load, ACPX restores the saved model first when the adapter advertises model controls, then replays saved configuration. An already loaded, reusable session needs no replay.
+On reconnect, ACPX restores a saved provider before checking the saved model against the provider's catalog. It then restores the model when the adapter advertises a model control and replays the remaining configuration. When you switch providers, the model reported by the new provider takes effect. If the agent keeps the same model, ACPX retains the saved selection. An explicit model replacement uses the live provider when it offers that model and restores the saved provider when it needs that provider's catalog. An already loaded, reusable session needs no replay.
 
 A mode chosen with `set-mode` is restored on a loaded or resumed session before the model and configuration when the agent reports a different current mode, as long as the agent has not reported switching away from the chosen mode itself. A mode the agent switches to on its own, such as leaving plan mode, is kept. Sessions that report no current mode and sessions without a chosen mode are left as they load. Fresh sessions always receive the chosen mode. A failed replay stops the operation with an error instead of silently continuing with defaults.
 

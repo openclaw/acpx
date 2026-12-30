@@ -518,7 +518,7 @@ async function runQueueOwnerRuntime(
           await controls.run(
             (context, deadline) => context.setSessionModel(modelId, deadline),
             timeoutMs,
-            { replacingConfigOption: { key: "model" } },
+            { replacingConfigOption: { key: "model", value: modelId } },
           ),
         setSessionConfigOption: async (
           configId: string,
@@ -530,7 +530,7 @@ async function runQueueOwnerRuntime(
             (context, deadline) =>
               context.setSessionConfigOption(configId, value, deadline, normalizeModelSelector),
             timeoutMs,
-            { replacingConfigOption: { key: configId } },
+            { replacingConfigOption: { key: configId, value } },
           );
         },
       },

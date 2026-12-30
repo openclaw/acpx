@@ -2256,7 +2256,7 @@ export class AcpRuntimeManager {
           resolvedModelId,
         );
       },
-      { replacingConfigOption: { key: "model" } },
+      { replacingConfigOption: { key: "model", value: model } },
       authority,
     );
   }
@@ -2325,6 +2325,7 @@ export class AcpRuntimeManager {
         retainConnection: authority?.retainConnection,
         replacingConfigOption: {
           key,
+          value,
           resolve: (connectedRecord) => resolveSupportedConfigOptionId(connectedRecord, key),
         },
       },

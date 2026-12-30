@@ -133,7 +133,7 @@ export async function runSessionSetModelDirect(
 ): Promise<SessionSetModelResult> {
   const result = await withOwnedDirectSession(
     buildDirectConnectedSessionOptions(
-      { ...options, replacingConfigOption: { key: "model" } },
+      { ...options, replacingConfigOption: { key: "model", value: options.modelId } },
       async ({ client, sessionId, record }) => {
         const models = advertisedModelState(record.acpx);
         const resolvedModelId = resolveRequestedModelId({
@@ -159,7 +159,7 @@ export async function runSessionSetConfigOptionDirect(
 ): Promise<SessionSetConfigOptionResult> {
   const result = await withOwnedDirectSession(
     buildDirectConnectedSessionOptions(
-      { ...options, replacingConfigOption: { key: options.configId } },
+      { ...options, replacingConfigOption: { key: options.configId, value: options.value } },
       async ({ client, sessionId, record }) => {
         const models = advertisedModelState(record.acpx);
         const value = modelSelectorValue({
