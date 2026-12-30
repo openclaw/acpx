@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Preserve saved sessions and display the adapter error when a reload returns `-32001`.
 - Development: lint the Auto Review forwarding guide on pull requests that only edit that guide, without running the ACPX test matrix.
 - CLI: when an agent rejects a saved mode or model, text output names the selection and shows how to replace it in the same session. Thanks @KrasimirKralev.
 - CLI: `sessions list` keeps `--filter-cwd` on saved records and exits with code 1 for `--cursor` if the agent process cannot be spawned. Verbose `sessions new` no longer reports a replacement when resuming the same record. Thanks @SebTardif.

@@ -425,6 +425,44 @@ test("connectAndLoadSession falls back to createSession when load returns resour
   });
 });
 
+test("connectAndLoadSession preserves the saved session when load is denied", async () => {
+  await withTempHome(async (homeDir) => {
+    const record = makeSessionRecord({
+      acpxRecordId: "denied-record",
+      acpSessionId: "saved-session",
+      agentCommand: "agent",
+      cwd: homeDir,
+    });
+    const denied = Object.assign(new Error("Permission denied"), { code: -32001 });
+    const client: FakeClient = {
+      hasReusableSession: () => false,
+      start: async () => {},
+      getAgentLifecycleSnapshot: () => ({ running: true }),
+      supportsLoadSession: () => true,
+      supportsResumeSession: () => false,
+      loadSessionWithOptions: async () => {
+        throw denied;
+      },
+      createSession: async () => {
+        assert.fail("permission denial cannot create a replacement session");
+      },
+      setSessionMode: async () => {},
+      setSessionModel: async () => {},
+    };
+
+    await assert.rejects(
+      connectAndLoadSession({
+        client: client as never,
+        record,
+        timeoutMs: 1_000,
+        activeController: ACTIVE_CONTROLLER,
+      }),
+      (error) => error === denied,
+    );
+    assert.equal(record.acpSessionId, "saved-session");
+  });
+});
+
 test("connectAndLoadSession fails instead of creating a fresh session when resume policy requires the same session", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
