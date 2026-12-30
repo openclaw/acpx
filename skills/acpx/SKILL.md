@@ -436,6 +436,11 @@ Supported keys:
 
 Use `acpx config show` to inspect the resolved config and `acpx config init` to create the global template.
 
+If a new built-in shares the command of an existing profile with its own
+environment, configure the exact built-in name with the same command and
+environment settings to keep the saved session scope. See
+[Keep sessions when a built-in name is added](https://github.com/openclaw/acpx/blob/main/docs/config.md#keep-sessions-when-a-built-in-name-is-added).
+
 For ACP `authenticate` handshakes, use either config `auth` entries or explicit
 `ACPX_AUTH_<METHOD_ID>` environment variables such as `ACPX_AUTH_OPENAI_API_KEY`.
 Ambient provider env vars such as `OPENAI_API_KEY` are still passed through to
