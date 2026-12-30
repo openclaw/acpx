@@ -97,7 +97,7 @@ export type ConnectAndLoadSessionOptions = {
    * record no prompt and so must show no user history to be eligible for a fresh session.
    */
   promptRecorded?: boolean;
-  activeController: ConnectedSessionController;
+  activeController?: ConnectedSessionController;
   onClientAvailable?: (controller: ConnectedSessionController) => void;
   onConnectedRecord?: (record: SessionRecord) => void;
   /** Runs without an ID when replacement starts, then with the ID before its metadata is applied. */
@@ -111,6 +111,7 @@ export type ConnectAndLoadSessionResult = {
   agentSessionId?: string;
   resumed: boolean;
   loadError?: string;
+  replayedModel?: true;
 };
 
 const SESSION_LOAD_UNSUPPORTED_CODES = new Set([-32601, -32602]);
@@ -490,6 +491,30 @@ function restoreOriginalSessionState(params: {
   params.record.agentSessionId = params.agentSessionId;
 }
 
+async function prepareReconnectClient(options: ConnectAndLoadSessionOptions): Promise<boolean> {
+  const record = options.record;
+  const client = options.client;
+  const reusingLoadedSession = client.hasReusableSession(record.acpSessionId);
+  if (reusingLoadedSession) {
+    incrementPerfCounter("runtime.connect_and_load.reused_session");
+  } else {
+    await withTimeout(
+      client.start(options.authority, {
+        sessionOptions: mergeSessionOptions(
+          options.sessionOptions,
+          sessionOptionsFromRecord(record),
+        ),
+      }),
+      options.timeoutMs,
+    );
+  }
+  assertControlAuthority(options.authority);
+  if (options.activeController) {
+    options.onClientAvailable?.(options.activeController);
+  }
+  return reusingLoadedSession;
+}
+
 export async function connectAndLoadSession(
   options: ConnectAndLoadSessionOptions,
 ): Promise<ConnectAndLoadSessionResult> {
@@ -508,22 +533,8 @@ export async function connectAndLoadSession(
 
   logReconnectAttempt(record, storedProcessAlive, shouldReconnect, options.verbose);
 
-  const reusingLoadedSession = client.hasReusableSession(record.acpSessionId);
-  if (reusingLoadedSession) {
-    incrementPerfCounter("runtime.connect_and_load.reused_session");
-  } else {
-    await withTimeout(
-      client.start(options.authority, {
-        sessionOptions: mergeSessionOptions(
-          options.sessionOptions,
-          sessionOptionsFromRecord(record),
-        ),
-      }),
-      options.timeoutMs,
-    );
-  }
+  const reusingLoadedSession = await prepareReconnectClient(options);
   assertControlAuthority(options.authority);
-  options.onClientAvailable?.(options.activeController);
   applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
   record.closed = false;
   record.closedAt = undefined;
@@ -596,6 +607,7 @@ export async function connectAndLoadSession(
     agentSessionId: record.agentSessionId,
     resumed,
     loadError,
+    ...(preferenceReplay.modelReplay.replayed ? { replayedModel: true } : {}),
   };
 }
 

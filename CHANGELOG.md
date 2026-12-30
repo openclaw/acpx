@@ -18,6 +18,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Fixes
 
+- Keep saved model and configuration selections and local history when explicitly resuming an existing ACPX session.
 - Report permission-denied turns as structured errors in JSON output while preserving the adapter response.
 - Preserve saved sessions and display the adapter error when a reload returns `-32001`.
 - Restore a saved provider before validating the saved model against its catalog when reconnecting.

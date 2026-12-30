@@ -47,6 +47,13 @@ formats are compatibility surfaces. Preserve existing behavior during refactors;
 explain intentional behavior changes and update the relevant documentation.
 Maintainers add user-facing changelog entries when landing contributions.
 
+## Installed package validation
+
+Run `pnpm run test:package` to build and install an ACPX tarball in a disposable
+workspace. The test drives the installed npm executable through session resume,
+model replay, streamed output, and JSON errors using the local ACP fixture. CI
+runs it on Linux, macOS, and Windows.
+
 ## Live provider validation
 
 `pnpm run test:live` builds the distributable CLI and runs a real prompt through

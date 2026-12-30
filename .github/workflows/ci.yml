@@ -141,7 +141,7 @@ jobs:
     name: ${{ matrix.name }}
     needs: scope
     if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.autoreview_guide_only != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -154,7 +154,13 @@ jobs:
           - name: Lint
             command: pnpm run lint
           - name: Build
-            command: pnpm run build && pnpm run viewer:typecheck && pnpm run viewer:build
+            command: pnpm run test:package && pnpm run viewer:typecheck && pnpm run viewer:build
+          - name: Package E2E (Windows)
+            runner: windows-2025
+            command: pnpm run test:package
+          - name: Package E2E (macOS)
+            runner: macos-15
+            command: pnpm run test:package
           - name: Conformance Smoke
             command: pnpm run conformance:run -- --case acp.v1.initialize.handshake
           - name: Test
