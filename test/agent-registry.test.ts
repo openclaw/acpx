@@ -124,6 +124,22 @@ test("mcode built-in launches the native MCode ACP server", () => {
   assert.equal(resolveAgentCommand("mcode"), "mcode acp");
 });
 
+test("Cline and Oh My Pi use their installed ACP entry points", () => {
+  const agents = createAgentRegistry({
+    resolveExecutable: (command) => path.join("/tools", command),
+  });
+  for (const [id, argv] of [
+    ["cline", ["cline", "--acp"]],
+    ["omp", ["omp", "acp"]],
+  ] as const) {
+    assert.deepEqual(agents.resolve(id), argv);
+    assert.deepEqual(agents.inspect(id)?.launch, {
+      kind: "installed",
+      argv: [path.join("/tools", argv[0]), ...argv.slice(1)],
+    });
+  }
+});
+
 test("fast-agent built-in runs the ACP entrypoint through uvx", () => {
   assert.equal(AGENT_REGISTRY["fast-agent"], "uvx fast-agent-mcp acp");
   assert.equal(resolveAgentCommand("fast-agent"), "uvx fast-agent-mcp acp");
@@ -179,6 +195,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "ante",
     "antigravity",
     "auggie",
+    "cline",
     "codebuddy",
     "crush",
     "deepseek-harness",
@@ -196,6 +213,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "mcode",
     "mux",
     "octomind",
+    "omp",
     "opencode",
     "pool",
     "qoder",

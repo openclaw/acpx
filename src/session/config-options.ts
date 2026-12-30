@@ -142,6 +142,44 @@ function isModelConfigSelection(
   );
 }
 
+export function isProviderConfigOption(
+  option: SessionConfigOption,
+): option is Extract<SessionConfigOption, { type: "select" }> {
+  return (
+    option.type === "select" &&
+    option.id === "provider" &&
+    (option.category === "_provider" || option.category === "model")
+  );
+}
+
+function reportedProvider(configId: string, response: SetSessionConfigOptionResponse) {
+  const options = response?.configOptions;
+  if (configId === "provider" && Array.isArray(options)) {
+    return options.find(isProviderConfigOption);
+  }
+  return undefined;
+}
+
+function reconcileProviderModel(
+  before: SessionAcpxState | undefined,
+  after: SessionAcpxState,
+  configId: string,
+  response: SetSessionConfigOptionResponse,
+): void {
+  const provider = reportedProvider(configId, response);
+  const savedProvider = before?.desired_config_options?.provider;
+  const settings = after.session_options;
+  if (
+    provider &&
+    settings &&
+    provider.currentValue !== savedProvider &&
+    settings.model !== after.current_model_id
+  ) {
+    // The provider accepted a different model while switching catalogs.
+    delete settings.model;
+  }
+}
+
 export function applyConfigOptionSelection(
   state: SessionAcpxState | undefined,
   configId: string,
@@ -156,7 +194,9 @@ export function applyConfigOptionSelection(
   const next = cloneSessionAcpxState(state) ?? {};
   replacePendingSpeed(next, configId, value, response?.configOptions);
   next.desired_config_options = { ...next.desired_config_options, [configId]: value };
-  return applyAcceptedConfigOptions(next, response, { configId, value });
+  const accepted = applyAcceptedConfigOptions(next, response, { configId, value });
+  reconcileProviderModel(state, accepted, configId, response);
+  return accepted;
 }
 
 function replacePendingSpeed(

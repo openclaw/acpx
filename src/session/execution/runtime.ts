@@ -981,6 +981,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
 
   const connectForPrompt = async () => {
     const connectStartedAt = Date.now();
+    const model = requestedModelId(options.sessionOptions?.model);
     try {
       const connected = await measurePerf("runtime.connect_and_load", async () => {
         return await connectAndLoadSession({
@@ -988,9 +989,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           record,
           resumePolicy: options.resumePolicy,
           sessionOptions: options.sessionOptions,
-          replacingConfigOption: requestedModelId(options.sessionOptions?.model)
-            ? { key: "model" }
-            : undefined,
+          replacingConfigOption: model ? { key: "model", value: model } : undefined,
           timeoutMs: options.timeoutMs,
           verbose: options.verbose,
           suppressWarnings: options.suppressSdkConsoleErrors,

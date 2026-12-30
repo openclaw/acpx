@@ -34,6 +34,7 @@ import {
   applyConfigOptionsToRecord,
   applyConfigOptionSelection,
   applyModelSelection,
+  isProviderConfigOption,
 } from "../../session/config-options.js";
 import { cloneSessionAcpxState } from "../../session/conversation-model.js";
 import {
@@ -83,6 +84,7 @@ export type ConnectAndLoadSessionOptions = {
   replacingMode?: true;
   replacingConfigOption?: {
     key: string;
+    value?: string;
     resolve?: (record: SessionRecord) => string;
   };
   timeoutMs?: number;
@@ -228,7 +230,7 @@ async function replayDesiredMode(params: {
   previousSessionId: string;
   timeoutMs?: number;
   verbose?: boolean;
-}): Promise<PreferenceReplayResult["modeMetadata"]> {
+}): Promise<PreferenceReplayResult["preModelMetadata"]> {
   if (!params.desiredModeId) {
     return undefined;
   }
@@ -366,20 +368,32 @@ type ModelReplayResult =
     };
 
 type ConfigReplayResult =
-  | { replayed: false }
+  | { replayed: false; configOptions?: undefined }
   | {
       replayed: true;
       models: SessionModelState | undefined;
+      configOptions: SessionConfigOption[] | undefined;
     };
 
 type PreferenceReplayResult = {
   modelReplay: ModelReplayResult;
   configReplay: ConfigReplayResult;
-  modeMetadata?: {
+  preModelMetadata?: {
     models: SessionModelState | undefined;
     configOptionsPresent: boolean;
   };
 };
+
+function describeConfigReplay(
+  record: SessionRecord,
+  response: Awaited<ReturnType<AcpClient["setSessionConfigOption"]>>,
+): ConfigReplayResult {
+  return {
+    replayed: true,
+    models: advertisedModelState(record.acpx),
+    configOptions: response?.configOptions,
+  };
+}
 
 function configReplayFailureMessage(
   configId: string,
@@ -447,10 +461,7 @@ async function replayDesiredConfigOptions(params: {
         resolvedValue,
       );
       acceptedConfigOptions = params.record.acpx.config_options;
-      result = {
-        replayed: true,
-        models: advertisedModelState(params.record.acpx),
-      };
+      result = describeConfigReplay(params.record, response);
       if (params.verbose) {
         process.stderr.write(
           `[acpx] replayed desired config option ${configId} on ACP session ${params.sessionId} (previous ${params.previousSessionId})\n`,
@@ -592,7 +603,7 @@ function resolveModelsAfterReplay(
   replay: PreferenceReplayResult,
   initialModels: SessionModelState | undefined,
 ): SessionModelState | undefined {
-  const models = resolveModeReplayModels(replay.modeMetadata, initialModels);
+  const models = resolvePreModelReplayModels(replay.preModelMetadata, initialModels);
   if (replay.configReplay.replayed) {
     return (
       replay.configReplay.models ??
@@ -602,11 +613,11 @@ function resolveModelsAfterReplay(
   return replay.modelReplay.replayed ? replay.modelReplay.models : models;
 }
 
-function resolveModeReplayModels(
-  modeMetadata: PreferenceReplayResult["modeMetadata"],
+function resolvePreModelReplayModels(
+  preModelMetadata: PreferenceReplayResult["preModelMetadata"],
   initialModels: SessionModelState | undefined,
 ): SessionModelState | undefined {
-  return modeMetadata ? modeMetadata.models : initialModels;
+  return preModelMetadata ? preModelMetadata.models : initialModels;
 }
 
 function preserveLegacyModels(
@@ -621,7 +632,7 @@ function resolveConfigOptionsPresenceAfterReplay(
 ): boolean {
   return (
     initiallyPresent ||
-    replay.modeMetadata?.configOptionsPresent === true ||
+    replay.preModelMetadata?.configOptionsPresent === true ||
     replay.configReplay.replayed ||
     replay.modelReplay.configOptions !== undefined
   );
@@ -745,12 +756,12 @@ type ReplaySessionPreferencesOptions = {
 
 function replayCatalog(
   params: ReplaySessionPreferencesOptions,
-  modeMetadata: PreferenceReplayResult["modeMetadata"],
+  preModelMetadata: PreferenceReplayResult["preModelMetadata"],
   modelReplay: ModelReplayResult,
 ): SessionConfigOption[] | undefined {
   return (
     modelReplay.configOptions ??
-    (params.configOptionsPresent || modeMetadata?.configOptionsPresent
+    (params.configOptionsPresent || preModelMetadata?.configOptionsPresent
       ? params.record.acpx?.config_options
       : undefined)
   );
@@ -763,14 +774,14 @@ function isSpeedReplacement(key: string | undefined): boolean {
 function configForReplay(
   params: ReplaySessionPreferencesOptions,
   modelReplay: ModelReplayResult,
-  modeMetadata: PreferenceReplayResult["modeMetadata"],
+  preModelMetadata: PreferenceReplayResult["preModelMetadata"],
   replacingModel: boolean,
 ) {
   const replacingKey = replacingModel
     ? undefined
     : resolveReplacingConfigOptionId(params.replacingConfigOption, params.record);
   // An omitted load catalog leaves the cached one on the record. Only translate against live options.
-  const liveOptions = replayCatalog(params, modeMetadata, modelReplay);
+  const liveOptions = replayCatalog(params, preModelMetadata, modelReplay);
   const agent = params.client.initializeResult?.agentInfo;
   const original = params.originalAcpx ?? {};
   return {
@@ -791,6 +802,147 @@ function configForReplay(
   };
 }
 
+type ConfigReplayContext = Omit<
+  Parameters<typeof replayDesiredConfigOptions>[0],
+  "desiredConfigOptions" | "acceptedConfigOptions" | "replacingKey"
+>;
+
+function providerSelectionForReplay(
+  params: ReplaySessionPreferencesOptions,
+  liveOptions: SessionConfigOption[] | undefined,
+  models: SessionModelState | undefined,
+) {
+  const provider = liveOptions?.find(isProviderConfigOption);
+  if (!provider || provider.id === models?.configId) {
+    return undefined;
+  }
+  const saved = params.desiredConfigOptions[provider.id];
+  const replacement = params.replacingConfigOption;
+  return {
+    option: provider,
+    saved,
+    switching:
+      replacement?.key === provider.id && replacement.value !== (saved ?? provider.currentValue),
+  };
+}
+
+async function restoreSavedProvider(
+  context: ConfigReplayContext,
+  selection: ReturnType<typeof providerSelectionForReplay>,
+  refreshCatalog: boolean,
+): Promise<ConfigReplayResult> {
+  if (
+    !selection ||
+    selection.saved === undefined ||
+    (selection.saved === selection.option.currentValue && !refreshCatalog) ||
+    selection.switching
+  ) {
+    return { replayed: false };
+  }
+  if (!acceptsSavedConfigValue(selection.option, selection.saved)) {
+    throw new SessionConfigOptionReplayError(
+      configReplayFailureMessage(
+        selection.option.id,
+        selection.saved,
+        context.sessionId,
+        new Error("The agent no longer offers this provider"),
+      ),
+      { retryable: false },
+    );
+  }
+  return await replayDesiredConfigOptions({
+    ...context,
+    desiredConfigOptions: { [selection.option.id]: selection.saved },
+  });
+}
+
+function canReplaceModelOnLiveProvider(
+  params: ReplaySessionPreferencesOptions,
+  models: SessionModelState | undefined,
+): boolean {
+  if (!replacesModel(params.replacingConfigOption, models, params.originalAcpx)) {
+    return false;
+  }
+  const requested = params.replacingConfigOption?.value;
+  return (
+    !requested || models?.availableModels.some((model) => model.modelId === requested) === true
+  );
+}
+
+async function replayBeforeModel(
+  params: ReplaySessionPreferencesOptions,
+  context: ConfigReplayContext,
+) {
+  const modeMetadata = await replayDesiredMode({
+    ...context,
+    desiredModeId: resolveModeToReplay(params),
+    createdFreshSession: params.createdFreshSession,
+  });
+  const initialModels = resolvePreModelReplayModels(modeMetadata, params.sessionModels);
+  const provider = providerSelectionForReplay(
+    params,
+    replayCatalog(params, modeMetadata, { replayed: false }),
+    initialModels,
+  );
+  // Restore the provider before validating the saved catalog. An explicit
+  // replacement that the live provider offers still works with a pinned provider.
+  const useLiveProvider = canReplaceModelOnLiveProvider(params, initialModels);
+  // Some agents include controls in write acknowledgements that load omits.
+  // Refresh those choices before replaying siblings when no model write will.
+  const refreshCatalog =
+    params.desiredModelId === undefined && Object.keys(params.desiredConfigOptions).length > 1;
+  const providerReplay = await restoreSavedProvider(
+    context,
+    useLiveProvider ? undefined : provider,
+    refreshCatalog,
+  );
+  const preModelMetadata = providerReplay.replayed
+    ? {
+        models: providerReplay.models ?? preserveLegacyModels(initialModels),
+        configOptionsPresent: true,
+      }
+    : modeMetadata;
+  return { provider, providerReplay, preModelMetadata };
+}
+
+async function replayLoadedSessionControls(
+  params: ReplaySessionPreferencesOptions,
+  replay: ReplayState,
+): Promise<PreferenceReplayResult> {
+  const context = {
+    client: params.client,
+    record: params.record,
+    sessionId: params.sessionId,
+    replay,
+    previousSessionId: params.originalSessionId,
+    timeoutMs: params.timeoutMs,
+    verbose: params.verbose,
+  };
+  const { provider, providerReplay, preModelMetadata } = await replayBeforeModel(params, context);
+  const models = resolvePreModelReplayModels(preModelMetadata, params.sessionModels);
+  const replacingModel = replacesModel(params.replacingConfigOption, models, params.originalAcpx);
+  const modelReplay = await replayDesiredModel({
+    ...context,
+    desiredModelId: replacingModel || provider?.switching ? undefined : params.desiredModelId,
+    models,
+    createdFreshSession: params.createdFreshSession,
+    suppressWarnings: params.suppressWarnings,
+  });
+  const config = configForReplay(params, modelReplay, preModelMetadata, replacingModel);
+  const desiredAfterModel = { ...config.desired };
+  if (provider) {
+    delete desiredAfterModel[provider.option.id];
+  }
+  const configReplay = await replayDesiredConfigOptions({
+    ...context,
+    desiredConfigOptions: replacingModel ? {} : desiredAfterModel,
+    acceptedConfigOptions: modelReplay.configOptions ?? providerReplay.configOptions,
+    replacingKey: config.replacingKey,
+  });
+  reconcileReplayOptions(params.record, config);
+  return { modelReplay, configReplay, preModelMetadata };
+}
+
 async function replaySessionPreferences(
   params: ReplaySessionPreferencesOptions,
 ): Promise<PreferenceReplayResult> {
@@ -801,56 +953,13 @@ async function replaySessionPreferences(
     };
   }
 
-  let modelReplay: ModelReplayResult = { replayed: false };
-  let configReplay: ConfigReplayResult = { replayed: false };
-  let modeMetadata: PreferenceReplayResult["modeMetadata"];
   const replay = createReplayState(params.authority);
   try {
     assertControlAuthority(replay.authority);
-    modeMetadata = await replayDesiredMode({
-      client: params.client,
-      record: params.record,
-      sessionId: params.sessionId,
-      desiredModeId: resolveModeToReplay(params),
-      createdFreshSession: params.createdFreshSession,
-      replay,
-      previousSessionId: params.originalSessionId,
-      timeoutMs: params.timeoutMs,
-      verbose: params.verbose,
-    });
-    const effectiveModels = resolveModeReplayModels(modeMetadata, params.sessionModels);
-    const replacingModel = replacesModel(
-      params.replacingConfigOption,
-      effectiveModels,
-      params.originalAcpx,
-    );
-    modelReplay = await replayDesiredModel({
-      client: params.client,
-      sessionId: params.sessionId,
-      desiredModelId: replacingModel ? undefined : params.desiredModelId,
-      replay,
-      previousSessionId: params.originalSessionId,
-      record: params.record,
-      models: effectiveModels,
-      createdFreshSession: params.createdFreshSession,
-      timeoutMs: params.timeoutMs,
-      verbose: params.verbose,
-      suppressWarnings: params.suppressWarnings,
-    });
-    const config = configForReplay(params, modelReplay, modeMetadata, replacingModel);
-    configReplay = await replayDesiredConfigOptions({
-      client: params.client,
-      record: params.record,
-      sessionId: params.sessionId,
-      desiredConfigOptions: replacingModel ? {} : config.desired,
-      replay,
-      acceptedConfigOptions: modelReplay.configOptions,
-      replacingKey: config.replacingKey,
-      previousSessionId: params.originalSessionId,
-      timeoutMs: params.timeoutMs,
-      verbose: params.verbose,
-    });
-    reconcileReplayOptions(params.record, config);
+    const preferences = await replayLoadedSessionControls(params, replay);
+    params.record.acpSessionId = params.sessionId;
+    params.record.agentSessionId = params.pendingAgentSessionId;
+    return preferences;
   } catch (error) {
     settleFailedReplay(params, replay, error);
     if (params.verbose) {
@@ -858,10 +967,6 @@ async function replaySessionPreferences(
     }
     throw error;
   }
-
-  params.record.acpSessionId = params.sessionId;
-  params.record.agentSessionId = params.pendingAgentSessionId;
-  return { modelReplay, configReplay, modeMetadata };
 }
 
 function deferredSpeedKey(deferred: Record<string, string>, fastDisable?: boolean) {

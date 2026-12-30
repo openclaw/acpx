@@ -8,6 +8,7 @@ import {
   connectAndLoadSession,
   type ConnectedSessionController,
 } from "../src/runtime/engine/reconnect.js";
+import { applyConfigOptionSelection, applyModelSelection } from "../src/session/config-options.js";
 import {
   makeSessionRecord as makeSessionRecordFixture,
   withTempHome as withTempHomeFixture,
@@ -64,6 +65,7 @@ type FakeClient = {
   setSessionModel: (
     sessionId: string,
     modelId: string,
+    models?: SessionModelState,
   ) => Promise<void | SetSessionConfigOptionResponse>;
   setSessionConfigOption?: (
     sessionId: string,
@@ -1702,6 +1704,184 @@ for (const [connection, modelMetadata, replacingConfig, savedEffort, siblingChan
     });
   });
 }
+
+test("connectAndLoadSession restores the provider before validating a saved model", async () => {
+  await withTempHome(async (homeDir) => {
+    const record = makeSessionRecord({
+      acpxRecordId: "provider-replay-record",
+      acpSessionId: "provider-replay-session",
+      agentCommand: "agent",
+      cwd: homeDir,
+      acpx: {
+        session_options: { model: "second-model" },
+        desired_config_options: { provider: "second" },
+      },
+    });
+    let secondProviderAvailable = true;
+    function catalog(
+      provider: "first" | "second",
+    ): SetSessionConfigOptionResponse["configOptions"] {
+      return [
+        {
+          id: "provider",
+          name: "Provider",
+          category: "_provider",
+          type: "select",
+          currentValue: provider,
+          options: [
+            { value: "first", name: "First" },
+            ...(secondProviderAvailable ? [{ value: "second", name: "Second" }] : []),
+          ],
+        },
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: `${provider}-model`,
+          options: [{ value: `${provider}-model`, name: "Model" }],
+        },
+      ];
+    }
+
+    const calls: string[] = [];
+    let loadedProvider: "first" | "second" = "first";
+    const client: FakeClient = {
+      hasReusableSession: () => false,
+      start: async () => {},
+      getAgentLifecycleSnapshot: () => ({ running: true }),
+      supportsLoadSession: () => true,
+      supportsResumeSession: () => false,
+      loadSessionWithOptions: async () => ({
+        configOptions: catalog(loadedProvider),
+        configOptionsPresent: true,
+        models: {
+          configId: "model",
+          currentModelId: `${loadedProvider}-model`,
+          availableModels: [{ modelId: `${loadedProvider}-model`, name: "Model" }],
+        },
+      }),
+      createSession: async () => assert.fail("reconnect must reuse the existing session"),
+      setSessionMode: async () => {},
+      setSessionConfigOption: async (_sessionId, key, value) => {
+        calls.push(`${key}=${value}`);
+        return { configOptions: catalog("second") };
+      },
+      setSessionModel: async (_sessionId, modelId, models) => {
+        calls.push(`model=${modelId}`);
+        assert.deepEqual(
+          models?.availableModels.map((model) => model.modelId),
+          ["second-model"],
+        );
+        return { configOptions: catalog("second") };
+      },
+    };
+
+    for (const value of [undefined, "second"]) {
+      calls.length = 0;
+      const result = await connectAndLoadSession({
+        client: client as never,
+        record,
+        timeoutMs: 1_000,
+        activeController: ACTIVE_CONTROLLER,
+        replacingConfigOption: value === undefined ? undefined : { key: "provider", value },
+      });
+
+      assert.equal(result.sessionId, "provider-replay-session");
+      assert.deepEqual(calls, ["provider=second", "model=second-model"]);
+      assert.equal(record.acpx?.current_model_id, "second-model");
+      assert.deepEqual(record.acpx?.desired_config_options, { provider: "second" });
+    }
+
+    calls.length = 0;
+    await connectAndLoadSession({
+      client: client as never,
+      record,
+      timeoutMs: 1_000,
+      activeController: ACTIVE_CONTROLLER,
+      replacingConfigOption: { key: "provider", value: "first" },
+    });
+    assert.deepEqual(calls, []);
+
+    await connectAndLoadSession({
+      client: client as never,
+      record,
+      activeController: ACTIVE_CONTROLLER,
+      replacingConfigOption: { key: "model", value: "first-model" },
+    });
+    assert.deepEqual(calls, []);
+    assert.equal(record.acpx?.current_model_id, "first-model");
+    const acceptedLiveModel = applyModelSelection(record.acpx, "first-model", {
+      configOptions: catalog("first"),
+    });
+    assert.deepEqual(acceptedLiveModel.desired_config_options, { provider: "first" });
+
+    await connectAndLoadSession({
+      client: client as never,
+      record,
+      activeController: ACTIVE_CONTROLLER,
+      replacingConfigOption: { key: "model", value: "second-model" },
+    });
+    assert.deepEqual(calls, ["provider=second"]);
+    assert.equal(record.acpx?.current_model_id, "second-model");
+
+    const switched = applyConfigOptionSelection(record.acpx, "provider", "first", {
+      configOptions: catalog("first"),
+    });
+    assert.equal(switched.current_model_id, "first-model");
+    assert.equal(switched.session_options?.model, undefined);
+    assert.deepEqual(switched.desired_config_options, { provider: "first" });
+
+    loadedProvider = "second";
+    for (const value of [undefined, "second"]) {
+      if (value !== undefined) {
+        delete record.acpx?.desired_config_options;
+      }
+      calls.length = 0;
+      await connectAndLoadSession({
+        client: client as never,
+        record,
+        activeController: ACTIVE_CONTROLLER,
+        replacingConfigOption: value === undefined ? undefined : { key: "provider", value },
+      });
+      assert.deepEqual(calls, ["model=second-model"]);
+      assert.equal(record.acpx?.session_options?.model, "second-model");
+    }
+
+    for (loadedProvider of ["first", "second"] as const) {
+      record.acpx = { desired_config_options: { provider: "second", organization: "retired" } };
+      calls.length = 0;
+      await connectAndLoadSession({
+        client: client as never,
+        record,
+        activeController: ACTIVE_CONTROLLER,
+      });
+      assert.deepEqual(calls, ["provider=second"]);
+      assert.deepEqual(record.acpx.desired_config_options, { provider: "second" });
+    }
+
+    loadedProvider = "first";
+    secondProviderAvailable = false;
+    calls.length = 0;
+    const reconnect = {
+      client: client as never,
+      record,
+      activeController: ACTIVE_CONTROLLER,
+    };
+    await assert.rejects(
+      connectAndLoadSession(reconnect),
+      /Failed to replay saved session config option provider = "second".*no longer offers this provider/,
+    );
+    assert.deepEqual(calls, []);
+
+    await connectAndLoadSession({
+      ...reconnect,
+      replacingConfigOption: { key: "provider", value: "first" },
+    });
+    assert.deepEqual(calls, []);
+    assert.equal(record.acpx?.current_model_id, "first-model");
+  });
+});
 
 test("connectAndLoadSession preserves legacy models after config option replay", async () => {
   await withTempHome(async (homeDir) => {
