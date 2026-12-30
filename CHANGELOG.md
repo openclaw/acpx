@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Launch Auggie, CodeBuddy, and Crush by name from ACPX.
+
 ### Fixes
 
 - Preserve saved sessions and display the adapter error when a reload returns `-32001`.

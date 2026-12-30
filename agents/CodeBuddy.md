@@ -1,9 +1,14 @@
 # CodeBuddy
 
-CodeBuddy can be used as a custom ACP command, for example:
+- Built-in name: `codebuddy`
+- Default command: `codebuddy --acp`
+- Upstream: [CodeBuddy Code ACP guide](https://www.codebuddy.ai/docs/zh/cli/acp)
+
+Install CodeBuddy Code, put `codebuddy` on `PATH`, and complete its login
+before sending a prompt.
 
 ```bash
-acpx --agent 'codebuddy --acp' exec 'review this repository'
+acpx codebuddy exec 'review this repository'
 ```
 
 Some CodeBuddy versions send legacy `session/request_permission` option kinds.

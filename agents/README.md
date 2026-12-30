@@ -11,6 +11,9 @@ Built-in agents:
 - `copilot -> copilot --acp --stdio`
 - `ante -> ante acp` (experimental)
 - `antigravity -> agy_acp_server.par` (`--uid=` on Linux; `.exe` on Windows)
+- `auggie -> auggie --acp`
+- `codebuddy -> codebuddy --acp`
+- `crush -> crush acp`
 - `deepseek-harness -> dsh --profile acp`
 - `devin -> devin acp`
 - `droid -> droid exec --output-format acp` (`factory-droid` and `factorydroid` also resolve to `droid`)
@@ -45,6 +48,9 @@ Harness-specific docs in this directory:
 - [Copilot](Copilot.md): built-in `copilot -> copilot --acp --stdio`
 - [Ante](Ante.md): experimental built-in `ante -> ante acp`, fresh sessions only
 - [Antigravity](Antigravity.md): Google's official ACP runtime, setup and limitations
+- [Auggie](Auggie.md): built-in `auggie -> auggie --acp`
+- [CodeBuddy](CodeBuddy.md): built-in `codebuddy -> codebuddy --acp`
+- [Crush](Crush.md): built-in `crush -> crush acp`
 - [DeepSeek Harness](DeepSeekHarness.md): built-in `deepseek-harness -> dsh --profile acp`
 - [Devin](Devin.md): built-in `devin -> devin acp`
 - [Droid](Droid.md): built-in `droid -> droid exec --output-format acp` with `factory-droid` and `factorydroid` aliases
