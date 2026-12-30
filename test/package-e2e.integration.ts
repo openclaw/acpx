@@ -131,7 +131,8 @@ test("npm-installed ACPX resumes a session and reports streamed errors", async (
 
     const resumeArgs = ["sessions", "new", "--resume-session", created.acpxRecordId];
     await fs.writeFile(marker, "retired-session");
-    const refused = JSON.parse(cli("fixture", resumeArgs, 1));
+    const refused = JSON.parse(cli("fixture", resumeArgs, 4));
+    assert.equal(refused.error?.code, -32002);
     assert.equal(refused.error?.data?.detailCode, "SESSION_RESUME_REQUIRED");
     await fs.writeFile(marker, created.acpxSessionId);
 

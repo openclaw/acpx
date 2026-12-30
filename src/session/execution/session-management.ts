@@ -217,12 +217,13 @@ async function resumeSavedSessionWithClient(
     acpx: { ...saved.acpx, session_origin: "resume" },
   };
   persistSessionOptions(record, options.sessionOptions);
+  const modelOverride = requestedModel?.trim();
   const loaded = await connectAndLoadSession({
     client,
     record,
     strictResume: true,
-    requestedModel: requestedModel
-      ? { id: requestedModel, onWarning: options.onModelWarning }
+    requestedModel: modelOverride
+      ? { id: modelOverride, onWarning: options.onModelWarning }
       : undefined,
     timeoutMs: options.timeoutMs,
     authority: { signal: options.signal },
@@ -238,7 +239,7 @@ export async function createSessionWithClient(
   options: SessionCreateOptions,
 ): Promise<SessionCreateWithClientResult> {
   assertControlAuthority({ signal: options.signal });
-  const requestedModel = options.sessionOptions?.model?.trim();
+  const requestedModel = options.sessionOptions?.model;
   let saved: SessionRecord | undefined;
   if (options.resumeSessionId) {
     const resumedRecord = await readSessionRecord(options.resumeSessionId);

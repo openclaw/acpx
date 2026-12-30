@@ -883,7 +883,7 @@ function canReplaceModelOnLiveProvider(
       models,
       agentCommand: params.record.agentCommand,
     });
-    return !models || models.availableModels.some((model) => model.modelId === requested);
+    return models?.availableModels.some((model) => model.modelId === requested) === true;
   }
   if (!replacesModel(params.replacingConfigOption, models, params.originalAcpx)) {
     return false;
@@ -899,7 +899,13 @@ function discardSupersededProvider(
   provider: ReturnType<typeof providerSelectionForReplay>,
   models: SessionModelState | undefined,
 ): void {
-  if (params.requestedModel && models && provider && params.record.acpx) {
+  if (
+    params.requestedModel &&
+    models &&
+    provider &&
+    provider.saved !== provider.option.currentValue &&
+    params.record.acpx
+  ) {
     // An explicit model chosen on the live provider must survive the next reconnect.
     clearDesiredConfigOption(params.record.acpx, provider.option.id);
   }

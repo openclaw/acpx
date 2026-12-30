@@ -1893,6 +1893,37 @@ test("connectAndLoadSession restores the provider before validating a saved mode
     assert.equal(record.acpx?.desired_config_options?.provider, undefined);
     assert.equal(record.acpSessionId, "provider-replay-session");
 
+    loadedProvider = "second";
+    secondProviderAvailable = true;
+    record.acpx = {
+      session_options: { model: "second-model" },
+      desired_config_options: { provider: "second" },
+    };
+    await connectAndLoadSession({
+      ...reconnect,
+      strictResume: true,
+      requestedModel: { id: "second-model" },
+    });
+    assert.deepEqual(calls, []);
+    assert.equal(record.acpx?.desired_config_options?.provider, "second");
+
+    const emptyLiveModelCatalog: FakeClient = {
+      ...client,
+      loadSessionWithOptions: async () => ({
+        configOptions: catalog("first").slice(0, 1),
+        configOptionsPresent: true,
+      }),
+    };
+    await connectAndLoadSession({
+      ...reconnect,
+      client: emptyLiveModelCatalog as never,
+      strictResume: true,
+      requestedModel: { id: "second-model" },
+    });
+    assert.deepEqual(calls, ["provider=second"]);
+    assert.equal(record.acpx?.current_model_id, "second-model");
+    calls.length = 0;
+
     const noModelMetadata: FakeClient = {
       ...client,
       loadSessionWithOptions: async () => ({}),
