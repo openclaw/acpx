@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import path from "node:path";
-import { Command, CommanderError } from "commander";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
 import {
   exitCodeForOutputErrorCode,
   normalizeOutputError,
@@ -213,6 +213,9 @@ function detectInitialCwd(argv: string[]): string {
 
 function detectMcpConfigPath(argv: string[], cwd: string): string | undefined {
   const value = lastTopLevelFlagValue(argv, "--mcp-config");
+  if (value === "") {
+    throw new InvalidArgumentError("MCP config path must not be empty");
+  }
   return value ? path.resolve(cwd, value) : undefined;
 }
 

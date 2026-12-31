@@ -77,7 +77,7 @@ CLI flags always override these values. For example, `--approve-all` wins over `
 Use `--mcp-config <path>` when MCP servers belong to a session or automation job rather than the
 working tree. The file must contain the same top-level `mcpServers` array shown above; it replaces
 the project/global `mcpServers` value for that invocation. Relative paths resolve from `--cwd`.
-An empty path, for example from an unset shell variable, is a usage error (exit `2`).
+An empty final value, for example from an unset shell variable, is a usage error (exit `2`).
 
 MCP `env` and `headers` entries use `{ "name": "…", "value": "…" }` pairs.
 Values are literal strings: empty strings and leading or trailing whitespace are

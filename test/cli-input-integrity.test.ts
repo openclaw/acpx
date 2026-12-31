@@ -263,6 +263,17 @@ test("an empty --mcp-config value is rejected instead of using the configured se
   });
 });
 
+test("--mcp-config keeps a final path after an empty one and a file named with a space", async () => {
+  await fixture(async (home, execute) => {
+    for (const name of ["job.json", " "]) {
+      await fs.writeFile(path.join(home, name), JSON.stringify({ mcpServers: [] }));
+      const result = await execute(["--mcp-config=", "--mcp-config", name, "exec", "echo hello"]);
+      assert.equal(result.code, 0, `${JSON.stringify(name)}: ${result.stderr}`);
+      assert.match(result.stdout, /hello/);
+    }
+  });
+});
+
 test("an empty --expect-record value is rejected instead of reported as a replaced session", async () => {
   await fixture(async (_home, execute) => {
     const created = await execute(["codex", "sessions", "new", "--name", "guarded"]);
