@@ -201,13 +201,16 @@ test("guarded preparation leaves submitted turns alone", { timeout: 10_000 }, as
   assert.equal(f.owners[0]?.closed, false);
   assert.equal(f.owners[0]?.cancellations, 0);
 
-  f.heldPrompt.resolve();
-  assert.equal((await active.result).status, "completed");
-  assert.equal((await queued.result).status, "completed");
-  await f.runtime.prepareFreshSessionIfIdle({
-    handle: f.handle,
-    expectedBackendSessionId: "native-1",
+  const retired = queued.result.then(async (result) => {
+    assert.equal(result.status, "completed");
+    await f.runtime.prepareFreshSessionIfIdle({
+      handle: f.handle,
+      expectedBackendSessionId: "native-1",
+    });
   });
+  f.heldPrompt.resolve();
+  await retired;
+  assert.equal((await active.result).status, "completed");
   assert.equal(f.owners[0]?.closed, true);
 });
 

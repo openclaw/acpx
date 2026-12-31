@@ -243,7 +243,6 @@ type RuntimeTurnTask = {
   promptStarted: Deferred<void>;
   sessionReady: Deferred<void>;
   state: RuntimeTurnTaskState;
-  settleResult: (next: AcpRuntimeTurnResult) => void;
   abortHandler: () => void;
 };
 
@@ -1343,26 +1342,16 @@ export class AcpRuntimeManager {
       throw error;
     }
     const queue = new AsyncEventQueue();
-    const result = createDeferred<AcpRuntimeTurnResult>();
     const promptStarted = createDeferred<void>();
     void promptStarted.promise.catch(() => {});
     const sessionReady = createDeferred<void>();
     void sessionReady.promise.catch(() => {});
-    let resultSettled = false;
     const state: RuntimeTurnTaskState = {
       pendingCancel: false,
       turnActive: true,
       activeController: null,
     };
     let streamClosed = false;
-
-    const settleResult = (next: AcpRuntimeTurnResult): void => {
-      if (resultSettled) {
-        return;
-      }
-      resultSettled = true;
-      result.resolve(next);
-    };
 
     const closeStream = (): void => {
       if (streamClosed) {
@@ -1391,27 +1380,18 @@ export class AcpRuntimeManager {
       input.signal.addEventListener("abort", abortHandler, { once: true });
     }
 
-    void this.queueSessionTask(
+    const task = { input, promptInput, queue, promptStarted, sessionReady, state, abortHandler };
+    const result = this.queueSessionTask(
       input.handle.acpxRecordId ?? input.handle.sessionKey,
-      async () =>
-        this.runRuntimeTurnTask({
-          input,
-          promptInput,
-          queue,
-          promptStarted,
-          sessionReady,
-          state,
-          settleResult,
-          abortHandler,
-        }),
+      () => this.runRuntimeTurnTask(task),
       requestCancel,
-    );
+    ).catch((error: unknown) => this.failRuntimeTurn(task, error));
 
     return {
       requestId: input.requestId,
       promptStarted: promptStarted.promise,
       events: queue.iterate(),
-      result: result.promise,
+      result,
       cancel: async () => {
         await requestCancel();
       },
@@ -1431,7 +1411,7 @@ export class AcpRuntimeManager {
     });
   }
 
-  private async runRuntimeTurnTask(task: RuntimeTurnTask): Promise<void> {
+  private async runRuntimeTurnTask(task: RuntimeTurnTask): Promise<AcpRuntimeTurnResult> {
     let turn: RunningRuntimeTurn | undefined;
     let terminalResult: AcpRuntimeTurnResult;
     try {
@@ -1478,10 +1458,9 @@ export class AcpRuntimeManager {
       ),
     );
     if (!finalization.ok) {
-      task.settleResult(this.failRuntimeTurn(task, finalization.error));
       throw finalization.error;
     }
-    task.settleResult(terminalResult);
+    return terminalResult;
   }
 
   private async settleSteeredPrompts(
