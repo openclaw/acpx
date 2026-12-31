@@ -170,6 +170,10 @@ A match includes `notice` and the half-open range `[start, end)` of the final
 segment in concatenated assistant output (UTF-16 offsets, before formatting,
 excluding thoughts and tool payloads). A new tool call starts a fresh segment.
 A tool update after nonblank output, conflicting message IDs, ambiguous text
-or a segment over 4,096 UTF-16 units rules out that segment. Neither usage
-updates nor message IDs split prose into a new candidate. These are framing
-hints only; a match never authorizes replay of an earlier tool call.
+or a segment over 4,096 UTF-16 units rules out that segment. A tool call does
+not split a reply: reusing an exact message ID from earlier nonblank output
+rules out a match even across several tools. The tracker keeps up to 4,096
+UTF-16 units of distinct IDs per turn and rejects candidates whose ID would
+exceed that budget. Without IDs, tool starts still delimit segments. Neither
+usage updates nor message IDs split prose into a new candidate. These are
+framing hints only; a match never authorizes replay of an earlier tool call.

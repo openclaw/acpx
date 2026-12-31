@@ -1321,6 +1321,70 @@ test("Antigravity tracker locates only the final assistant segment after tools w
   }
 });
 
+test("Antigravity tracker rejects a reply resumed after one or more tools", () => {
+  const prefix = output("Here is an example warning:\n", "m1");
+  const warning = "⚠ Individual quota reached. Resets in 53m20s.";
+  const secondTool = { ...startTool, toolCallId: "2" };
+  for (const events of [
+    [prefix, startTool, finishTool, output(warning, "m1")],
+    [output(" ", "m1"), output("Example:"), startTool, finishTool, output(warning, "m1")],
+    [prefix, startTool, finishTool, output("\n", "m1"), output(warning)],
+    [prefix, startTool, finishTool, output(warning.slice(0, 5)), output(warning.slice(5), "m1")],
+    [
+      prefix,
+      startTool,
+      finishTool,
+      output("Checking", "m2"),
+      secondTool,
+      { ...finishTool, toolCallId: "2" },
+      ...Array.from(warning, (char) => output(char, "m1")),
+    ],
+    [output("x".repeat(4097), "m1"), startTool, finishTool, output(warning, "m1")],
+    [output("other", "m2"), prefix, startTool, finishTool, output(warning, "m1")],
+  ]) {
+    const tracker = createAntigravityNoticeTracker();
+    events.forEach(tracker.observe);
+    assert.equal(tracker.finish(endTurn), undefined);
+  }
+});
+
+test("Antigravity tracker compares opaque IDs exactly and ignores blank pre-tool text", () => {
+  for (const [before, firstId, lastId] of [
+    ["Checking 🛠️", " m1 ", "m1"],
+    ["Checking 🛠️", undefined, undefined],
+    [" \n", "m1", "m1"],
+  ] as const) {
+    const tracker = createAntigravityNoticeTracker();
+    [output(before, firstId), startTool, finishTool, output(quotaWarning, lastId)].forEach(
+      tracker.observe,
+    );
+    assert.deepEqual(tracker.finish(endTurn), {
+      notice: { kind: "individual_quota", resetIn: "2h5m40s", resetInSeconds: 7540 },
+      start: before.length,
+      end: before.length + quotaWarning.length,
+    });
+  }
+});
+
+test("Antigravity tracker bounds opaque ID history without evicting earlier replies", () => {
+  for (const id of ["new", "m1", "x".repeat(4097)]) {
+    const tracker = createAntigravityNoticeTracker();
+    [
+      output("Example:", "m1"),
+      startTool,
+      output("Checking", "a".repeat(4094)),
+      { ...startTool, toolCallId: "2" },
+      output(quotaWarning, id),
+    ].forEach(tracker.observe);
+    assert.equal(tracker.finish(endTurn), undefined);
+  }
+  const tracker = createAntigravityNoticeTracker();
+  const id = "a".repeat(4096);
+  tracker.observe(output(quotaWarning.slice(0, 4), id));
+  tracker.observe(output(quotaWarning.slice(4), id));
+  assert.equal(tracker.finish(endTurn)?.end, quotaWarning.length);
+});
+
 test("Antigravity tracker does not carve standalone notices out of replies or mix messages", () => {
   for (const events of [
     [
