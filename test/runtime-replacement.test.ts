@@ -191,7 +191,11 @@ test("guarded preparation leaves submitted turns alone", { timeout: 10_000 }, as
   const queued = f.turn("queued");
 
   await assert.rejects(
-    f.runtime.prepareFreshSession({ handle: f.handle, expectedBackendSessionId: "native-1" }),
+    f.runtime.prepareFreshSessionIfIdle({ handle: f.handle, expectedBackendSessionId: "" }),
+    { code: "ACP_SESSION_INIT_FAILED", message: /expected native session ID is required/i },
+  );
+  await assert.rejects(
+    f.runtime.prepareFreshSessionIfIdle({ handle: f.handle, expectedBackendSessionId: "native-1" }),
     busy,
   );
   assert.equal(f.owners[0]?.closed, false);
@@ -208,13 +212,13 @@ test("guarded preparation targets only the expected native session", async (t) =
   const replacement = await f.runtime.ensureSession({ ...f.input, cwd: "/new" });
 
   await assert.rejects(
-    f.runtime.prepareFreshSession({ handle: previous, expectedBackendSessionId: "native-1" }),
+    f.runtime.prepareFreshSessionIfIdle({ handle: previous, expectedBackendSessionId: "native-1" }),
     { code: "ACP_SESSION_INIT_FAILED", message: /native session changed/i },
   );
   assert.equal(f.owners[1]?.closed, false);
   assert.equal((await f.store.load("session"))?.acpSessionId, "native-2");
 
-  await f.runtime.prepareFreshSession({
+  await f.runtime.prepareFreshSessionIfIdle({
     handle: replacement,
     expectedBackendSessionId: "native-2",
   });

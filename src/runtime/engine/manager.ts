@@ -2338,20 +2338,23 @@ export class AcpRuntimeManager {
     await controller?.requestCancelActivePrompt();
   }
 
-  async prepareFreshSession(
+  async prepareFreshSessionIfIdle(
     handle: AcpRuntimeHandle,
-    expectedBackendSessionId?: string,
+    expectedBackendSessionId: string,
   ): Promise<void> {
     this.assertOpen();
     const recordId = handle.acpxRecordId ?? handle.sessionKey;
-    if (expectedBackendSessionId !== undefined) {
-      this.assertRuntimeSessionIdle(recordId);
-      return await this.queueSessionTask(recordId, async () =>
-        this.withManagerLock(this.runtimeOperationLocks, recordId, async () =>
-          this.closeRuntimeSession(handle, "prepare-fresh", expectedBackendSessionId),
-        ),
-      );
-    }
+    this.assertRuntimeSessionIdle(recordId);
+    await this.queueSessionTask(recordId, async () =>
+      this.withManagerLock(this.runtimeOperationLocks, recordId, async () =>
+        this.closeRuntimeSession(handle, "prepare-fresh", expectedBackendSessionId),
+      ),
+    );
+  }
+
+  prepareFreshSession(handle: AcpRuntimeHandle): Promise<void> {
+    this.assertOpen();
+    const recordId = handle.acpxRecordId ?? handle.sessionKey;
     const cancelled = this.cancelSessionTasks(recordId);
     void cancelled.catch(() => {});
     return this.queueSessionTask(recordId, async () => {
