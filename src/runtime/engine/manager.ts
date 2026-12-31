@@ -2386,16 +2386,7 @@ export class AcpRuntimeManager {
   ): Promise<void> {
     const recordId = handle.acpxRecordId ?? handle.sessionKey;
     await this.retrySessionCleanup(recordId);
-    const record = await this.resolveRuntimeRecordForClose(recordId);
-    if (
-      expectedBackendSessionId !== undefined &&
-      record.acpSessionId !== expectedBackendSessionId
-    ) {
-      throw new AcpRuntimeError(
-        "ACP_SESSION_INIT_FAILED",
-        `Native session changed for ${recordId}. Read the current session before retrying.`,
-      );
-    }
+    const record = await this.resolveRuntimeRecordForClose(recordId, expectedBackendSessionId);
     this.markActiveRuntimeRecordClosing(record);
     if (intent !== "prepare-fresh") {
       await this.cancelSessionTasks(recordId);
@@ -2425,12 +2416,25 @@ export class AcpRuntimeManager {
     await this.options.sessionStore.save(record);
   }
 
-  private async resolveRuntimeRecordForClose(recordId: string): Promise<SessionRecord> {
+  private async resolveRuntimeRecordForClose(
+    recordId: string,
+    expectedBackendSessionId?: string,
+  ): Promise<SessionRecord> {
     const retainedOwner = this.retainedSessionOwners.get(recordId);
     if (retainedOwner) {
       await this.flushSessionOwner(retainedOwner);
     }
-    return retainedOwner?.projection?.record ?? (await this.requireRecord(recordId));
+    const record = retainedOwner?.projection?.record ?? (await this.requireRecord(recordId));
+    if (
+      expectedBackendSessionId !== undefined &&
+      record.acpSessionId !== expectedBackendSessionId
+    ) {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        `Native session changed for ${recordId}. Read the current session before retrying.`,
+      );
+    }
+    return record;
   }
 
   private markActiveRuntimeRecordClosing(record: SessionRecord): void {
