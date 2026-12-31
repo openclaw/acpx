@@ -184,6 +184,58 @@ for (const replacement of [
   );
 }
 
+test("guarded preparation leaves submitted turns alone", { timeout: 10_000 }, async (t) => {
+  const f = await fixture(t);
+  const active = f.turn("hold");
+  await active.promptStarted;
+  const queued = f.turn("queued");
+
+  await assert.rejects(
+    f.runtime.prepareFreshSessionIfIdle({ handle: f.handle, expectedBackendSessionId: "" }),
+    { code: "ACP_SESSION_INIT_FAILED", message: /expected native session ID is required/i },
+  );
+  await assert.rejects(
+    f.runtime.prepareFreshSessionIfIdle({ handle: f.handle, expectedBackendSessionId: "native-1" }),
+    busy,
+  );
+  assert.equal(f.owners[0]?.closed, false);
+  assert.equal(f.owners[0]?.cancellations, 0);
+
+  const retired = queued.result.then(async (result) => {
+    assert.equal(result.status, "completed");
+    await f.runtime.prepareFreshSessionIfIdle({
+      handle: f.handle,
+      expectedBackendSessionId: "native-1",
+    });
+  });
+  f.heldPrompt.resolve();
+  await retired;
+  assert.equal((await active.result).status, "completed");
+  assert.equal(f.owners[0]?.closed, true);
+});
+
+test("guarded preparation targets only the expected native session", async (t) => {
+  const f = await fixture(t);
+  const previous = f.handle;
+  const replacement = await f.runtime.ensureSession({ ...f.input, cwd: "/new" });
+
+  await assert.rejects(
+    f.runtime.prepareFreshSessionIfIdle({ handle: previous, expectedBackendSessionId: "native-1" }),
+    { code: "ACP_SESSION_INIT_FAILED", message: /native session changed/i },
+  );
+  assert.equal(f.owners[1]?.closed, false);
+  assert.equal((await f.store.load("session"))?.acpSessionId, "native-2");
+
+  await f.runtime.prepareFreshSessionIfIdle({
+    handle: replacement,
+    expectedBackendSessionId: "native-2",
+  });
+  assert.equal(f.owners[1]?.closed, true);
+  assert.equal((await f.store.load("session"))?.acpx?.reset_on_next_ensure, true);
+  const next = await f.runtime.ensureSession({ ...f.input, cwd: "/new" });
+  assert.equal(next.backendSessionId, "native-3");
+});
+
 test(
   "compatible active ensure does not save an obsolete conversation snapshot",
   { timeout: 10000 },

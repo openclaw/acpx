@@ -512,6 +512,14 @@ export interface AcpRuntime {
   cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void>;
   /** Locally closes the session and persists fresh creation on the next ensure without resumeSessionId. */
   prepareFreshSession?(input: { handle: AcpRuntimeHandle }): Promise<void>;
+  /**
+   * Prepares a fresh session only when the supplied native ID is current and work has finished.
+   * Rejects without cancelling queued or active turns.
+   */
+  prepareFreshSessionIfIdle?(input: {
+    handle: AcpRuntimeHandle;
+    expectedBackendSessionId: string;
+  }): Promise<void>;
   close(input: {
     handle: AcpRuntimeHandle;
     reason: string;

@@ -397,6 +397,20 @@ export class AcpxRuntime implements AcpxRuntimeLike {
     await manager.prepareFreshSession(handle);
   }
 
+  async prepareFreshSessionIfIdle(
+    input: Parameters<NonNullable<AcpRuntime["prepareFreshSessionIfIdle"]>>[0],
+  ): Promise<void> {
+    if (typeof input.expectedBackendSessionId !== "string" || !input.expectedBackendSessionId) {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        "Expected native session ID is required.",
+      );
+    }
+    const { handle } = this.resolveManagerHandle(input.handle);
+    const manager = await this.getManager();
+    await manager.prepareFreshSessionIfIdle(handle, input.expectedBackendSessionId);
+  }
+
   async close(input: {
     handle: AcpRuntimeHandle;
     reason: string;
