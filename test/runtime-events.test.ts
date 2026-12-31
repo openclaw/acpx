@@ -31,10 +31,13 @@ test("recognizeAntigravityNotice reports verification, exhausted attempts and ma
     recognizeAntigravityNotice("\n⚠ Verification Required\n<!-- GOAL_COMPLETE -->\n", endTurn),
     { kind: "verification_required" },
   );
-  assert.deepEqual(recognizeAntigravityNotice(generationWarning.replace("\n", "\r\n"), endTurn), {
-    kind: "generation_exhausted",
-    attempts: 4,
-  });
+  assert.deepEqual(
+    recognizeAntigravityNotice(generationWarning.replaceAll("\n", "\r\n"), endTurn),
+    {
+      kind: "generation_exhausted",
+      attempts: 4,
+    },
+  );
   assert.deepEqual(recognizeAntigravityNotice("⚠ RESOURCE_EXHAUSTED (code 429): quota", endTurn), {
     kind: "backend_error",
     code: "RESOURCE_EXHAUSTED",
