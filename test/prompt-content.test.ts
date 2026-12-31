@@ -119,6 +119,22 @@ test("parsePromptSource keeps non-JSON bracket text as plain text", () => {
   );
 });
 
+test("parsePromptSource explains how to send JSON without content blocks as text", () => {
+  for (const source of [
+    '[{"number":12,"title":"Login fails"}]',
+    '["a", 1]',
+    '[{"mimeType":"image/png","data":"aW1hZ2U="}]',
+  ]) {
+    assert.throws(() => parsePromptSource(source), {
+      name: "PromptInputValidationError",
+      message: /^prompt\[0\] .*jq -Rs/,
+    });
+  }
+  assert.throws(() => parsePromptSource('[{"type":"text"}]'), {
+    message: /^(?!.*jq -Rs)/,
+  });
+});
+
 test("parsePromptSource accepts resource and resource_link blocks", () => {
   const prompt = parsePromptSource(
     JSON.stringify([

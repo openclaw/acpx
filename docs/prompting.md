@@ -41,6 +41,13 @@ agent's `embeddedContext` capability. Empty strings are valid names and payloads
 
 The `--file -` form is particularly handy for piping a long prompt from another tool while still tacking on a short instruction at the end.
 
+A JSON array from a file or stdin is always read as ACP content blocks. To send the output of another tool as text, wrap it in a text block first:
+
+```bash
+gh issue list --json number,title | jq -Rs '[{type:"text",text:.}]' \
+  | acpx codex exec --file - 'group these'
+```
+
 ## Persistent vs. one-shot
 
 | Command  | Reuses saved session?  | Writes saved session? | Queue-aware? |

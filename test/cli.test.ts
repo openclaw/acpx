@@ -3629,6 +3629,20 @@ test("exec accepts structured ACP prompt blocks from stdin", async () => {
   });
 });
 
+test("exec explains how to send a piped JSON array as text", async () => {
+  await withTempHome(async (homeDir) => {
+    const result = await runCli(
+      ["--agent", MOCK_AGENT_COMMAND, "exec", "--file", "-", "group these"],
+      homeDir,
+      { stdin: '[{"number":12,"title":"Login fails"}]\n' },
+    );
+
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /prompt\[0\] must be an ACP content block object/);
+    assert.match(result.stderr, /jq -Rs '\[\{type:"text",text:\.\}\]'/);
+  });
+});
+
 test("prompt preserves structured ACP prompt blocks through the queue owner", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = path.join(homeDir, "workspace");
