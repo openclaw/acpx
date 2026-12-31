@@ -261,8 +261,19 @@ type RunningRuntimeTurn = {
   updateSessionId: string | undefined;
   acceptingSteers: boolean;
   steeredPrompts: Set<Promise<unknown>>;
-  lastPromptResult?: RuntimePromptResult;
+  promptsSent: number;
+  lastPromptResult?: { order: number; result: RuntimePromptResult };
 };
+
+function recordPromptResult(
+  turn: RunningRuntimeTurn,
+  order: number,
+  result: RuntimePromptResult,
+): void {
+  if (!turn.lastPromptResult || order >= turn.lastPromptResult.order) {
+    turn.lastPromptResult = { order, result };
+  }
+}
 
 type RuntimeSessionProjection = {
   record: SessionRecord;
@@ -1467,12 +1478,12 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn,
     response: RuntimePromptResult,
   ): Promise<RuntimePromptResult> {
-    turn.lastPromptResult = response;
+    recordPromptResult(turn, 0, response);
     while (turn.steeredPrompts.size > 0) {
       await Promise.all(turn.steeredPrompts);
     }
     turn.acceptingSteers = false;
-    return turn.lastPromptResult;
+    return turn.lastPromptResult?.result ?? response;
   }
 
   private releaseAfterSteeredPrompts(turn: RunningRuntimeTurn): Promise<void> | undefined {
@@ -1529,6 +1540,8 @@ export class AcpRuntimeManager {
     const written = createDeferred<void>();
     let delivered = false;
     let promptMessageId: string | undefined;
+    turn.promptsSent += 1;
+    const order = turn.promptsSent;
     const steered = runPromptTurn({
       client: turn.client,
       sessionId: turn.activeSessionId,
@@ -1550,7 +1563,7 @@ export class AcpRuntimeManager {
       steer: true,
       releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn),
     }).then((result) => {
-      turn.lastPromptResult = result;
+      recordPromptResult(turn, order, result);
       return result;
     });
     // A steer the agent never received fails only steerTurn, not the active turn.
@@ -1724,6 +1737,7 @@ export class AcpRuntimeManager {
       updateSessionId: record.acpSessionId,
       acceptingSteers: true,
       steeredPrompts: new Set(),
+      promptsSent: 0,
     };
     return turn;
   }
