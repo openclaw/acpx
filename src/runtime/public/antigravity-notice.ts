@@ -11,7 +11,7 @@ const QUOTA =
 const EXHAUSTED =
   /^agent executor error: generating and executing: A response attempt was discarded due to a generation error\nOutput retries exhausted after ([1-9]\d{0,3}) attempts$/;
 const TRANSPORT =
-  /^agent executor error: generating and executing: transport error \([A-Za-z]+, HTTP ([45]\d\d)\): [^\n]+: ([A-Z][A-Z_]* \(code \1\): .+)$/;
+  /^agent executor error: generating and executing: transport error \([A-Za-z]+, HTTP ([45]\d\d)\): (.+)$/;
 const BACKEND = /^([A-Z][A-Z_]*) \(code ([45]\d\d)\): (\S.*)$/;
 
 function quotaNotice(match: RegExpExecArray): AntigravityNotice {
@@ -58,9 +58,18 @@ export function recognizeAntigravityNotice(
   return backendNotice(body);
 }
 
+function wrappedDiagnostic(payload: string) {
+  const start = payload.search(/\b[A-Z][A-Z_]* \(code /);
+  if (start <= 2 || !payload.startsWith(": ", start - 2)) {
+    return undefined;
+  }
+  return BACKEND.exec(payload.slice(start));
+}
+
 function backendNotice(body: string): AntigravityNotice | undefined {
-  const backend = BACKEND.exec(TRANSPORT.exec(body)?.[2] ?? body);
-  if (!backend) {
+  const transport = TRANSPORT.exec(body);
+  const backend = transport ? wrappedDiagnostic(transport[2]) : BACKEND.exec(body);
+  if (!backend || (transport && transport[1] !== backend[2])) {
     return undefined;
   }
   return {

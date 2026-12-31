@@ -58,6 +58,37 @@ test("recognizeAntigravityNotice reports verification, exhausted attempts and ma
   );
 });
 
+const transportHeader =
+  "⚠ agent executor error: generating and executing: transport error (InvalidArgument, HTTP 400): ";
+const wrappedError = `${transportHeader}Bad request: `;
+
+test("recognizeAntigravityNotice preserves the primary diagnostic and its entire nested message", () => {
+  for (const nestedStatus of [400, 503]) {
+    const message = `validation failed: FAILED_PRECONDITION (code ${nestedStatus}): missing field`;
+    const notice = `${wrappedError}INVALID_ARGUMENT (code 400): ${message}`;
+    assert.deepEqual(recognizeAntigravityNotice(notice, endTurn), {
+      kind: "backend_error",
+      code: "INVALID_ARGUMENT",
+      status: 400,
+      message,
+    });
+  }
+});
+
+test("recognizeAntigravityNotice never accepts a matching nested status in place of the primary", () => {
+  for (const primaryStatus of [503, 200]) {
+    const notice = `${wrappedError}UNAVAILABLE (code ${primaryStatus}): validation failed: FAILED_PRECONDITION (code 400): missing field`;
+    assert.equal(recognizeAntigravityNotice(notice, endTurn), undefined);
+  }
+});
+
+test("recognizeAntigravityNotice rejects malformed wrappers instead of reporting a nested error", () => {
+  for (const summary of ["", "Bad request. ", "Bad request: detail. "]) {
+    const notice = `${transportHeader}${summary}UNAVAILABLE (code 503): validation failed: FAILED_PRECONDITION (code 400): missing field`;
+    assert.equal(recognizeAntigravityNotice(notice, endTurn), undefined);
+  }
+});
+
 test("recognizeAntigravityNotice rejects quotes, prose, malformed notices and non-normal stops", () => {
   for (const text of [
     `For example:\n${quotaWarning}`,
