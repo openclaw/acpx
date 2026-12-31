@@ -103,6 +103,7 @@ export type SessionsImportFlags = {
 
 export type StatusFlags = {
   session?: string;
+  all?: boolean;
 };
 
 type SessionSelectionFlags = {
