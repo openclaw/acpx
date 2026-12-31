@@ -640,10 +640,15 @@ function formatLocation(location: ToolCallLocation): string | undefined {
   return `${path}${line}`;
 }
 
+function countLines(text: string): number {
+  const lines = text.split("\n");
+  return lines.at(-1) === "" ? lines.length - 1 : lines.length;
+}
+
 function summarizeDiff(path: string, oldText: string | null | undefined, newText: string): string {
-  const oldLines = oldText ? oldText.split("\n").length : 0;
-  const newLines = newText.split("\n").length;
-  const delta = newLines - oldLines;
+  const delta = oldText
+    ? newText.split("\n").length - oldText.split("\n").length
+    : countLines(newText);
 
   if (delta === 0) {
     return `diff ${path} (line count unchanged)`;
