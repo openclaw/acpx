@@ -204,6 +204,11 @@ test("guarded preparation leaves submitted turns alone", { timeout: 10_000 }, as
   f.heldPrompt.resolve();
   assert.equal((await active.result).status, "completed");
   assert.equal((await queued.result).status, "completed");
+  await f.runtime.prepareFreshSessionIfIdle({
+    handle: f.handle,
+    expectedBackendSessionId: "native-1",
+  });
+  assert.equal(f.owners[0]?.closed, true);
 });
 
 test("guarded preparation targets only the expected native session", async (t) => {
