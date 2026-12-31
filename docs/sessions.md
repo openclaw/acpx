@@ -110,7 +110,7 @@ Explicitly resuming a saved local ID for the same agent command retires its curr
 
 ## Soft-close
 
-`sessions close` does not delete anything. It marks the record `closed: true` with `closedAt`, asks any active queue owner to send ACP `session/close`, and tears down adapter processes.
+`sessions close` does not delete anything. It marks the record `closed: true` with `closedAt`, asks any active queue owner to send ACP `session/close`, and tears down adapter processes. An agent that supports `session/close` has 10 seconds to answer before it is stopped.
 
 Closing during a turn preserves its final cancellation output, usage and configuration updates in the closed record and history.
 

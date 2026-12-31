@@ -39,6 +39,8 @@ import {
 } from "./prompt-runner.js";
 import { splitWindowsProcessCommandLine } from "./windows-process-command.js";
 
+const SESSION_CLOSE_DEADLINE_MS = 10_000;
+
 export async function cancelSessionPrompt(
   options: SessionCancelOptions,
 ): Promise<SessionCancelResult> {
@@ -317,6 +319,7 @@ export async function closeSession(sessionId: string): Promise<SessionRecord> {
   let selectedOwner: QueueOwnerRecord | undefined;
   await tryCloseSessionOnRunningOwner({
     sessionId: record.acpxRecordId,
+    timeoutMs: SESSION_CLOSE_DEADLINE_MS,
     onOwnerSelected: (owner) => {
       selectedOwner = owner;
     },
