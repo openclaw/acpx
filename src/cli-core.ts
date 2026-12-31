@@ -213,9 +213,6 @@ function detectInitialCwd(argv: string[]): string {
 
 function detectMcpConfigPath(argv: string[], cwd: string): string | undefined {
   const value = lastTopLevelFlagValue(argv, "--mcp-config");
-  if (value === "") {
-    throw new InvalidArgumentError("MCP config path must not be empty");
-  }
   return value ? path.resolve(cwd, value) : undefined;
 }
 
@@ -592,6 +589,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       ),
       suppressReads: requestedOutputPolicy.suppressReads,
     };
+    if (lastTopLevelFlagValue(rawArgs, "--mcp-config") === "") {
+      throw new InvalidArgumentError("MCP config path must not be empty");
+    }
     const program = createProgram(requestedOutputPolicy);
 
     addGlobalFlags(program);
