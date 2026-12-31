@@ -391,10 +391,12 @@ export class AcpxRuntime implements AcpxRuntimeLike {
     await manager.cancel(handle);
   }
 
-  async prepareFreshSession(input: { handle: AcpRuntimeHandle }): Promise<void> {
+  async prepareFreshSession(
+    input: Parameters<NonNullable<AcpRuntime["prepareFreshSession"]>>[0],
+  ): Promise<void> {
     const { handle } = this.resolveManagerHandle(input.handle);
     const manager = await this.getManager();
-    await manager.prepareFreshSession(handle);
+    await manager.prepareFreshSession(handle, input.expectedBackendSessionId);
   }
 
   async close(input: {

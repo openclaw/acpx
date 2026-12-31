@@ -8,6 +8,7 @@ Repo: https://github.com/openclaw/acpx
 
 ### Changes
 
+- Embedded hosts can prepare a fresh session only when the expected native session is still current and has no unfinished work.
 - Launch Auggie, CodeBuddy, and Crush by name from ACPX.
 - Launch Cline and Oh My Pi by name with `acpx cline` and `acpx omp`.
 - Launch Amp, IBM Bob, Deep Agents Code, and GitLab Duo by name.

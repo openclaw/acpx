@@ -2338,9 +2338,20 @@ export class AcpRuntimeManager {
     await controller?.requestCancelActivePrompt();
   }
 
-  prepareFreshSession(handle: AcpRuntimeHandle): Promise<void> {
+  async prepareFreshSession(
+    handle: AcpRuntimeHandle,
+    expectedBackendSessionId?: string,
+  ): Promise<void> {
     this.assertOpen();
     const recordId = handle.acpxRecordId ?? handle.sessionKey;
+    if (expectedBackendSessionId !== undefined) {
+      this.assertRuntimeSessionIdle(recordId);
+      return await this.queueSessionTask(recordId, async () =>
+        this.withManagerLock(this.runtimeOperationLocks, recordId, async () =>
+          this.closeRuntimeSession(handle, "prepare-fresh", expectedBackendSessionId),
+        ),
+      );
+    }
     const cancelled = this.cancelSessionTasks(recordId);
     void cancelled.catch(() => {});
     return this.queueSessionTask(recordId, async () => {
@@ -2371,10 +2382,17 @@ export class AcpRuntimeManager {
   private async closeRuntimeSession(
     handle: AcpRuntimeHandle,
     intent: "release" | "prepare-fresh" | "discard",
+    expectedBackendSessionId?: string,
   ): Promise<void> {
     const recordId = handle.acpxRecordId ?? handle.sessionKey;
     await this.retrySessionCleanup(recordId);
     const record = await this.resolveRuntimeRecordForClose(recordId);
+    if (expectedBackendSessionId !== undefined && record.acpSessionId !== expectedBackendSessionId) {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        `Native session changed for ${recordId}. Read the current session before retrying.`,
+      );
+    }
     this.markActiveRuntimeRecordClosing(record);
     if (intent !== "prepare-fresh") {
       await this.cancelSessionTasks(recordId);
