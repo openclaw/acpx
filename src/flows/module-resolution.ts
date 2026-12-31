@@ -1,4 +1,4 @@
-import Module, { register } from "node:module";
+import Module, * as nodeModule from "node:module";
 import { fileURLToPath } from "node:url";
 
 type ResolveFilename = (
@@ -24,7 +24,22 @@ export function installFlowRuntimeResolution(runtimeUrl: string): void {
       return nextResolve(specifier === "acpx/flows" ? runtimeUrl : specifier, context);
     }
   `;
-  register(`data:text/javascript,${encodeURIComponent(hook)}`, { data: { runtimeUrl } });
+  // Node 26 warns that module.register() is deprecated (DEP0205). Keep it: with only sync hooks,
+  // tsx 4.23 fails to load CommonJS .ts helpers from .mts flows. Drop only that one warning.
+  const warnings: { emitWarning(this: void, ...args: unknown[]): void } = process;
+  const { emitWarning } = warnings;
+  warnings.emitWarning = (...args) => {
+    if (args[2] !== "DEP0205") {
+      Reflect.apply(emitWarning, process, args);
+    }
+  };
+  try {
+    nodeModule.register(`data:text/javascript,${encodeURIComponent(hook)}`, {
+      data: { runtimeUrl },
+    });
+  } finally {
+    warnings.emitWarning = emitWarning;
+  }
   // Node 22.13 supports ESM hooks but predates synchronous CommonJS hooks.
   const resolve = moduleResolver[resolveFilenameKey];
   const runtimePath = fileURLToPath(runtimeUrl);

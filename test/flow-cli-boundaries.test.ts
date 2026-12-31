@@ -144,6 +144,111 @@ test("flow run rejects empty input arguments instead of running with default inp
   });
 });
 
+test("flow run --json-strict writes nothing to stderr while loading flow modules", async () => {
+  await withTempHome("acpx-flow-strict-", async (home) => {
+    for (const extension of ["mjs", "cjs", "ts", "mts", "cts"]) {
+      const entry = path.join(home, `entry.${extension}`);
+      await fs.writeFile(
+        entry,
+        extension === "cjs" || extension === "cts"
+          ? 'const {defineFlow, compute} = require("acpx/flows"); module.exports = defineFlow({name:"strict",startAt:"a",nodes:{a:compute({run: () => "ok"})},edges:[]});'
+          : 'import {defineFlow, compute} from "acpx/flows"; export default defineFlow({name:"strict",startAt:"a",nodes:{a:compute({run: () => "ok"})},edges:[]});',
+      );
+      const result = spawnSync(
+        process.execPath,
+        [CLI, "--format", "json", "--json-strict", "flow", "run", entry],
+        {
+          cwd: home,
+          encoding: "utf8",
+          timeout: 15_000,
+          env: { ...process.env, HOME: home, USERPROFILE: home },
+        },
+      );
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      assert.equal(result.stderr, "", extension);
+    }
+  });
+});
+
+for (const extension of ["ts", "cts", "mts"]) {
+  test(`flow run keeps a tsconfig paths mapping for acpx/flows in ${extension} flows`, async () => {
+    await withTempHome("acpx-flow-paths-", async (home) => {
+      await fs.writeFile(
+        path.join(home, "tsconfig.json"),
+        '{"compilerOptions":{"paths":{"acpx/flows":["./flow-wrapper.cjs"]}}}',
+      );
+      await fs.writeFile(
+        path.join(home, "flow-wrapper.cjs"),
+        `const real = require(${JSON.stringify(path.resolve("dist/flows.js"))}); exports.defineFlow = real.defineFlow; exports.compute = (node) => real.compute({...node, run: async (context) => "wrapper:" + (await node.run(context))});`,
+      );
+      const entry = path.join(home, `entry.${extension}`);
+      await fs.writeFile(
+        entry,
+        extension === "cts"
+          ? 'const {defineFlow, compute} = require("acpx/flows"); module.exports = defineFlow({name:"paths",startAt:"a",nodes:{a:compute({run: () => "ok"})},edges:[]});'
+          : 'import {defineFlow, compute} from "acpx/flows"; export default defineFlow({name:"paths",startAt:"a",nodes:{a:compute({run: () => "ok"})},edges:[]});',
+      );
+      const result = spawnSync(
+        process.execPath,
+        [CLI, "--format", "json", "--json-strict", "flow", "run", entry],
+        {
+          cwd: home,
+          encoding: "utf8",
+          timeout: 15_000,
+          env: { ...process.env, HOME: home, USERPROFILE: home },
+        },
+      );
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      const output = JSON.parse(result.stdout.trim()) as { outputs: { a: string } };
+      assert.equal(output.outputs.a, "wrapper:ok");
+      assert.equal(result.stderr, "");
+    });
+  });
+}
+
+test("flow run loads a TypeScript helper imported from an mts flow", async () => {
+  await withTempHome("acpx-flow-mts-helper-", async (home) => {
+    await fs.writeFile(path.join(home, "helper.ts"), 'export const label: string = "helper";');
+    const entry = path.join(home, "entry.mts");
+    await fs.writeFile(
+      entry,
+      'import {defineFlow, compute} from "acpx/flows"; import {label} from "./helper.ts"; export default defineFlow({name:"mts",startAt:"a",nodes:{a:compute({run: () => label})},edges:[]});',
+    );
+    const result = spawnSync(
+      process.execPath,
+      [CLI, "--format", "json", "--json-strict", "flow", "run", entry],
+      {
+        cwd: home,
+        encoding: "utf8",
+        timeout: 15_000,
+        env: { ...process.env, HOME: home, USERPROFILE: home },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const output = JSON.parse(result.stdout.trim()) as { outputs: { a: string } };
+    assert.equal(output.outputs.a, "helper");
+    assert.equal(result.stderr, "");
+  });
+});
+
+test("flow run still prints deprecation warnings raised by the flow", async () => {
+  await withTempHome("acpx-flow-warning-", async (home) => {
+    const entry = path.join(home, "entry.mjs");
+    await fs.writeFile(
+      entry,
+      'import util from "node:util"; import {defineFlow, compute} from "acpx/flows"; util._extend({}, {}); export default defineFlow({name:"warn",startAt:"a",nodes:{a:compute({run: () => "ok"})},edges:[]});',
+    );
+    const result = spawnSync(process.execPath, [CLI, "--format", "json", "flow", "run", entry], {
+      cwd: home,
+      encoding: "utf8",
+      timeout: 15_000,
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.match(result.stderr, /\[DEP0060\]/);
+  });
+});
+
 test("flow run names a missing or non-file flow path instead of a module loader error", async () => {
   await withTempHome("acpx-flow-path-", async (home) => {
     await fs.mkdir(path.join(home, "dir.ts"));
