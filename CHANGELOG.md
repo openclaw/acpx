@@ -16,6 +16,7 @@ Repo: https://github.com/openclaw/acpx
 - Launch BLACKBOX AI, Command Code, Empryo, gptme, and Hermes Agent by name.
 - Select the JavaScript Deep Agents adapter and the npm Kimi Code CLI by name.
 - Launch Autohand Code, Cortex Code, Corust Agent, Crow CLI, Harn, Kimchi, Muse Code, Stakpak, and VT Code by name. If a new built-in shares the command of a profile that sets its own environment, configure the built-in with the same command and environment to keep using existing sessions.
+- Embedded hosts can recognize standalone Antigravity notices and read quota reset times without changing the turn result. Thanks @vincentkoc.
 
 ### Fixes
 

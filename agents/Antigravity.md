@@ -124,3 +124,28 @@ boundary. Open permission and question requests stay open, and the turn settles
 after the last prompt. Antigravity reports usage on the last prompt's response.
 The CLI `steer` command requires `_session/steering`. Without it, the command
 exits with `ACP_STEERING_UNSUPPORTED` and leaves the running turn intact.
+
+## Terminal notices
+
+Antigravity can end a turn normally after sending a warning as assistant text.
+For a known Antigravity session, an embedding host can opt in to checking the
+**entire final assistant segment** after draining the turn. A segment starts at
+turn start or after tool activity. Keep all its output chunks together; do not
+pass a selected line or a suffix of a reply.
+
+```ts
+import { recognizeAntigravityNotice } from "acpx/runtime";
+
+const notice = recognizeAntigravityNotice(finalSegment, await turn.result);
+if (notice?.kind === "individual_quota") {
+  console.log(notice.resetIn, notice.resetInSeconds); // e.g. "2h5m40s", 7540
+}
+```
+
+Only a completed `end_turn` and a standalone warning match. Both reset fields
+are absent without a countdown. Other matches are `verification_required`,
+`generation_exhausted` (attempts) and `backend_error` (code, status, message).
+An optional final `<!-- GOAL_COMPLETE -->` line does not change the match.
+Unrecognized text returns `undefined`. A model can repeat an exact warning:
+this is a text hint, not an authenticated provider error. Prefer structured
+failures. The helper never changes output, turn status or retry behavior.
