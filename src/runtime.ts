@@ -43,6 +43,10 @@ export {
   recognizeAntigravityNotice,
   type AntigravityNotice,
 } from "./runtime/public/antigravity-notice.js";
+export {
+  createAntigravityNoticeTracker,
+  type AntigravityNoticeMatch,
+} from "./runtime/public/antigravity-notice-stream.js";
 export { AcpRuntimeError, isAcpRuntimeError } from "./runtime/public/errors.js";
 export type { AcpRuntimeErrorCode } from "./runtime/public/errors.js";
 export {

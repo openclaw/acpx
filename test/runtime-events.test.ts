@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recognizeAntigravityNotice } from "../src/runtime.js";
+import { createAntigravityNoticeTracker, recognizeAntigravityNotice } from "../src/runtime.js";
 import { runtimeEventFromMessage } from "../src/runtime/public/events.js";
 
 const endTurn = { status: "completed", stopReason: "end_turn" } as const;
@@ -1271,5 +1271,99 @@ test("tool_call ids keep their exact wire text", () => {
       assert.ok(event?.type === "tool_call");
       assert.equal("toolCallId" in event, false);
     }
+  }
+});
+
+function output(text: string, messageId?: string) {
+  const event = eventFromSessionUpdate({
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "text", text },
+    messageId,
+  });
+  assert.ok(event);
+  return event;
+}
+
+const startTool = { type: "tool_call", tag: "tool_call", text: "read", toolCallId: "1" } as const;
+const finishTool = {
+  ...startTool,
+  tag: "tool_call_update",
+  status: "completed",
+  rawOutput: quotaWarning,
+} as const;
+
+test("Antigravity tracker locates only the final assistant segment after tools without altering events", () => {
+  const before = "Checking 🛠️\n";
+  const final = `\n${quotaWarning}\r\n`;
+  for (const id of ["m2", undefined]) {
+    const tracker = createAntigravityNoticeTracker();
+    const events = [
+      output(before, "m1"),
+      startTool,
+      finishTool,
+      {
+        type: "text_delta",
+        stream: "thought",
+        tag: "agent_thought_chunk",
+        text: quotaWarning,
+      } as const,
+      ...Array.from(final, (char) => output(char, id)),
+      { type: "status", tag: "usage_update", text: "usage" } as const,
+    ];
+    const original = structuredClone(events);
+    events.forEach(tracker.observe);
+    assert.deepEqual(tracker.finish(endTurn), {
+      notice: { kind: "individual_quota", resetIn: "2h5m40s", resetInSeconds: 7540 },
+      start: before.length,
+      end: before.length + final.length,
+    });
+    assert.deepEqual(events, original);
+  }
+});
+
+test("Antigravity tracker does not carve standalone notices out of replies or mix messages", () => {
+  for (const events of [
+    [
+      output("Example:\n", "a"),
+      { type: "status", tag: "usage_update", text: "usage" } as const,
+      output(quotaWarning, "b"),
+    ],
+    [output("⚠ ", "a"), output(quotaWarning.slice(2), "b")],
+    [output("```\n"), output(quotaWarning), output("\n```")],
+    [output(quotaWarning), startTool, finishTool],
+    [output(quotaWarning), finishTool],
+    [startTool, finishTool, output("Here is the warning:\n"), output(quotaWarning)],
+    [output("\n".repeat(4096)), output(quotaWarning)],
+    [{ type: "text_delta", text: "Example:\n" } as const, output(quotaWarning)],
+    [output("Not a notice")],
+    [{ type: "text_delta", stream: "output", text: quotaWarning } as const],
+    [{ type: "text_delta", stream: "thought", text: quotaWarning } as const],
+  ]) {
+    const tracker = createAntigravityNoticeTracker();
+    events.forEach(tracker.observe);
+    assert.equal(tracker.finish(endTurn), undefined);
+  }
+});
+
+test("Antigravity tracker recognizes an unbroken message without tools and ignores usage boundaries", () => {
+  const tracker = createAntigravityNoticeTracker();
+  tracker.observe(output(generationWarning.slice(0, 20)));
+  tracker.observe({ type: "status", tag: "usage_update", text: "usage" });
+  tracker.observe(output(generationWarning.slice(20)));
+  assert.deepEqual(tracker.finish(endTurn), {
+    notice: { kind: "generation_exhausted", attempts: 4 },
+    start: 0,
+    end: generationWarning.length,
+  });
+});
+
+test("Antigravity tracker keeps native errors and cancelled turns authoritative", () => {
+  for (const result of [
+    { status: "failed", error: { message: "native" } },
+    { status: "cancelled" },
+  ] as const) {
+    const tracker = createAntigravityNoticeTracker();
+    tracker.observe(output(quotaWarning));
+    assert.equal(tracker.finish(result), undefined);
   }
 });

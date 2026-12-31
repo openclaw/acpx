@@ -149,3 +149,27 @@ An optional final `<!-- GOAL_COMPLETE -->` line does not change the match.
 Unrecognized text returns `undefined`. A model can repeat an exact warning:
 this is a text hint, not an authenticated provider error. Prefer structured
 failures. The helper never changes output, turn status or retry behavior.
+
+### Streamed output
+
+With `startTurn`, use one tracker per known Antigravity turn. Feed every event
+in order, without filtering out tool events. Keep normal event handling intact.
+
+```ts
+import { createAntigravityNoticeTracker } from "acpx/runtime";
+
+const tracker = createAntigravityNoticeTracker();
+for await (const event of turn.events) {
+  tracker.observe(event);
+  handleEvent(event);
+}
+const match = tracker.finish(await turn.result);
+```
+
+A match includes `notice` and the half-open range `[start, end)` of the final
+segment in concatenated assistant output (UTF-16 offsets, before formatting,
+excluding thoughts and tool payloads). A new tool call starts a fresh segment.
+A tool update after nonblank output, conflicting message IDs, ambiguous text
+or a segment over 4,096 UTF-16 units rules out that segment. Neither usage
+updates nor message IDs split prose into a new candidate. These are framing
+hints only; a match never authorizes replay of an earlier tool call.
