@@ -377,7 +377,7 @@ const TEXT_ERROR_HINT_RULES: TextErrorHintRule[] = [
   {
     matches: (_params, lowerMessage) => isModelLookupError(lowerMessage),
     hints: [
-      "hint: check the configured model name for this agent, then retry with `--model <model>` or `sessions set-model <model>`.",
+      "hint: check the configured model name for this agent, then retry with `--model <model>` or `acpx <agent> [-s <name>] set model <model>`.",
     ],
   },
   {

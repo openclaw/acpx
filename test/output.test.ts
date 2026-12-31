@@ -667,7 +667,7 @@ test("text remediation hints cover missing session and ACP runtime failures", ()
       origin: "acp",
     }),
     [
-      "hint: check the configured model name for this agent, then retry with `--model <model>` or `sessions set-model <model>`.",
+      "hint: check the configured model name for this agent, then retry with `--model <model>` or `acpx <agent> [-s <name>] set model <model>`.",
     ],
   );
   assert.deepEqual(
