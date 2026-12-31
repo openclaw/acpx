@@ -39,6 +39,8 @@ Policy keys:
 - `escalate`: matched tools that require user or orchestrator approval
 - `defaultAction`: optional fallback for unmatched requests: `approve`, `deny`, or `escalate`
 
+If the JSON is invalid, the command exits with code `2` and the error names the policy file, or `--permission-policy` for inline JSON.
+
 Rule precedence is `autoDeny`, then `autoApprove`, then `escalate`, then `defaultAction`, then the normal permission mode. Matches are case-insensitive. In non-interactive output, an escalated request is denied for the current turn. Text mode prints a `[permission]` notice; JSON mode keeps the raw ACP stream and includes structured escalation details, including tool input when supplied by the agent, in the `session/request_permission` response `_meta.acpx.permissionEscalation` object so an orchestrator can resume with a broader policy.
 
 Embedding clients that use `acpx/runtime` can apply the same policy through

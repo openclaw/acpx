@@ -488,6 +488,27 @@ test("config and policy paths that are directories name the path", async () => {
   });
 });
 
+test("loadPermissionPolicySpec names the source of invalid JSON", async () => {
+  await withTempEnv(async ({ homeDir }) => {
+    const policyPath = path.join(homeDir, "policy.json");
+    await fs.writeFile(policyPath, '{"autoApprove": ["read"],}');
+
+    for (const [spec, source] of [
+      ["policy.json", policyPath],
+      ['{"autoApprove": ["read"],}', "--permission-policy"],
+    ] as const) {
+      await assert.rejects(
+        () => loadPermissionPolicySpec(spec, homeDir),
+        (error: unknown) =>
+          error instanceof SyntaxError &&
+          error.message.startsWith(`${source}: permission policy is not valid JSON: `) &&
+          error.cause instanceof SyntaxError &&
+          error.message.endsWith(error.cause.message),
+      );
+    }
+  });
+});
+
 test("initGlobalConfigFile creates the config once and then reports existing file", async (t) => {
   const previousUmask = process.umask(0o002);
   t.after(() => process.umask(previousUmask));
