@@ -81,9 +81,9 @@ async function submitToRunningOwner(
     waitForCompletion,
     verbose: options.verbose,
     sessionOptions: options.sessionOptions,
-    onQueueAccepted: () => {
+    onQueueAccepted: (acceptance) => {
       extras?.onQueueAccepted?.();
-      options.onQueueAccepted?.();
+      options.onQueueAccepted?.(acceptance);
     },
     onPromptStarted: options.onPromptStarted,
   });

@@ -54,6 +54,8 @@ export type QueueCancelRequest = {
   requestId: string;
   ownerGeneration?: number;
   targetRequestId?: string;
+  /** Limits a targeted cancel to one admitted turn, because request IDs can be reused. */
+  targetAdmissionId?: string;
 };
 
 export type QueueSteerRequest = {
@@ -105,8 +107,22 @@ export type QueueRequest =
   | QueueSetConfigOptionRequest
   | QueueCloseSessionRequest;
 
+/** Which turn an accepted submission refers to. Older owners report neither field. */
+export type QueueAcceptance = {
+  /** The queued or active turn this submission started or joined. */
+  admissionId?: string;
+  /** The turn already settled; its outcome is replayed and nothing can be cancelled. */
+  settled?: true;
+};
+
 export type QueueOwnerAcceptedMessage = {
-  type: "accepted" | "prompt_started";
+  type: "accepted";
+  requestId: string;
+  ownerGeneration?: number;
+} & QueueAcceptance;
+
+export type QueueOwnerPromptStartedMessage = {
+  type: "prompt_started";
   requestId: string;
   ownerGeneration?: number;
 };
@@ -191,6 +207,7 @@ export type QueueOwnerErrorMessage = {
 
 export type QueueOwnerMessage =
   | QueueOwnerAcceptedMessage
+  | QueueOwnerPromptStartedMessage
   | QueueOwnerEventMessage
   | QueueOwnerPermissionEscalationMessage
   | QueueOwnerResultMessage
@@ -504,6 +521,11 @@ function parseCancelRequest(
   if (request.targetRequestId != null && !parseNonEmptyString(request.targetRequestId)) {
     return null;
   }
+  const targetAdmissionId = parseOptionalValue(request.targetAdmissionId, isNonEmptyString);
+  // An admission without its request ID must not widen into a session-wide cancel.
+  if (targetAdmissionId === null || (targetAdmissionId && request.targetRequestId == null)) {
+    return null;
+  }
   return {
     type: "cancel_prompt",
     requestId: context.requestId,
@@ -511,6 +533,7 @@ function parseCancelRequest(
     ...(typeof request.targetRequestId === "string"
       ? { targetRequestId: request.targetRequestId }
       : {}),
+    ...(targetAdmissionId ? { targetAdmissionId } : {}),
   };
 }
 
@@ -590,6 +613,10 @@ function parseSubmitRequestFields(
     }
   }
   return parsed as ParsedSubmitRequestFields;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function parseOptionalValue<T>(
@@ -749,7 +776,7 @@ type QueueOwnerMessageParser = (
 ) => QueueOwnerMessage | null;
 
 const QUEUE_OWNER_MESSAGE_PARSERS: Record<string, QueueOwnerMessageParser> = {
-  accepted: (_message, context) => ({ type: "accepted", ...context }),
+  accepted: parseAcceptedOwnerMessage,
   prompt_started: (_message, context) => ({ type: "prompt_started", ...context }),
   event: parseEventOwnerMessage,
   permission_escalation: parsePermissionEscalationOwnerMessage,
@@ -771,6 +798,23 @@ function queueOwnerMessageParser(type: string): QueueOwnerMessageParser | undefi
   return Object.hasOwn(QUEUE_OWNER_MESSAGE_PARSERS, type)
     ? QUEUE_OWNER_MESSAGE_PARSERS[type]
     : undefined;
+}
+
+function parseAcceptedOwnerMessage(
+  message: Record<string, unknown>,
+  context: QueueOwnerMessageContext,
+): QueueOwnerAcceptedMessage | null {
+  const admissionId = parseOptionalValue(message.admissionId, isNonEmptyString);
+  const settled = parseOptionalBoolean(message.settled);
+  if (admissionId === null || settled === null) {
+    return null;
+  }
+  return {
+    type: "accepted",
+    ...context,
+    ...(admissionId ? { admissionId } : {}),
+    ...(settled ? { settled } : {}),
+  };
 }
 
 function parseEventOwnerMessage(

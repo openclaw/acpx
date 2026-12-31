@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import net from "node:net";
 import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { normalizeOutputError } from "../../acp/error-normalization.js";
@@ -14,6 +14,8 @@ import type {
 import {
   parseQueueRequest,
   REQUEST_OUTCOME_UNKNOWN_MESSAGE,
+  type QueueAcceptance,
+  type QueueCancelRequest,
   type QueueOwnerErrorMessage,
   type QueueOwnerMessage,
   type QueueRequest,
@@ -105,6 +107,8 @@ type TerminalMessage = Extract<QueueOwnerMessage, { type: "result" | "error" }>;
 
 /** One submitted prompt, its observers and, once settled, its outcome. */
 type Submission = {
+  /** Identifies this turn even after another one reuses its request ID. */
+  admissionId: string;
   promptDigest: string;
   retainOutcome: boolean;
   /** The original submitter first, then retries; emptied once settled. */
@@ -113,6 +117,10 @@ type Submission = {
   settled: boolean;
   outcome?: TerminalMessage;
 };
+
+function submissionAcceptance(submission: Submission): QueueAcceptance {
+  return submission.settled ? { settled: true } : { admissionId: submission.admissionId };
+}
 
 function promptDigest(request: QueueSubmitRequest): string {
   const prompt = request.prompt ?? textPrompt(request.message);
@@ -321,9 +329,19 @@ export class SessionQueueOwner {
     }
   }
 
-  private async cancelPrompt(targetRequestId?: string): Promise<boolean> {
+  private async cancelPrompt({
+    targetRequestId,
+    targetAdmissionId,
+  }: QueueCancelRequest): Promise<boolean> {
     if (targetRequestId === undefined) {
       return await this.controlHandlers.cancelPrompt();
+    }
+    if (
+      targetAdmissionId !== undefined &&
+      this.submissions.get(targetRequestId)?.admissionId !== targetAdmissionId
+    ) {
+      // The target has settled; any turn holding its request ID now is different work.
+      return false;
     }
     const index = this.pending.findIndex((task) => task.requestId === targetRequestId);
     if (index >= 0) {
@@ -513,7 +531,17 @@ export class SessionQueueOwner {
       return retained;
     }
     const live = this.submissions.get(request.requestId);
-    return live?.retainOutcome ? live : undefined;
+    return live && (live.retainOutcome || this.recoversOrdinaryTurn(request, live))
+      ? live
+      : undefined;
+  }
+
+  /**
+   * An ordinary turn may reuse a settled ID, so one with a different prompt is
+   * not the turn being recovered, and that turn's outcome is unknown.
+   */
+  private recoversOrdinaryTurn(request: QueueSubmitRequest, live: Submission): boolean {
+    return request.recoverRequest === true && live.promptDigest === promptDigest(request);
   }
 
   private handleControlQueueRequest(socket: net.Socket, request: QueueRequest): boolean {
@@ -524,7 +552,7 @@ export class SessionQueueOwner {
         run: async () => ({
           type: "cancel_result",
           requestId: request.requestId,
-          cancelled: await this.cancelPrompt(request.targetRequestId),
+          cancelled: await this.cancelPrompt(request),
         }),
       });
       return true;
@@ -610,11 +638,16 @@ export class SessionQueueOwner {
     return false;
   }
 
-  private writeAccepted(socket: net.Socket, requestId: string): void {
+  private writeAccepted(
+    socket: net.Socket,
+    requestId: string,
+    acceptance: QueueAcceptance = {},
+  ): void {
     this.writeQueueMessage(socket, {
       type: "accepted",
       requestId,
       ownerGeneration: this.ownerGeneration,
+      ...acceptance,
     });
   }
 
@@ -633,7 +666,7 @@ export class SessionQueueOwner {
       return;
     }
     this.taskSockets.add(socket);
-    this.writeAccepted(socket, request.requestId);
+    this.writeAccepted(socket, request.requestId, submissionAcceptance(submission));
     if (request.waitForCompletion && !submission.settled) {
       this.observeSubmission(socket, request, submission);
       return;
@@ -717,15 +750,6 @@ export class SessionQueueOwner {
       this.attachRetry(socket, request, retried);
       return;
     }
-    if (this.submissions.has(request.requestId)) {
-      this.failRequest(
-        socket,
-        request.requestId,
-        "Request ID is already queued or active; use a new requestId for a new prompt.",
-        "QUEUE_REQUEST_DUPLICATE",
-      );
-      return;
-    }
     if (request.recoverRequest === true) {
       this.failRequest(
         socket,
@@ -735,8 +759,18 @@ export class SessionQueueOwner {
       );
       return;
     }
+    if (this.submissions.has(request.requestId)) {
+      this.failRequest(
+        socket,
+        request.requestId,
+        "Request ID is already queued or active; use a new requestId for a new prompt.",
+        "QUEUE_REQUEST_DUPLICATE",
+      );
+      return;
+    }
     this.taskSockets.add(socket);
     const submission: Submission = {
+      admissionId: randomUUID(),
       promptDigest: promptDigest(request),
       retainOutcome: request.rejoinOnDuplicate === true,
       observers: [{ socket, reportPromptStarted: request.reportPromptStarted }],
@@ -768,7 +802,7 @@ export class SessionQueueOwner {
     }
 
     this.submissions.set(request.requestId, submission);
-    this.writeAccepted(socket, request.requestId);
+    this.writeAccepted(socket, request.requestId, submissionAcceptance(submission));
     if (!request.waitForCompletion) {
       // Later task output is dropped for an ended socket but still recorded for retries.
       this.endSocket(socket);

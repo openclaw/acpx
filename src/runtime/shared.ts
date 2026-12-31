@@ -17,7 +17,7 @@ import {
 } from "../session/execution/session-control.js";
 import { ensureSession } from "../session/execution/session-management.js";
 import { findSession, readSessionRecord, resolveSessionRecord } from "../session/persistence.js";
-import { tryCancelOnRunningOwner } from "../session/queue/ipc.js";
+import { tryCancelOnRunningOwner, type QueueAcceptance } from "../session/queue/ipc.js";
 import { watchSession } from "../session/watch.js";
 import type {
   AuthPolicy,
@@ -255,18 +255,19 @@ export class SharedAcpRuntime {
     const events = new AsyncEventQueue();
     const promptStarted = createDeferred<void>();
     void promptStarted.promise.catch(() => {});
-    let accepted = false;
+    let cancellable: QueueAcceptance | undefined;
     let settled = false;
     let cancelRequested = input.signal?.aborted === true;
     let cancellation: Promise<void> | undefined;
     const cancel = async (): Promise<void> => {
       cancelRequested = true;
-      if (!accepted || settled) {
+      if (!cancellable || settled) {
         return;
       }
       cancellation ??= tryCancelOnRunningOwner({
         sessionId,
         targetRequestId: requestId,
+        targetAdmissionId: cancellable.admissionId,
       }).then(() => {});
       await cancellation;
     };
@@ -301,8 +302,11 @@ export class SharedAcpRuntime {
         signal: this.disconnect.signal,
         timeoutMs: input.timeoutMs ?? this.options.timeoutMs,
         queueOwnerArgs: [fileURLToPath(import.meta.resolve("acpx/dist/cli.js")), "__queue-owner"],
-        onQueueAccepted: () => {
-          accepted = true;
+        onQueueAccepted: (acceptance) => {
+          if (acceptance.settled) {
+            return;
+          }
+          cancellable = acceptance;
           if (cancelRequested) {
             void cancel().catch(() => {});
           }

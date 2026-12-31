@@ -22,8 +22,10 @@ import {
 } from "./lease-store.js";
 import {
   parseQueueOwnerMessage,
+  type QueueAcceptance,
   type QueueCancelRequest,
   type QueueCloseSessionRequest,
+  type QueueOwnerAcceptedMessage,
   type QueueOwnerCancelResultMessage,
   type QueueOwnerCloseSessionResultMessage,
   type QueueOwnerMessage,
@@ -53,7 +55,7 @@ export type { QueueOwnerLease } from "./lease-store.js";
 
 export { probeQueueOwnerHealth };
 export type { QueueOwnerHealth };
-export type { QueueOwnerMessage, QueueSubmitRequest } from "./messages.js";
+export type { QueueAcceptance, QueueOwnerMessage, QueueSubmitRequest } from "./messages.js";
 export type { QueueOwnerControlHandlers, QueueTask } from "./ipc-server.js";
 export { SessionQueueOwner } from "./ipc-server.js";
 
@@ -199,7 +201,10 @@ async function runQueueOwnerRequest<TResult>(options: {
    * a dispatched request still settles its response.
    */
   assertDispatch?: () => void;
-  onAccepted?: (controls: QueueOwnerRequestControls<TResult>) => void;
+  onAccepted?: (
+    controls: QueueOwnerRequestControls<TResult>,
+    message: QueueOwnerAcceptedMessage,
+  ) => void;
   onMessage: (message: QueueOwnerMessage, controls: QueueOwnerRequestControls<TResult>) => void;
   onClose: (controls: QueueOwnerRequestControls<TResult>) => void;
 }): Promise<TResult | undefined> {
@@ -265,8 +270,9 @@ async function runQueueOwnerRequest<TResult>(options: {
       }
 
       if (message.type === "accepted") {
+        const accepted = message;
         state.acknowledged = true;
-        notifyObserver(() => options.onAccepted?.(controls));
+        notifyObserver(() => options.onAccepted?.(controls, accepted));
         return;
       }
 
@@ -357,7 +363,7 @@ export type SubmitToQueueOwnerOptions = {
   verbose?: boolean;
   sessionOptions?: NonNullable<AcpClientOptions["sessionOptions"]>;
   /** Fires when the queue owner acknowledges the request (IPC accept), before completion. */
-  onQueueAccepted?: () => void;
+  onQueueAccepted?: (acceptance: QueueAcceptance) => void;
   /** Fires only when the owner writes the underlying ACP prompt request. */
   onPromptStarted?: () => void;
 };
@@ -462,8 +468,8 @@ async function submitToQueueOwner(
     owner,
     request,
     signal: options.signal,
-    onAccepted: ({ resolve }) => {
-      notifyObserver(options.onQueueAccepted);
+    onAccepted: ({ resolve }, { admissionId, settled }) => {
+      notifyObserver(() => options.onQueueAccepted?.({ admissionId, settled }));
       notifyObserver(() =>
         options.outputFormatter.setContext({
           sessionId: options.sessionId,
@@ -574,18 +580,25 @@ async function submitControlToQueueOwner<TResponse extends QueueOwnerMessage>(
   });
 }
 
+type QueueCancelTarget = Pick<QueueCancelRequest, "targetRequestId" | "targetAdmissionId">;
+
 async function submitCancelToQueueOwner(
   owner: QueueOwnerRecord,
-  targetRequestId?: string,
+  { targetRequestId, targetAdmissionId }: QueueCancelTarget,
 ): Promise<boolean | undefined> {
   if (targetRequestId !== undefined) {
     assertSharedRuntimeOwner(owner);
+  }
+  if (targetAdmissionId !== undefined && owner.sharedRuntimeRetry !== true) {
+    // This owner did not admit the turn and would cancel by request ID alone.
+    return false;
   }
   const request: QueueCancelRequest = {
     type: "cancel_prompt",
     requestId: randomUUID(),
     ownerGeneration: owner.ownerGeneration,
     ...(targetRequestId !== undefined ? { targetRequestId } : {}),
+    ...(targetAdmissionId !== undefined ? { targetAdmissionId } : {}),
   };
   const response = await submitControlToQueueOwner(
     owner,
@@ -824,17 +837,15 @@ export async function tryCloseSessionOnRunningOwner(options: {
   });
 }
 
-export async function tryCancelOnRunningOwner(options: {
-  sessionId: string;
-  verbose?: boolean;
-  targetRequestId?: string;
-}): Promise<boolean | undefined> {
+export async function tryCancelOnRunningOwner(
+  options: { sessionId: string; verbose?: boolean } & QueueCancelTarget,
+): Promise<boolean | undefined> {
   return await tryControlOnRunningOwner({
     sessionId: options.sessionId,
     verbose: options.verbose,
     requestName: "cancel",
     logPrefix: "[acpx] requested cancel on active owner pid",
-    submit: (owner) => submitCancelToQueueOwner(owner, options.targetRequestId),
+    submit: (owner) => submitCancelToQueueOwner(owner, options),
   });
 }
 

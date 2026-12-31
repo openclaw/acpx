@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import os from "node:os";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -15,12 +16,15 @@ import {
   releaseQueueOwnerLease,
   terminateQueueOwnerForSession,
   tryAcquireQueueOwnerLease,
+  tryCancelOnRunningOwner,
   trySubmitToRunningOwner,
+  type QueueTask,
   type SubmitToQueueOwnerOptions,
 } from "../src/session/queue/ipc.js";
 import { readQueueOwnerRecord } from "../src/session/queue/lease-store.js";
+import type { QueueRequest } from "../src/session/queue/messages.js";
 import { queueLockFilePath } from "../src/session/queue/paths.js";
-import { makeSessionRecord, withTempHome } from "./runtime-test-helpers.js";
+import { makeSessionRecord, withTempHome, writeSessionRecordFile } from "./runtime-test-helpers.js";
 
 const AGENT = fileURLToPath(new URL("./mock-agent.js", import.meta.url));
 
@@ -184,6 +188,7 @@ async function withQueueOwner(
     ) => { result: ReturnType<typeof trySubmitToRunningOwner>; accepted: Promise<void> };
   }) => Promise<void>,
   ownerOptions?: Parameters<typeof SessionQueueOwner.start>[2],
+  cancelPrompt: () => Promise<boolean> = async () => false,
 ): Promise<void> {
   await withTempHome("acpx-request-retry-", async () => {
     const lease = await tryAcquireQueueOwnerLease(sessionId);
@@ -191,7 +196,7 @@ async function withQueueOwner(
     const owner = await SessionQueueOwner.start(
       lease,
       {
-        cancelPrompt: async () => false,
+        cancelPrompt,
         steerPrompt: async () => {},
         closeSession: async () => false,
         setSessionMode: async () => {},
@@ -319,6 +324,15 @@ async function finishTask(
   const task = await owner.nextTask(1_000);
   assert(task);
   assert.equal(task.requestId, requestId);
+  settleTask(owner, task, stopReason);
+}
+
+function settleTask(
+  owner: SessionQueueOwner,
+  task: QueueTask,
+  stopReason: "end_turn" | "max_tokens" | "cancelled",
+): void {
+  const { requestId } = task;
   task.send({
     type: "result",
     requestId,
@@ -643,5 +657,341 @@ test(
         await releaseQueueOwnerLease(lease);
       }
     });
+  },
+);
+
+/** Owner methods replaced to control when a request is handled relative to other clients. */
+type OwnerInternals = {
+  enqueuePromptRequest: (...args: unknown[]) => void;
+  handleControlQueueRequest: (socket: unknown, request: QueueRequest) => boolean;
+  writeAccepted: (socket: unknown, requestId: string) => void;
+};
+
+function internals(owner: SessionQueueOwner): OwnerInternals {
+  return owner as unknown as OwnerInternals;
+}
+
+type OwnerFixture = Parameters<Parameters<typeof withQueueOwner>[1]>[0];
+
+/** Drives public shared turns against an owner whose tasks the test settles itself. */
+async function withSharedClient(
+  sessionId: string,
+  check: (
+    fixture: OwnerFixture & {
+      startTurn: (input?: { recoverRequest?: boolean; signal?: AbortSignal }) => AcpRuntimeTurn;
+      submitOrdinary: (message?: string) => ReturnType<OwnerFixture["submit"]>;
+      /** Resolves with the task, leaving it active, or undefined while it stays queued. */
+      reach: (state: "queued" | "active") => Promise<QueueTask | undefined>;
+      activeCancels: () => number;
+      onActiveCancel: (run: () => void) => void;
+    },
+  ) => Promise<void>,
+): Promise<void> {
+  let activeCancels = 0;
+  let activeCancel = () => {};
+  await withQueueOwner(
+    sessionId,
+    async ({ owner, submit }) => {
+      const cwd = os.homedir();
+      await writeSessionRecordFile(
+        cwd,
+        makeSessionRecord({
+          acpxRecordId: sessionId,
+          acpSessionId: sessionId,
+          agentCommand: "mock",
+          cwd,
+        }),
+      );
+      const runtime = createSharedAcpRuntime({ cwd, permissionMode: "deny-all" });
+      const handle: AcpRuntimeHandle = {
+        backend: "acpx-shared",
+        sessionKey: "",
+        runtimeSessionName: sessionId,
+        acpxRecordId: sessionId,
+        cwd,
+      };
+      try {
+        await check({
+          owner,
+          submit,
+          startTurn: (input) =>
+            runtime.startTurn({
+              handle,
+              requestId: "turn",
+              text: "turn",
+              mode: "prompt",
+              ...input,
+            }),
+          submitOrdinary: (message = "turn") =>
+            submit("turn", true, { rejoinOnDuplicate: false, message }),
+          reach: async (state) => {
+            if (state === "queued") {
+              assert.equal(owner.queueDepth(), 1);
+              return undefined;
+            }
+            const task = await owner.nextTask(1_000);
+            assert(task);
+            return task;
+          },
+          activeCancels: () => activeCancels,
+          onActiveCancel: (run) => {
+            activeCancel = run;
+          },
+        });
+      } finally {
+        await runtime.shutdown();
+      }
+    },
+    undefined,
+    async () => {
+      activeCancels += 1;
+      activeCancel();
+      return true;
+    },
+  );
+}
+
+for (const state of ["queued", "active"] as const) {
+  for (const recoverRequest of [true, false]) {
+    test(
+      `aborting a settled ${recoverRequest ? "recovery" : "retry"} leaves the ${state} turn that reused its ID running`,
+      { timeout: 10_000 },
+      async (t) => {
+        await withSharedClient("replay-cancel", async (fixture) => {
+          const { owner, startTurn, submitOrdinary } = fixture;
+          const original = startTurn();
+          await finishTask(owner, "turn");
+          assert.equal((await original.result).status, "completed");
+          const reused = submitOrdinary();
+          await reused.accepted;
+          const active = await fixture.reach(state);
+
+          const cancelRequests: QueueRequest[] = [];
+          const internal = internals(owner);
+          const handleControl = internal.handleControlQueueRequest.bind(owner);
+          t.mock.method(
+            internal,
+            "handleControlQueueRequest",
+            (socket: unknown, request: QueueRequest) => {
+              if (request.type === "cancel_prompt") {
+                cancelRequests.push(request);
+              }
+              return handleControl(socket, request);
+            },
+          );
+          // The recovery has been dispatched here, but its caller has not seen acceptance.
+          const abort = new AbortController();
+          const enqueue = internal.enqueuePromptRequest.bind(owner);
+          t.mock.method(internal, "enqueuePromptRequest", (...args: unknown[]) => {
+            abort.abort();
+            enqueue(...args);
+          });
+
+          const replay = startTurn({ recoverRequest, signal: abort.signal });
+          assert.deepEqual(await replay.result, await original.result);
+          assert.equal(abort.signal.aborted, true);
+          await replay.cancel();
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.deepEqual(cancelRequests, []);
+          assert.equal(fixture.activeCancels(), 0);
+
+          if (active) {
+            settleTask(owner, active, "max_tokens");
+          } else {
+            await finishTask(owner, "turn", "max_tokens");
+          }
+          await assertStopReason(reused.result, "max_tokens");
+        });
+      },
+    );
+  }
+
+  test(
+    `a late cancellation of a joined turn leaves the ${state} turn that reused its ID running`,
+    { timeout: 10_000 },
+    async (t) => {
+      await withSharedClient("joined-cancel", async (fixture) => {
+        const { owner, startTurn, submitOrdinary } = fixture;
+        const original = startTurn();
+        const task = await owner.nextTask(1_000);
+        assert(task);
+        const joined = startTurn({ recoverRequest: true });
+        task.send({ type: "prompt_started", requestId: "turn" });
+        await joined.promptStarted;
+
+        const internal = internals(owner);
+        const handleControl = internal.handleControlQueueRequest.bind(owner);
+        let deliver!: () => void;
+        const held = new Promise<void>((resolve) => {
+          t.mock.method(
+            internal,
+            "handleControlQueueRequest",
+            (socket: unknown, request: QueueRequest) => {
+              if (request.type !== "cancel_prompt") {
+                return handleControl(socket, request);
+              }
+              deliver = () => {
+                handleControl(socket, request);
+              };
+              resolve();
+              return true;
+            },
+          );
+        });
+        const cancellation = joined.cancel();
+        await held;
+
+        settleTask(owner, task, "end_turn");
+        const result = await joined.result;
+        assert.equal(result.status, "completed");
+        assert.deepEqual(await original.result, result);
+        const reused = submitOrdinary();
+        await reused.accepted;
+        const active = await fixture.reach(state);
+
+        deliver();
+        await cancellation;
+        assert.equal(fixture.activeCancels(), 0);
+        if (active) {
+          settleTask(owner, active, "max_tokens");
+        } else {
+          await finishTask(owner, "turn", "max_tokens");
+        }
+        await assertStopReason(reused.result, "max_tokens");
+      });
+    },
+  );
+
+  test(
+    `cancelling a recovery cancels the ${state} turn it joined`,
+    { timeout: 10_000 },
+    async () => {
+      for (const ordinary of [false, true]) {
+        await withSharedClient("live-cancel", async (fixture) => {
+          const { owner, submit, startTurn, submitOrdinary } = fixture;
+          const original = ordinary ? submitOrdinary() : submit("turn");
+          await original.accepted;
+          const active = await fixture.reach(state);
+          if (active) {
+            fixture.onActiveCancel(() => settleTask(owner, active, "cancelled"));
+          }
+          const abort = new AbortController();
+          const enqueue = internals(owner).enqueuePromptRequest.bind(owner);
+          internals(owner).enqueuePromptRequest = (...args) => {
+            abort.abort();
+            enqueue(...args);
+          };
+
+          const joined = startTurn({ recoverRequest: true, signal: abort.signal });
+          assert.equal((await joined.result).status, "cancelled");
+          if (active) {
+            await assertStopReason(original.result, "cancelled");
+          } else {
+            await assert.rejects(original.result, { detailCode: "QUEUE_REQUEST_CANCELLED" });
+          }
+          assert.equal(fixture.activeCancels(), active ? 1 : 0);
+          assert.equal(owner.queueDepth(), 0);
+        });
+      }
+    },
+  );
+
+  test(
+    `recovery follows an ordinary ${state} turn without submitting it again`,
+    { timeout: 10_000 },
+    async () => {
+      await withSharedClient("recover-ordinary", async (fixture) => {
+        const { owner, submit, startTurn, submitOrdinary } = fixture;
+        const original = submitOrdinary();
+        await original.accepted;
+        const active = await fixture.reach(state);
+        const depth = owner.queueDepth();
+
+        const recovery = startTurn({ recoverRequest: true });
+        // Only a recovery may join an ordinary turn; other submissions still conflict.
+        assertDuplicate(await startTurn().result);
+        await assert.rejects(submitOrdinary().result, { detailCode: "QUEUE_REQUEST_DUPLICATE" });
+        assert.equal(owner.queueDepth(), depth);
+
+        const task = active ?? (await owner.nextTask(1_000));
+        assert(task);
+        task.send({ type: "prompt_started", requestId: "turn" });
+        await recovery.promptStarted;
+        settleTask(owner, task, "max_tokens");
+        await assertStopReason(original.result, "max_tokens");
+        assert.deepEqual(await recovery.result, {
+          status: "completed",
+          stopReason: "max_tokens",
+          _meta: undefined,
+        });
+
+        // Ordinary outcomes are still not kept.
+        await assert.rejects(submit("turn", true, { recoverRequest: true }).result, {
+          detailCode: "QUEUE_REQUEST_OUTCOME_UNKNOWN",
+        });
+        assert.equal(owner.queueDepth(), 0);
+      });
+    },
+  );
+
+  test(
+    `recovery is uncertain when an ordinary ${state} turn holds the ID for another prompt`,
+    { timeout: 10_000 },
+    async () => {
+      await withSharedClient("recover-other-prompt", async (fixture) => {
+        const { owner, startTurn, submitOrdinary } = fixture;
+        const other = submitOrdinary("different");
+        await other.accepted;
+        const active = await fixture.reach(state);
+
+        const recovery = await startTurn({ recoverRequest: true }).result;
+        assert(recovery.status === "failed");
+        assert.equal(recovery.error.detailCode, "QUEUE_REQUEST_OUTCOME_UNKNOWN");
+        assert.equal(recovery.error.retryable, false);
+        assert.match(recovery.error.message, /Inspect the session/);
+
+        if (active) {
+          settleTask(owner, active, "end_turn");
+        } else {
+          await finishTask(owner, "turn");
+        }
+        await assertStopReason(other.result, "end_turn");
+        assert.equal(owner.queueDepth(), 0);
+      });
+    },
+  );
+}
+
+test(
+  "cancellation falls back to the request ID only for turns an older owner admitted",
+  { timeout: 10_000 },
+  async (t) => {
+    const sessionId = "legacy-cancel";
+    await withSharedClient(
+      sessionId,
+      async ({ owner, startTurn, activeCancels, onActiveCancel }) => {
+        await removeRetryCapability(sessionId);
+        // v0.27.4 owners report no admission when they accept a turn.
+        const internal = internals(owner);
+        const writeAccepted = internal.writeAccepted.bind(owner);
+        t.mock.method(internal, "writeAccepted", (socket: unknown, requestId: string) => {
+          writeAccepted(socket, requestId);
+        });
+
+        const turn = startTurn();
+        const task = await owner.nextTask(1_000);
+        assert(task);
+        task.send({ type: "prompt_started", requestId: "turn" });
+        await turn.promptStarted;
+        const cancelAdmission = { sessionId, targetRequestId: "turn", targetAdmissionId: "other" };
+        assert.equal(await tryCancelOnRunningOwner(cancelAdmission), false);
+        assert.equal(activeCancels(), 0);
+
+        onActiveCancel(() => settleTask(owner, task, "cancelled"));
+        await turn.cancel();
+        assert.equal((await turn.result).status, "cancelled");
+        assert.equal(activeCancels(), 1);
+      },
+    );
   },
 );
