@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import path from "node:path";
-import { Command, CommanderError } from "commander";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
 import {
   exitCodeForOutputErrorCode,
   normalizeOutputError,
@@ -589,6 +589,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       ),
       suppressReads: requestedOutputPolicy.suppressReads,
     };
+    if (lastTopLevelFlagValue(rawArgs, "--mcp-config") === "") {
+      throw new InvalidArgumentError("MCP config path must not be empty");
+    }
     const program = createProgram(requestedOutputPolicy);
 
     addGlobalFlags(program);

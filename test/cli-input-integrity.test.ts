@@ -16,6 +16,8 @@ type Result = {
   stderr: string;
 };
 
+type SessionNewLine = { method?: string; params?: { mcpServers: { name: string }[] } };
+
 async function fixture(
   run: (
     home: string,
@@ -238,6 +240,66 @@ test("an empty --file value is rejected instead of falling back to stdin", async
         assert.match(result.stderr, /Prompt file must not be empty/);
         assert.doesNotMatch(result.stdout, /PIPED_STDIN/);
       }
+    }
+  });
+});
+
+test("an empty --mcp-config value is rejected instead of using the configured servers", async () => {
+  await fixture(async (home, execute) => {
+    await fs.writeFile(path.join(home, "job.json"), JSON.stringify({ mcpServers: [] }));
+    for (const command of [
+      ["exec", "hello"],
+      ["compare", "codex", "hello"],
+    ]) {
+      for (const flags of [
+        ["--mcp-config", ""],
+        ["--mcp-config="],
+        ["--mcp-config", "job.json", "--mcp-config="],
+      ]) {
+        const result = await execute([...flags, ...command]);
+        assert.equal(result.code, 2, `${flags.join(" ")}: ${result.stderr}`);
+        assert.match(result.stderr, /MCP config path must not be empty/);
+        assert.equal(result.stdout, "");
+      }
+    }
+  });
+});
+
+test("an empty --mcp-config value is reported in the configured output format", async () => {
+  await fixture(async (home, execute) => {
+    await fs.writeFile(path.join(home, ".acpxrc.json"), JSON.stringify({ format: "json" }));
+    const result = await execute(["--mcp-config=", "exec", "hello"]);
+    assert.equal(result.code, 2, result.stderr);
+    const { error } = JSON.parse(result.stdout) as {
+      error: { message: string; data: { acpxCode: string } };
+    };
+    assert.equal(error.message, "MCP config path must not be empty");
+    assert.equal(error.data.acpxCode, "USAGE");
+  });
+});
+
+test("--mcp-config keeps a final path after an empty one and a file named with a space", async () => {
+  await fixture(async (home, execute) => {
+    const servers = (name: string) =>
+      JSON.stringify({ mcpServers: [{ name, type: "http", url: "http://127.0.0.1:9/mcp" }] });
+    await fs.writeFile(path.join(home, ".acpxrc.json"), servers("project-server"));
+    for (const [file, server] of [
+      ["job.json", "job-server"],
+      [" ", "space-server"],
+    ]) {
+      await fs.writeFile(path.join(home, file), servers(server));
+      const flags = ["--format", "json", "--mcp-config=", "--mcp-config", file];
+      const result = await execute([...flags, "exec", "echo hello"]);
+      assert.equal(result.code, 0, `${JSON.stringify(file)}: ${result.stderr}`);
+      const created = result.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as SessionNewLine)
+        .find((line) => line.method === "session/new");
+      assert.deepEqual(
+        created?.params?.mcpServers.map(({ name }) => name),
+        [server],
+      );
     }
   });
 });
