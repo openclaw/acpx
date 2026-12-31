@@ -242,6 +242,27 @@ test("an empty --file value is rejected instead of falling back to stdin", async
   });
 });
 
+test("an empty --mcp-config value is rejected instead of using the configured servers", async () => {
+  await fixture(async (home, execute) => {
+    await fs.writeFile(path.join(home, "job.json"), JSON.stringify({ mcpServers: [] }));
+    for (const command of [
+      ["exec", "hello"],
+      ["compare", "codex", "hello"],
+    ]) {
+      for (const flags of [
+        ["--mcp-config", ""],
+        ["--mcp-config="],
+        ["--mcp-config", "job.json", "--mcp-config="],
+      ]) {
+        const result = await execute([...flags, ...command]);
+        assert.equal(result.code, 2, `${flags.join(" ")}: ${result.stderr}`);
+        assert.match(result.stderr, /MCP config path must not be empty/);
+        assert.equal(result.stdout, "");
+      }
+    }
+  });
+});
+
 test("an empty --expect-record value is rejected instead of reported as a replaced session", async () => {
   await fixture(async (_home, execute) => {
     const created = await execute(["codex", "sessions", "new", "--name", "guarded"]);

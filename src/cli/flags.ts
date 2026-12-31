@@ -426,6 +426,7 @@ export function addGlobalFlags(command: Command): Command {
     .option(
       "--mcp-config <path>",
       "Load MCP servers from a JSON config file instead of project/global mcpServers",
+      (value: string) => parseNonBlankValue("MCP config path", value),
     )
     .option("--verbose", "Enable verbose debug logs");
 }
