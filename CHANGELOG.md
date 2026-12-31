@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+## 0.28.0 - 2026-12-31
+
+**Highlights:** Embedded hosts can safely prepare a fresh session after the current native session goes idle, explicit resume preserves saved settings and history, and ACPX adds more named agent launchers.
+
 ### Changes
 
 - Embedded hosts can prepare a fresh session only when the expected native session is still current and has no unfinished work.
