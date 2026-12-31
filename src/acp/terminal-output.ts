@@ -8,7 +8,7 @@ export class TerminalOutput {
   private readonly limit: number;
 
   constructor(limit: number) {
-    this.limit = Number.isNaN(limit) ? Infinity : limit;
+    this.limit = Number.isNaN(limit) ? Infinity : Math.max(0, Math.floor(limit));
   }
 
   append(chunk: Buffer | string): void {
