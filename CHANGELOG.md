@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Embedded hosts can recognize standalone Antigravity notices and read quota reset times without changing the turn result. Thanks @vincentkoc.
+
 ## 0.28.0 - 2026-12-31
 
 **Highlights:** Embedded hosts can safely prepare a fresh session after the current native session goes idle, explicit resume preserves saved settings and history, and ACPX adds more named agent launchers.

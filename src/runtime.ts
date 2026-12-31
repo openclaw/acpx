@@ -39,6 +39,10 @@ export type {
   AcpAgentInspectionOptions,
   AcpInspectableAgentRegistry,
 } from "./agent-registry.js";
+export {
+  recognizeAntigravityNotice,
+  type AntigravityNotice,
+} from "./runtime/public/antigravity-notice.js";
 export { AcpRuntimeError, isAcpRuntimeError } from "./runtime/public/errors.js";
 export type { AcpRuntimeErrorCode } from "./runtime/public/errors.js";
 export {

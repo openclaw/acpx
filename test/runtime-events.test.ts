@@ -1,6 +1,123 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { recognizeAntigravityNotice } from "../src/runtime.js";
 import { runtimeEventFromMessage } from "../src/runtime/public/events.js";
+
+const endTurn = { status: "completed", stopReason: "end_turn" } as const;
+const quotaWarning =
+  "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h5m40s.";
+const generationWarning =
+  "⚠ agent executor error: generating and executing: A response attempt was discarded due to a generation error\nOutput retries exhausted after 4 attempts";
+
+test("recognizeAntigravityNotice reports quota reset facts, including absent and zero durations", () => {
+  for (const [text, expected] of [
+    [`\r\n${quotaWarning}\r\n`, { resetIn: "2h5m40s", resetInSeconds: 7540 }],
+    [
+      "⚠ Individual quota reached. Resets in 1d1h1m1s.",
+      { resetIn: "1d1h1m1s", resetInSeconds: 90061 },
+    ],
+    ["⚠ Individual quota reached. Resets in 0s.", { resetIn: "0s", resetInSeconds: 0 }],
+    ["⚠ Individual quota reached.", {}],
+  ] as const) {
+    assert.deepEqual(recognizeAntigravityNotice(text, endTurn), {
+      kind: "individual_quota",
+      ...expected,
+    });
+  }
+});
+
+test("recognizeAntigravityNotice reports verification, exhausted attempts and matching backend codes", () => {
+  assert.deepEqual(
+    recognizeAntigravityNotice("\n⚠ Verification Required\n<!-- GOAL_COMPLETE -->\n", endTurn),
+    { kind: "verification_required" },
+  );
+  assert.deepEqual(
+    recognizeAntigravityNotice(generationWarning.replaceAll("\n", "\r\n"), endTurn),
+    {
+      kind: "generation_exhausted",
+      attempts: 4,
+    },
+  );
+  assert.deepEqual(recognizeAntigravityNotice("⚠ RESOURCE_EXHAUSTED (code 429): quota", endTurn), {
+    kind: "backend_error",
+    code: "RESOURCE_EXHAUSTED",
+    status: 429,
+    message: "quota",
+  });
+  assert.deepEqual(
+    recognizeAntigravityNotice(
+      "⚠ agent executor error: generating and executing: transport error (InvalidArgument, HTTP 400): Request contains an invalid argument.: INVALID_ARGUMENT (code 400): Request contains an invalid argument.",
+      endTurn,
+    ),
+    {
+      kind: "backend_error",
+      code: "INVALID_ARGUMENT",
+      status: 400,
+      message: "Request contains an invalid argument.",
+    },
+  );
+});
+
+const transportHeader =
+  "⚠ agent executor error: generating and executing: transport error (InvalidArgument, HTTP 400): ";
+const wrappedError = `${transportHeader}Bad request: `;
+
+test("recognizeAntigravityNotice preserves the primary diagnostic and its entire nested message", () => {
+  for (const nestedStatus of [400, 503]) {
+    const message = `validation failed: FAILED_PRECONDITION (code ${nestedStatus}): missing field`;
+    const notice = `${wrappedError}INVALID_ARGUMENT (code 400): ${message}`;
+    assert.deepEqual(recognizeAntigravityNotice(notice, endTurn), {
+      kind: "backend_error",
+      code: "INVALID_ARGUMENT",
+      status: 400,
+      message,
+    });
+  }
+});
+
+test("recognizeAntigravityNotice never accepts a matching nested status in place of the primary", () => {
+  for (const primaryStatus of [503, 200]) {
+    const notice = `${wrappedError}UNAVAILABLE (code ${primaryStatus}): validation failed: FAILED_PRECONDITION (code 400): missing field`;
+    assert.equal(recognizeAntigravityNotice(notice, endTurn), undefined);
+  }
+});
+
+test("recognizeAntigravityNotice rejects malformed wrappers instead of reporting a nested error", () => {
+  for (const summary of ["", "Bad request. ", "Bad request: detail. "]) {
+    const notice = `${transportHeader}${summary}UNAVAILABLE (code 503): validation failed: FAILED_PRECONDITION (code 400): missing field`;
+    assert.equal(recognizeAntigravityNotice(notice, endTurn), undefined);
+  }
+});
+
+test("recognizeAntigravityNotice rejects quotes, prose, malformed notices and non-normal stops", () => {
+  for (const text of [
+    `For example:\n${quotaWarning}`,
+    `> ${quotaWarning}`,
+    `    ${quotaWarning}`,
+    `"${quotaWarning}"`,
+    `\`\`\`\n${quotaWarning}\n\`\`\``,
+    `${quotaWarning}\nMore text`,
+    `example\n${generationWarning}`,
+    `${quotaWarning}\n⚠ Verification Required`,
+    quotaWarning.slice(0, -1),
+    ...["", "0", "1s1d", "10000m", "1.5h", "-2s"].map(
+      (value) => `⚠ Individual quota reached. Resets in ${value}.`,
+    ),
+    "⚠ agent executor error: generating and executing: transport error (Internal, HTTP 500): oops: INVALID_ARGUMENT (code 400): bad",
+    "⚠ UNAVAILABLE (code 503): unavailable\nmore",
+    "⚠ OK (code 200): yes",
+    "⚠ agent executor error: unknown",
+  ]) {
+    assert.equal(recognizeAntigravityNotice(text, endTurn), undefined, text);
+  }
+  for (const result of [
+    { status: "cancelled" },
+    { status: "completed" },
+    { status: "completed", stopReason: "max_tokens" },
+  ] as const) {
+    assert.equal(recognizeAntigravityNotice(quotaWarning, result), undefined);
+  }
+});
 
 function eventFromSessionUpdate(update: Record<string, unknown>) {
   return runtimeEventFromMessage({
