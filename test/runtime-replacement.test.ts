@@ -214,7 +214,10 @@ test("guarded preparation targets only the expected native session", async (t) =
   assert.equal(f.owners[1]?.closed, false);
   assert.equal((await f.store.load("session"))?.acpSessionId, "native-2");
 
-  await f.runtime.prepareFreshSession({ handle: replacement, expectedBackendSessionId: "native-2" });
+  await f.runtime.prepareFreshSession({
+    handle: replacement,
+    expectedBackendSessionId: "native-2",
+  });
   assert.equal(f.owners[1]?.closed, true);
   assert.equal((await f.store.load("session"))?.acpx?.reset_on_next_ensure, true);
   const next = await f.runtime.ensureSession({ ...f.input, cwd: "/new" });

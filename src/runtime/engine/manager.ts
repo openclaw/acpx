@@ -2387,7 +2387,10 @@ export class AcpRuntimeManager {
     const recordId = handle.acpxRecordId ?? handle.sessionKey;
     await this.retrySessionCleanup(recordId);
     const record = await this.resolveRuntimeRecordForClose(recordId);
-    if (expectedBackendSessionId !== undefined && record.acpSessionId !== expectedBackendSessionId) {
+    if (
+      expectedBackendSessionId !== undefined &&
+      record.acpSessionId !== expectedBackendSessionId
+    ) {
       throw new AcpRuntimeError(
         "ACP_SESSION_INIT_FAILED",
         `Native session changed for ${recordId}. Read the current session before retrying.`,
