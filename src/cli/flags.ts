@@ -175,7 +175,8 @@ export function parseTimeoutSeconds(value: string): number {
 
 export function parseTtlSeconds(value: string): number {
   const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
+  // Number("") is 0, so an unset shell variable would mean "keep alive forever".
+  if (value.trim() === "" || !Number.isFinite(parsed) || parsed < 0) {
     throw new InvalidArgumentError("TTL must be a non-negative number of seconds");
   }
   const milliseconds = toTimerMilliseconds(parsed, true);
@@ -334,7 +335,7 @@ export function resolveSystemPromptFlag(opts: {
 
 export function parsePromptRetries(value: string): number {
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 0) {
+  if (value.trim() === "" || !Number.isInteger(parsed) || parsed < 0) {
     throw new InvalidArgumentError("Prompt retries must be a non-negative integer");
   }
   return parsed;
