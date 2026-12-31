@@ -9,6 +9,7 @@ Repo: https://github.com/openclaw/acpx
 ### Changes
 
 - Embedded hosts can recognize standalone Antigravity notices and read quota reset times without changing the turn result. Thanks @vincentkoc.
+- Embedded hosts can locate fragmented Antigravity notices after tool calls without mistaking quoted examples for standalone warnings. Thanks @vincentkoc.
 
 ## 0.28.0 - 2026-12-31
 
