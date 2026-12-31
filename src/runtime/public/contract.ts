@@ -549,6 +549,22 @@ export type AcpRuntimeSessionPermissions = Partial<
 >;
 
 export type AcpRuntimeOptions = {
+  /** Local runtime only. Defaults preserve late update draining and title discovery. */
+  turnCompletion?: {
+    /**
+     * Use "ordered" only when all turn updates precede the successful reply.
+     * Agents supporting steering always keep the default wait.
+     */
+    sessionUpdates?: (session: {
+      /** Host identity, independent of the identifiers reported by the peer. */
+      sessionKey: string;
+      acpxRecordId: string;
+      sessionId: string;
+      agentName: string | undefined;
+    }) => "allow-late" | "ordered";
+    /** Set false when the host owns conversation titles. Does not suppress agent title updates. */
+    lookupFirstTurnTitle?: boolean;
+  };
   cwd: string;
   /** Trusted child-only environment, snapshotted at construction and never persisted. */
   agentProcessEnv?: Record<string, string>;

@@ -140,6 +140,7 @@ export class SharedAcpRuntime {
       "agentProcessEnvBlock",
       "mcpServers",
       "sessionPermissions",
+      "turnCompletion",
       "processLifecycle",
       "launchProcess",
       "onPermissionRequest",

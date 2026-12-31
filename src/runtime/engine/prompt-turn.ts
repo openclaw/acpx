@@ -89,8 +89,13 @@ function releasePromptRequests(
   }
 }
 
+function replyIdleMs(stopReason: PromptResponse["stopReason"], orderedUpdates = false): number {
+  return orderedUpdates && stopReason === "end_turn" ? 0 : SESSION_REPLY_IDLE_MS;
+}
+
 export async function runPromptTurn(params: {
   client: PromptTurnClient;
+  orderedUpdates?: boolean;
   sessionId: string;
   prompt: PromptInput | string;
   timeoutMs?: number;
@@ -131,7 +136,7 @@ export async function runPromptTurn(params: {
     const response = await withTimeout(promptPromise, params.timeoutMs);
     await params.client
       .waitForSessionUpdatesIdle?.({
-        idleMs: SESSION_REPLY_IDLE_MS,
+        idleMs: replyIdleMs(response.stopReason, params.orderedUpdates),
         timeoutMs: SESSION_REPLY_DRAIN_TIMEOUT_MS,
       })
       .catch(() => {

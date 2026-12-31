@@ -1581,9 +1581,20 @@ export class AcpRuntimeManager {
     turn: RunningRuntimeTurn,
     sessionId: string,
   ): ReturnType<typeof runPromptTurn> {
+    // A steer can race the final checkpoint, either as a concurrent prompt
+    // or as a separate acknowledgement that arrives after end_turn.
+    const orderedUpdates =
+      resolveSteeringMethod(turn.client.initializeResult) === undefined &&
+      this.options.turnCompletion?.sessionUpdates?.({
+        sessionKey: turn.owner.sessionKey,
+        acpxRecordId: turn.record.acpxRecordId,
+        sessionId,
+        agentName: turn.client.initializeResult?.agentInfo?.name,
+      }) === "ordered";
     return await runPromptTurn({
       client: turn.client,
       sessionId,
+      orderedUpdates,
       prompt: task.promptInput,
       timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
       conversation: turn.conversation,
@@ -1986,7 +1997,12 @@ export class AcpRuntimeManager {
     turn.record.acpSessionId = turn.activeSessionId;
     reconcileAgentSessionId(turn.record, turn.record.agentSessionId);
     applyInitializeResultToRecord(turn.record, turn.client.initializeResult);
-    if (firstTurn && stopReason === "end_turn" && !signal?.aborted) {
+    if (
+      firstTurn &&
+      stopReason === "end_turn" &&
+      !signal?.aborted &&
+      this.options.turnCompletion?.lookupFirstTurnTitle !== false
+    ) {
       await this.fillMissingFirstTurnTitle(turn);
     }
   }
