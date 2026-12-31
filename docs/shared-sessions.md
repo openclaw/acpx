@@ -65,11 +65,36 @@ its control context until pending acknowledgements and checkpoints settle.
 
 Use [`runtime.watchSession({ handle, cursor?, signal? })`](session-watch.md) to observe another client's session without submitting work. Watch streams replay retained events and follow new ones, independently of the submitting connection.
 
-Use a fresh `requestId` for every turn. The ID is preserved through queueing and local status. Reusing an ID while it is queued or active is rejected; IDs do not provide an idempotent retry API.
+Use a fresh `requestId` for every new turn. The ID is preserved through queueing and local status. Reusing an ID with a different prompt fails with `QUEUE_REQUEST_DUPLICATE` while the owner still knows the original. To run a failed or cancelled prompt again, use a new ID.
+
+To recover a submission whose result you did not receive, for example after its worker died, submit the same ID and prompt with `recoverRequest: true`:
+
+```ts
+const recovered = runtime.startTurn({
+  handle,
+  requestId,
+  mode: "prompt",
+  text,
+  recoverRequest: true,
+});
+console.log(await recovered.result);
+```
+
+A recovery never runs the prompt and never starts an owner. If the original is queued or active, the recovery follows it and receives the same result; if it has settled, the recovery receives the recorded result or error. This includes an ordinary turn from the CLI or an older shared client, but only while it is queued or active. When no record remains, or an ordinary turn with a different prompt now holds the ID, the result fails with `QUEUE_REQUEST_OUTCOME_UNKNOWN`: the original may have run, or may never have reached an owner. Inspect the session before submitting the prompt under a new ID.
+
+Without `recoverRequest`, reusing an ID with the same prompt also joins or replays a turn the owner knows, but an ID the owner does not know runs as new work.
+
+An older running owner without the `sharedRuntimeRetry` capability still accepts shared turns as ordinary submissions: it rejects an ID that is queued or active, and runs the prompt again if that ID has settled. A recovery sent to such an owner fails before dispatch with `QUEUE_SHARED_RUNTIME_RETRY_UNSUPPORTED`. Closing the session replaces the owner but does not make the earlier outcome recoverable.
+
+Each owner keeps the outcomes of its 256 most recently settled retry-capable turns, in memory only. Submissions rejected before admission, such as `QUEUE_OWNER_OVERLOADED`, are not kept. Outcomes are lost when they age out of that window or the owner exits (idle expiry, close, or crash).
+
+CLI prompts and older shared clients submit ordinary turns, whose outcomes are not kept. An ordinary turn may reuse the ID of a settled turn and runs as new work, while an ID that is queued or active is rejected with `QUEUE_REQUEST_DUPLICATE`. A retry without `recoverRequest` is also rejected while an ordinary turn holds the ID, unless the ID has a retained outcome. If the reused ID has a retained outcome, retries and recoveries keep returning that outcome, not the ordinary turn's.
+
+A retry or recovery keeps the original turn's options, including its permission policy and timeout, and cancelling the retry cancels that turn. Cancelling a retry whose original has already settled has no effect, even if another turn now uses the same ID. A retry or recovery does not receive the turn's streamed events; use `watchSession()` for those. When the original has already settled, the retry replays `promptStarted` if the original prompt reached the agent, and rejects `promptStarted` if the turn settled before its prompt was written.
 
 `turn.promptStarted` resolves when the ACP transport accepts the actual prompt, after queue waiting and session preparation. Queue acceptance alone does not resolve it. It rejects when the turn never reaches the agent. `turn.result` settles after the owner's normal prompt finalization and checkpoint attempts; it reports `completed`, `cancelled`, or `failed`.
 
-`turn.cancel()` or the turn's `AbortSignal` targets that request. Cancelling a queued turn removes it without cancelling another client's active turn. `runtime.cancel({ handle })` intentionally cancels the session's current active turn, like the CLI command.
+`turn.cancel()` or the turn's `AbortSignal` targets that turn, not a later one that reuses its ID. An older owner without `sharedRuntimeRetry`, or an older client, matches by ID alone, so use fresh IDs with them. Cancelling a queued turn removes it without cancelling another client's active turn. `runtime.cancel({ handle })` intentionally cancels the session's current active turn, like the CLI command.
 
 Cancellation also stops remaining retries during backoff or before transport admission. A final adapter response already received keeps its actual outcome while updates drain; cancellation does not replace that completed response.
 

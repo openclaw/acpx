@@ -53,6 +53,7 @@ export type QueueOwnerRecord = {
   retirement?: QueueRetirementReceipt | null;
   queueDepth: number;
   sharedRuntime?: boolean;
+  sharedRuntimeRetry?: boolean;
   sessionWatch?: boolean;
   persistsControlState?: boolean;
   mcpConfigPath?: string;
@@ -110,9 +111,13 @@ function parseQueueOwnerRecord(raw: unknown): QueueOwnerRecord | null {
 
 function parseQueueOwnerCapabilities(
   record: Record<string, unknown>,
-): Pick<QueueOwnerRecord, "sharedRuntime" | "sessionWatch" | "persistsControlState"> {
+): Pick<
+  QueueOwnerRecord,
+  "sharedRuntime" | "sharedRuntimeRetry" | "sessionWatch" | "persistsControlState"
+> {
   return {
     ...(record.sharedRuntime === true ? { sharedRuntime: true } : {}),
+    ...(record.sharedRuntimeRetry === true ? { sharedRuntimeRetry: true } : {}),
     ...(record.sessionWatch === true ? { sessionWatch: true } : {}),
     ...(record.persistsControlState === true ? { persistsControlState: true } : {}),
   };
@@ -603,6 +608,7 @@ async function stageQueueOwnerRecord(
       ...(lease.processIdentity ? { processIdentity: lease.processIdentity } : {}),
       queueDepth: Math.max(0, Math.round(queueDepth)),
       sharedRuntime: true,
+      sharedRuntimeRetry: true,
       sessionWatch: true,
       persistsControlState: true,
       ...(lease.mcpConfigPath ? { mcpConfigPath: lease.mcpConfigPath } : {}),

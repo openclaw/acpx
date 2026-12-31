@@ -156,7 +156,7 @@ for (const mode of ["backoff", "active-error", "cooperative", "gap", "settled", 
               timeoutMs: 5000,
               promptRetries: 1,
               suppressSdkConsoleErrors: true,
-              onQueueAccepted: successor ? successorAccepted.resolve : accepted.resolve,
+              onQueueAccepted: () => (successor ? successorAccepted : accepted).resolve(),
               onPromptStarted: successor
                 ? undefined
                 : () => {

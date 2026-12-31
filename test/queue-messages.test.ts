@@ -42,6 +42,45 @@ test("parseQueueRequest rejects invalid nonInteractivePermissions value", () => 
   assert.equal(parsed, null);
 });
 
+test("parseQueueRequest preserves retry flags and rejects non-boolean values", () => {
+  const request = {
+    type: "submit_prompt",
+    requestId: "req-retry",
+    message: "hello",
+    permissionMode: "approve-reads",
+    waitForCompletion: true,
+  };
+  for (const flag of ["rejoinOnDuplicate", "recoverRequest"] as const) {
+    const parsed = parseQueueRequest({ ...request, [flag]: true });
+    assert(parsed?.type === "submit_prompt");
+    assert.equal(parsed[flag], true);
+    assert.equal(parseQueueRequest({ ...request, [flag]: "true" }), null);
+  }
+  const plain = parseQueueRequest(request);
+  assert(plain);
+  assert.equal("rejoinOnDuplicate" in plain, false);
+  assert.equal("recoverRequest" in plain, false);
+});
+
+test("parseQueueRequest never widens an admission-scoped cancel", () => {
+  const request = { type: "cancel_prompt", requestId: "cancel", ownerGeneration: 1 };
+  const targeted = { ...request, targetRequestId: "turn", targetAdmissionId: "admission" };
+  assert.deepEqual(parseQueueRequest(targeted), targeted);
+  assert.deepEqual(parseQueueRequest(request), request);
+  assert.equal(parseQueueRequest({ ...request, targetAdmissionId: "admission" }), null);
+  assert.equal(parseQueueRequest({ ...targeted, targetAdmissionId: " " }), null);
+});
+
+test("parseQueueOwnerMessage reads optional admission details", () => {
+  const accepted = { type: "accepted", requestId: "turn", ownerGeneration: 1 };
+  for (const details of [{}, { admissionId: "admission" }, { settled: true }]) {
+    const message = { ...accepted, ...details };
+    assert.deepEqual(parseQueueOwnerMessage(message), message);
+  }
+  assert.equal(parseQueueOwnerMessage({ ...accepted, admissionId: 1 }), null);
+  assert.equal(parseQueueOwnerMessage({ ...accepted, settled: "true" }), null);
+});
+
 test("parseQueueRequest rejects invalid promptRetries value", () => {
   const parsed = parseQueueRequest({
     type: "submit_prompt",

@@ -98,7 +98,6 @@ test(
       const task = await owner.nextTask(1_000);
       assert(task);
       const expected = createHash("sha256");
-      expected.update(`${JSON.stringify({ type: "accepted", requestId: task.requestId })}\n`);
       for (let index = 0; index < 64; index += 1) {
         const message: QueueOwnerMessage = {
           type: "event",
@@ -130,12 +129,34 @@ test(
         "synchronous output must stop filling socket memory at backpressure",
       );
       const actual = createHash("sha256");
-      client.on("data", (chunk: Buffer) => actual.update(chunk));
+      // The admission ID is random, so check the first line apart from the hashed remainder.
+      let acceptedLine = Buffer.alloc(0);
+      let acceptedComplete = false;
+      client.on("data", (chunk: Buffer) => {
+        if (acceptedComplete) {
+          actual.update(chunk);
+          return;
+        }
+        const newline = chunk.indexOf("\n");
+        const lineEnd = newline < 0 ? chunk.length : newline + 1;
+        acceptedLine = Buffer.concat([acceptedLine, chunk.subarray(0, lineEnd)]);
+        acceptedComplete = newline >= 0;
+        actual.update(chunk.subarray(lineEnd));
+      });
       const ended = once(client, "end", { signal: AbortSignal.timeout(5_000) });
       task.close();
       owner.completeTask(task);
       client.resume();
       await ended;
+      const { admissionId } = JSON.parse(acceptedLine.toString("utf8")) as {
+        admissionId?: unknown;
+      };
+      assert(typeof admissionId === "string");
+      assert.match(admissionId, /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u);
+      assert.equal(
+        acceptedLine.toString("utf8"),
+        `${JSON.stringify({ type: "accepted", requestId: task.requestId, admissionId })}\n`,
+      );
       assert.equal(actual.digest("hex"), expected.digest("hex"));
     });
   },

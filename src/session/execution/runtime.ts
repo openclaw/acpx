@@ -523,9 +523,7 @@ function buildQueuedTaskRunOptions(
     onPromptActive: options.onPromptActive,
     onPromptFinalizing: options.onPromptFinalizing,
     onPromptRequestWritten: () => {
-      if (task.reportPromptStarted) {
-        task.send({ type: "prompt_started", requestId: task.requestId });
-      }
+      task.send({ type: "prompt_started", requestId: task.requestId });
     },
     handleProcessInterrupts: options.handleProcessInterrupts,
     waitSignal: options.waitSignal,
@@ -534,9 +532,6 @@ function buildQueuedTaskRunOptions(
 }
 
 function sendQueuedTaskResult(task: QueueTask, result: SessionSendResult): void {
-  if (!task.waitForCompletion) {
-    return;
-  }
   task.send({
     type: "result",
     requestId: task.requestId,
@@ -545,9 +540,6 @@ function sendQueuedTaskResult(task: QueueTask, result: SessionSendResult): void 
 }
 
 function sendQueuedTaskError(task: QueueTask, error: unknown): void {
-  if (!task.waitForCompletion) {
-    return;
-  }
   const normalizedError = normalizeOutputError(error, {
     origin: "runtime",
     detailCode: "QUEUE_RUNTIME_PROMPT_FAILED",

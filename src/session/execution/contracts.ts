@@ -21,6 +21,7 @@ import type {
   SessionRecord,
 } from "../../types.js";
 import type { SessionConfigurationOptions } from "../configuration.js";
+import type { QueueAcceptance } from "../queue/messages.js";
 
 export type SessionConnectionOptions = {
   agentProcessEnvironment?: AgentProcessEnvironment;
@@ -88,7 +89,10 @@ export type SessionSendOptions = {
   sessionId: string;
   requestId?: string;
   requireSharedRuntime?: boolean;
-  onQueueAccepted?: () => void;
+  rejoinOnDuplicate?: boolean;
+  /** Only joins or replays an earlier `requestId`; never starts an owner or a turn. */
+  recoverRequest?: boolean;
+  onQueueAccepted?: (acceptance: QueueAcceptance) => void;
   onPromptStarted?: () => void;
   /** Detaches this submitting client without cancelling the accepted prompt. */
   signal?: AbortSignal;

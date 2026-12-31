@@ -123,7 +123,7 @@ export type {
 export const ACPX_BACKEND_ID = "acpx";
 
 export { createSharedAcpRuntime, SharedAcpRuntime } from "./runtime/shared.js";
-export type { SharedAcpRuntimeOptions } from "./runtime/shared.js";
+export type { SharedAcpRuntimeOptions, SharedAcpRuntimeTurnInput } from "./runtime/shared.js";
 export type { SessionWatchEvent, SessionWatchResult } from "./session/journal.js";
 
 type AcpxRuntimeLike = AcpRuntime & {
