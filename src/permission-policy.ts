@@ -89,9 +89,13 @@ export async function loadPermissionPolicySpec(
   spec: string | undefined,
   cwd: string,
 ): Promise<PermissionPolicy | undefined> {
-  const trimmed = spec?.trim();
-  if (!trimmed) {
+  if (spec === undefined) {
     return undefined;
+  }
+
+  const trimmed = spec.trim();
+  if (trimmed.length === 0) {
+    throw new Error("Permission policy must not be empty");
   }
 
   if (trimmed.startsWith("{")) {
