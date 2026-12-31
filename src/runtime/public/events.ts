@@ -303,7 +303,12 @@ function truncateToolSummary(value: string): string {
   if (value.length <= TOOL_OUTPUT_SUMMARY_MAX_CHARS) {
     return value;
   }
-  return `${value.slice(0, TOOL_OUTPUT_SUMMARY_MAX_CHARS - 1)}…`;
+  let end = TOOL_OUTPUT_SUMMARY_MAX_CHARS - 1;
+  const last = value.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    end -= 1;
+  }
+  return `${value.slice(0, end)}…`;
 }
 
 function readToolContentText(value: unknown): string | undefined {

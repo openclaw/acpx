@@ -1156,3 +1156,24 @@ test("tool_call ids keep their exact wire text", () => {
     }
   }
 });
+
+test("tool_call summaries keep a cut emoji whole", () => {
+  for (const sessionUpdate of ["tool_call", "tool_call_update"]) {
+    for (const [prefixLength, ending] of [
+      [498, "x…"],
+      [497, "x\u{1F600}…"],
+    ] as const) {
+      const event = eventFromSessionUpdate({
+        sessionUpdate,
+        toolCallId: "call_EMOJI",
+        rawOutput: `${"x".repeat(prefixLength)}\u{1F600}tail`,
+      });
+      assert.ok(event?.type === "tool_call");
+      assert.equal(Buffer.from(event.text, "utf8").toString("utf8"), event.text);
+      assert.ok(
+        event.text.endsWith(ending),
+        `${prefixLength}: ${JSON.stringify(event.text.slice(-4))}`,
+      );
+    }
+  }
+});
