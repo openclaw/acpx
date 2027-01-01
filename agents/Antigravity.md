@@ -79,6 +79,13 @@ advertised in the session configuration; do not infer them from another Google
 client or silently substitute an unavailable model. acpx uses its existing ACP
 session reconnect and model configuration support.
 
+If resume cannot read a conversation, ACPX tries `session/load` on the same ID
+when the server advertises it. A temporary read error does not establish deletion.
+A typed missing-conversation response for an ACPX-created persistent session is
+reported as `SESSION_RESUME_NOT_FOUND`, without creating a replacement or sending
+the prompt. An embedding host with retained history can then choose to start fresh.
+Explicit attachments and imported sessions keep strict-resume behavior.
+
 ## Appended system prompt
 
 When the server advertises `agentCapabilities._meta.antigravity.systemPrompt.append`

@@ -1380,6 +1380,15 @@ export class AcpClient {
     return result;
   }
 
+  private canLoadAfterResumeFailure(error: unknown): boolean {
+    return (
+      !this.isOpenClawAgent() &&
+      this.supportsLoadSession() &&
+      error instanceof RequestError &&
+      [-32603, -32601, -32002].includes(error.code)
+    );
+  }
+
   async resumeSession(
     sessionId: string,
     cwd = this.options.cwd,
@@ -1394,21 +1403,37 @@ export class AcpClient {
     }
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
-    const response = await this.runConnectionRequest(
-      () =>
-        connection.agent.request(methods.agent.session.resume, {
-          sessionId,
-          cwd: sessionCwd,
-          mcpServers: this.sessionMcpServers(),
-          _meta: openClaw
-            ? {
-                ...this.sessionMeta(),
-                ...openClawResumeMeta(sessionId, this.options.agentCommand, this.options.agentArgv),
-              }
-            : this.sessionMeta(),
-        }),
-      authority,
-    );
+    let response: ResumeSessionResponse;
+    try {
+      response = await this.runConnectionRequest(
+        () =>
+          connection.agent.request(methods.agent.session.resume, {
+            sessionId,
+            cwd: sessionCwd,
+            mcpServers: this.sessionMcpServers(),
+            _meta: openClaw
+              ? {
+                  ...this.sessionMeta(),
+                  ...openClawResumeMeta(
+                    sessionId,
+                    this.options.agentCommand,
+                    this.options.agentArgv,
+                  ),
+                }
+              : this.sessionMeta(),
+          }),
+        authority,
+      );
+    } catch (error) {
+      assertControlAuthority(authority);
+      if (!this.canLoadAfterResumeFailure(error)) {
+        throw error;
+      }
+      return await this.loadSessionWithOptions(sessionId, cwd, {
+        suppressReplayUpdates: true,
+        authority,
+      });
+    }
 
     this.loadedSessionId = sessionId;
     const result = toReconnectedSessionResult(response);

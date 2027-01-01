@@ -1507,6 +1507,84 @@ for (const method of ["load", "resume"] as const) {
   });
 }
 
+for (const scenario of [
+  { name: "read failure", resumeCode: -32603 },
+  { name: "missing resume", resumeCode: -32002 },
+  { name: "unsupported resume", resumeCode: -32601 },
+  { name: "missing load", resumeCode: -32603, loadCode: -32002 },
+  { name: "temporary load", resumeCode: -32603, loadCode: -32603 },
+  { name: "authentication", resumeCode: -32000, noLoad: true },
+  { name: "permission", resumeCode: -32001, noLoad: true },
+  { name: "unadvertised load", resumeCode: -32603, noLoad: true },
+  { name: "OpenClaw bridge", resumeCode: -32603, noLoad: true },
+  { name: "cancelled", resumeCode: -32603, noLoad: true },
+]) {
+  test(`AcpClient same-session load fallback: ${scenario.name}`, async (t) => {
+    const fixture = createClientFixture(t, {
+      client: {
+        agentCommand: scenario.name === "OpenClaw bridge" ? "openclaw acp" : "fixture-agent",
+        sessionOptions: { systemPrompt: { append: "retained instructions" } },
+      },
+    });
+    asInternals(fixture.client).initResult = {
+      agentCapabilities: {
+        loadSession: scenario.name !== "unadvertised load",
+        sessionCapabilities: { resume: {} },
+      },
+    };
+    const controller = new AbortController();
+    const pending = fixture.track(
+      fixture.client.resumeSession("original-session", process.cwd(), {
+        signal: controller.signal,
+      }),
+    );
+    const resume = await fixture.message(0);
+    assert("method" in resume && "id" in resume);
+    assert.equal(resume.method, "session/resume");
+    if (scenario.name === "cancelled") {
+      controller.abort(new Error("cancelled before load"));
+    }
+    await fixture.send({
+      jsonrpc: "2.0",
+      id: resume.id,
+      error: { code: scenario.resumeCode, message: "Failed to read session; retry or load" },
+    });
+    if (scenario.noLoad) {
+      await assert.rejects(pending);
+      assert.equal(fixture.messages.length, 1);
+      return;
+    }
+    const load = await Promise.race([
+      fixture.message(1),
+      pending.then(() => assert.fail("resume settled before load")),
+    ]);
+    assert("method" in load && "id" in load);
+    assert.equal(load.method, "session/load");
+    assert.deepEqual(load.params, resume.params);
+    assert.equal(asInternals(fixture.client).suppressSessionUpdates, true);
+    if (scenario.loadCode) {
+      await fixture.send({
+        jsonrpc: "2.0",
+        id: load.id,
+        error: { code: scenario.loadCode, message: "load failed" },
+      });
+      await assert.rejects(pending, { code: scenario.loadCode });
+      assert.equal(asInternals(fixture.client).loadedSessionId, undefined);
+    } else {
+      await fixture.reply(load, {
+        models: {
+          currentModelId: "restored-model",
+          availableModels: [{ modelId: "restored-model", name: "Restored model" }],
+        },
+      });
+      assert.equal((await pending).models?.currentModelId, "restored-model");
+      assert.equal(asInternals(fixture.client).loadedSessionId, "original-session");
+    }
+    assert.equal(asInternals(fixture.client).suppressSessionUpdates, false);
+    assert.equal(fixture.messages.length, 2);
+  });
+}
+
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {
   assert.deepEqual(resolveClaudeCodeSettingSources({}), ["project", "local"]);
   assert.deepEqual(resolveClaudeCodeSettingSources({ ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "1" }), [

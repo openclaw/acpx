@@ -179,15 +179,29 @@ function requiresSameSession(options: ConnectAndLoadSessionOptions): boolean {
   );
 }
 
+function isUnattachedSession(record: SessionRecord, strictResume = false): boolean {
+  return (
+    !strictResume &&
+    !record.importedFrom &&
+    !record.messages.includes("Resume") &&
+    record.acpx?.session_origin === "new"
+  );
+}
+
 function makeSessionResumeRequiredError(params: {
   record: SessionRecord;
   reason: string;
   cause?: unknown;
+  strictResume?: boolean;
 }): SessionResumeRequiredError {
   return new SessionResumeRequiredError(
     `Persistent ACP session ${params.record.acpSessionId} could not be resumed: ${params.reason}`,
     {
       cause: params.cause instanceof Error ? params.cause : undefined,
+      ...(isUnattachedSession(params.record, params.strictResume) &&
+      extractAcpError(params.cause)?.code === -32002
+        ? { detailCode: "SESSION_RESUME_NOT_FOUND", retryable: false }
+        : {}),
     },
   );
 }
@@ -1240,6 +1254,7 @@ async function recoverRuntimeSessionLoadFailure(
         record: params.record,
         reason: loadError,
         cause: error,
+        strictResume: params.strictResume,
       });
     }
     throw error;
