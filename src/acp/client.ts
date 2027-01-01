@@ -1387,6 +1387,7 @@ export class AcpClient {
 
   private canLoadAfterResumeFailure(error: unknown): error is { code: number } {
     return (
+      !this.closing &&
       !this.isOpenClawAgent() &&
       this.supportsLoadSession() &&
       error instanceof RequestError &&
@@ -1438,10 +1439,12 @@ export class AcpClient {
       assertControlAuthority(retryAuthority);
       this.loadRetryPending = true;
       try {
-        return await this.loadSessionWithOptions(sessionId, cwd, {
+        const loaded = await this.loadSessionWithOptions(sessionId, cwd, {
           suppressReplayUpdates: true,
           authority: retryAuthority,
         });
+        assertControlAuthority(retryAuthority);
+        return loaded;
       } finally {
         this.loadRetryPending = false;
       }

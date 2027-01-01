@@ -1520,6 +1520,7 @@ for (const scenario of [
   { name: "unadvertised load", resumeCode: -32603, noLoad: true },
   { name: "OpenClaw bridge", resumeCode: -32603, noLoad: true },
   { name: "cancelled", resumeCode: -32603, noLoad: true },
+  { name: "cancelled during load", resumeCode: -32603 },
 ]) {
   test(`AcpClient same-session load fallback: ${scenario.name}`, async (t) => {
     const fixture = createClientFixture(t, {
@@ -1572,6 +1573,10 @@ for (const scenario of [
       });
       await assert.rejects(pending, { code: scenario.loadCode });
       assert.equal(asInternals(fixture.client).loadedSessionId, undefined);
+    } else if (scenario.name === "cancelled during load") {
+      controller.abort();
+      await fixture.reply(load, {});
+      await assert.rejects(pending, (error) => error === controller.signal.reason);
     } else {
       await fixture.reply(load, {
         models: {
@@ -1586,6 +1591,29 @@ for (const scenario of [
     assert.equal(fixture.messages.length, 2);
   });
 }
+
+test("a late resume error cannot start a load during setup cleanup", async (t) => {
+  const release = createDeferred<void>();
+  const fixture = createClientFixture(t, { release: () => release.resolve() });
+  const client = asInternals(fixture.client);
+  client.initResult = { agentCapabilities: { loadSession: true } };
+  client.terminalManager = { shutdown: () => release.promise };
+  const pending = fixture.track(fixture.client.resumeSession("original"));
+  const resume = await fixture.message(0);
+  assert("method" in resume && "id" in resume);
+  const closing = fixture.track(fixture.client.close());
+  await fixture.send({
+    jsonrpc: "2.0",
+    id: resume.id,
+    error: { code: -32603, message: "Failed to read session" },
+  });
+  await Promise.race([
+    assert.rejects(pending, { code: -32603 }),
+    fixture.message(1).then(() => assert.fail("load sent during cleanup")),
+  ]);
+  release.resolve();
+  await closing;
+});
 
 test("a late resume error cannot start a load after reconnect times out", async (t) => {
   const fixture = createClientFixture(t);

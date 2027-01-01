@@ -301,7 +301,7 @@ type PreparedRuntimeTurnState = {
 };
 
 async function withSessionSetupTimeout<T>(
-  method: string,
+  method: string | (() => string),
   request: Promise<T>,
   timeoutMs: number | undefined,
 ): Promise<T> {
@@ -311,9 +311,10 @@ async function withSessionSetupTimeout<T>(
     if (!(error instanceof TimeoutError)) {
       throw error;
     }
+    const stalled = typeof method === "string" ? method : method();
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
-      `ACP ${method} did not complete within ${timeoutMs}ms. Retry session setup and check that the configured ACP agent is responding.`,
+      `ACP ${stalled} did not complete within ${timeoutMs}ms. Retry session setup and check that the configured ACP agent is responding.`,
       { cause: error },
     );
   }
@@ -328,7 +329,7 @@ async function createOrLoadRuntimeSession(
   if (resumeSessionId) {
     if (client.supportsResumeSession()) {
       const resumed = await withSessionSetupTimeout(
-        "session/resume",
+        () => (client.retryingResume ? "session/load" : "session/resume"),
         client.resumeSession(resumeSessionId, cwd),
         timeoutMs,
       );
