@@ -1291,6 +1291,12 @@ class MockAgent {
     if (params.configId === "mode" && typeof params.value === "string") {
       session.modeId = params.value;
     } else if (params.configId === this.options.modelConfigId && typeof params.value === "string") {
+      const release = process.env.ACPX_TEST_MODEL_RELEASE;
+      if (release) {
+        while (!existsSync(release)) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        }
+      }
       if (this.options.setSessionModelFails) {
         throw new Error("setSessionModel failed");
       }

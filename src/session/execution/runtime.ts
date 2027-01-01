@@ -307,16 +307,19 @@ async function applyPromptConfiguration(
   activeSessionId: string,
   record: SessionRecord,
   options: RunSessionPromptOptions,
+  retrySignal?: AbortSignal,
 ): Promise<void> {
-  const modelApplied = await applyPromptModelIfAdvertised({
-    client,
-    sessionId: activeSessionId,
-    requestedModel: options.sessionOptions?.model,
-    record,
-    timeoutMs: options.timeoutMs,
-    suppressWarnings: options.suppressSdkConsoleErrors,
-    signal: options.ownedSignal,
-  });
+  const select = () =>
+    applyPromptModelIfAdvertised({
+      client,
+      sessionId: activeSessionId,
+      requestedModel: options.sessionOptions?.model,
+      record,
+      timeoutMs: options.timeoutMs,
+      suppressWarnings: options.suppressSdkConsoleErrors,
+      signal: retrySignal ?? options.ownedSignal,
+    });
+  const modelApplied = retrySignal ? await client.withResumeRetry(select) : await select();
   const configured = await applySessionConfigOptions({
     client,
     sessionId: activeSessionId,
@@ -981,18 +984,19 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     pendingConnectOutputMessages.length = 0;
   };
 
+  const queueSignal = options.ownedSignal ? undefined : options.waitSignal;
+  const cancelRetry = () => {
+    if (client.retryingResume) {
+      // No prompt exists to cancel. Cleanup awaits this same close and reports failures.
+      closeClientOnExit = true;
+      void closeOwnedClient().catch(() => {});
+    }
+  };
+
   const connectForPrompt = async () => {
     const connectStartedAt = Date.now();
     const model = requestedModelId(options.sessionOptions?.model);
 
-    const queueSignal = options.ownedSignal ? undefined : options.waitSignal;
-    const cancelRetry = () => {
-      if (client.retryingResume) {
-        // No prompt exists to cancel. Cleanup awaits this same close and reports failures.
-        void closeOwnedClient().catch(() => {});
-      }
-    };
-    queueSignal?.addEventListener("abort", cancelRetry, { once: true });
     try {
       const connected = await measurePerf("runtime.connect_and_load", async () => {
         return await connectAndLoadSession({
@@ -1028,8 +1032,6 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       closeClientOnExit = true;
       flushConnectOutput(!isTurnCancellation(error, options.waitSignal));
       throw error;
-    } finally {
-      queueSignal?.removeEventListener("abort", cancelRetry);
     }
   };
 
@@ -1150,27 +1152,32 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     return response;
   };
 
-  const runPrompt = async (): Promise<SessionSendResult> => {
-    options.ownedSignal?.throwIfAborted();
-    const {
-      sessionId: activeSessionId,
-      resumed,
-      loadError,
-      reusingLoadedSession,
-    } = await connectForPrompt();
-    options.ownedSignal?.throwIfAborted();
-
+  const preparePrompt = async () => {
+    queueSignal?.addEventListener("abort", cancelRetry, { once: true });
+    let retrySignal: AbortSignal | undefined;
     try {
-      if (!options.skipConfigurationForLoadedSession || !reusingLoadedSession) {
-        await applyPromptConfiguration(client, activeSessionId, record, options);
+      const connected = await connectForPrompt();
+      assertControlAuthority({ signal: options.ownedSignal });
+      if (!options.skipConfigurationForLoadedSession || !connected.reusingLoadedSession) {
+        retrySignal = connected.retrySignal;
+        await applyPromptConfiguration(client, connected.sessionId, record, options, retrySignal);
       }
+      return connected;
     } catch (error) {
       if (error instanceof TimeoutError) {
         // A late model acknowledgement can change the adapter after this turn fails.
         closeClientOnExit = true;
       }
+      retrySignal?.throwIfAborted();
       throw error;
+    } finally {
+      queueSignal?.removeEventListener("abort", cancelRetry);
     }
+  };
+
+  const runPrompt = async (): Promise<SessionSendResult> => {
+    options.ownedSignal?.throwIfAborted();
+    const { sessionId: activeSessionId, resumed, loadError } = await preparePrompt();
     options.ownedSignal?.throwIfAborted();
 
     output.setContext({

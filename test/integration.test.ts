@@ -3411,22 +3411,33 @@ test("integration: same-session load recovery hides the handled resume error", a
 });
 
 test("integration: cancel releases a stalled load retry without a queue timeout", async () => {
+  await checkRetryCancellation("session/load");
+});
+
+test("integration: cancel releases a stalled model selection after a load retry", async () => {
+  await checkRetryCancellation("session/set_config_option");
+});
+
+async function checkRetryCancellation(method: "session/load" | "session/set_config_option") {
   await withTempHome(async (home) => {
     const log = path.join(home, "requests.jsonl");
     const release = path.join(home, "release");
     const arg = JSON.stringify(`stream-wait-file ${release}`);
-    const agent = `${MOCK_AGENT_COMMAND} --resume-session-not-found --load-session-action ${arg}`;
+    const selectModel = method === "session/set_config_option";
+    const action = selectModel ? "--advertise-models" : `--load-session-action ${arg}`;
+    const agent = `${LOAD_CAPABLE_MOCK_AGENT_COMMAND} --resume-session-not-found ${action}`;
     const cli = (...args: string[]) =>
       runCli(["--agent", agent, "--cwd", home, "--format", "json", "--ttl", "1", ...args], home, {
-        env: { ACPX_TEST_REQUEST_LOG: log },
+        env: { ACPX_TEST_REQUEST_LOG: log, ACPX_TEST_MODEL_RELEASE: release },
       });
     const created = await cli("sessions", "new");
     assert.equal(created.code, 0, created.stderr);
-    const pending = cli("prompt", "echo must-not-send");
+    const args = selectModel ? ["--model", "fast-model"] : [];
+    const pending = cli(...args, "prompt", "echo must-not-send");
     try {
       await waitFor(async () => {
         const requests = parseJsonRpcOutputLines(await fs.readFile(log, "utf8"));
-        return requests.some((request) => request.method === "session/load") ? true : null;
+        return requests.some((request) => request.method === method) ? true : null;
       }, 5_000);
       const cancel = await cli("cancel");
       assert.equal(JSON.parse(cancel.stdout).cancelled, true);
@@ -3438,7 +3449,7 @@ test("integration: cancel releases a stalled load retry without a queue timeout"
       await pending;
     }
   });
-});
+}
 
 test("integration: prompt reconnect uses session/resume when advertised", async () => {
   await withTempHome(async (homeDir) => {

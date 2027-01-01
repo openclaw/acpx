@@ -116,6 +116,7 @@ export type ConnectAndLoadSessionResult = {
   resumed: boolean;
   loadError?: string;
   replayedModel?: true;
+  retrySignal?: AbortSignal;
 };
 
 const SESSION_LOAD_UNSUPPORTED_CODES = new Set([-32601, -32602]);
@@ -546,9 +547,8 @@ export async function connectAndLoadSession(
   const desiredModelId = getDesiredModelId(record.acpx);
   const desiredConfigOptions = getDesiredConfigOptions(record.acpx);
   const storedProcessAlive = isProcessAlive(record.pid);
-  const shouldReconnect = Boolean(record.pid) && !storedProcessAlive;
 
-  logReconnectAttempt(record, storedProcessAlive, shouldReconnect, options.verbose);
+  logReconnectAttempt(record, storedProcessAlive, options.verbose);
 
   const reusingLoadedSession = await prepareReconnectClient(options);
   assertControlAuthority(options.authority);
@@ -586,6 +586,7 @@ export async function connectAndLoadSession(
     createdFreshSession,
   );
 
+  const retryAuthority = options.retrySignal ? loadState.retryAuthority : undefined;
   const preferenceReplay = await replaySessionPreferences({
     client,
     record,
@@ -600,7 +601,7 @@ export async function connectAndLoadSession(
     originalAcpx,
     desiredModeId,
     reportedModeId: loadState.reportedModeId,
-    retryAuthority: options.retrySignal ? loadState.retryAuthority : undefined,
+    retryAuthority,
     configOptionsPresent: loadState.configOptionsPresent,
     desiredModelId,
     desiredConfigOptions,
@@ -627,6 +628,7 @@ export async function connectAndLoadSession(
     agentSessionId: record.agentSessionId,
     resumed,
     loadError,
+    ...(retryAuthority ? { retrySignal: options.retrySignal } : {}),
     ...(preferenceReplay.modelReplay.replayed ? { replayedModel: true } : {}),
   };
 }
@@ -707,7 +709,6 @@ function clearRemovedModelState(record: SessionRecord, shouldClear: boolean): vo
 function logReconnectAttempt(
   record: SessionRecord,
   storedProcessAlive: boolean,
-  shouldReconnect: boolean,
   verbose: boolean | undefined,
 ): void {
   if (!verbose) {
@@ -719,7 +720,7 @@ function logReconnectAttempt(
     );
     return;
   }
-  if (shouldReconnect) {
+  if (record.pid) {
     process.stderr.write(
       `[acpx] saved session pid ${record.pid} is dead; respawning agent and attempting session reconnect\n`,
     );
