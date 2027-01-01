@@ -151,11 +151,18 @@ function rethrowAuthorityFailure(replay: ReplayState, error: unknown): void {
   }
 }
 
-function shouldFallbackToNewSession(error: unknown, record: SessionRecord): boolean {
+function shouldFallbackToNewSession(
+  error: unknown,
+  record: SessionRecord,
+  requireNotFound: boolean,
+): boolean {
   if (isHardReconnectFailure(error)) {
     return false;
   }
   const acp = extractAcpError(error);
+  if (requireNotFound) {
+    return acp?.code === -32002;
+  }
   if (isAcpResourceNotFoundError(error) || isUnsupportedSessionLoadAcpError(acp)) {
     return true;
   }
@@ -1273,6 +1280,7 @@ async function recoverRuntimeSessionLoadFailure(
 
 function canRecoverLoadWithFreshSession(
   params: {
+    client: AcpClient;
     record: SessionRecord;
     sameSessionOnly: boolean;
     promptRecorded?: boolean;
@@ -1284,7 +1292,11 @@ function canRecoverLoadWithFreshSession(
     return false;
   }
   if (!params.sameSessionOnly) {
-    return shouldFallbackToNewSession(error, params.record);
+    const requireNotFound =
+      params.client.supportsResumeSession() &&
+      params.client.supportsLoadSession() &&
+      !isUnpromptedNewSession(params.record, params.promptRecorded);
+    return shouldFallbackToNewSession(error, params.record, requireNotFound);
   }
   // A load error alone cannot prove that earlier remote context is empty.
   const code = extractAcpError(error)?.code;

@@ -1027,6 +1027,59 @@ for (const control of [
   });
 }
 
+test("cancelling a cold resume prevents a follow-up load", async () => {
+  await withTempHome("acpx-cancel-resume-", async (cwd) => {
+    const methods: string[] = [];
+    const controller = new AbortController();
+    const options = {
+      cwd,
+      sessionStore: createFileSessionStore({ stateDir: cwd }),
+      agentRegistry: createAgentRegistry({
+        overrides: {
+          fixture: [
+            process.execPath,
+            MOCK_AGENT_PATH,
+            "--supports-load-session",
+            "--resume-session-not-found",
+          ],
+        },
+      }),
+      permissionMode: "deny-all" as const,
+    };
+    const first = createAcpRuntime(options);
+    const handle = await first.ensureSession({
+      sessionKey: "cancel-resume",
+      agent: "fixture",
+      mode: "persistent",
+    });
+    await first.shutdown();
+    const runtime = createAcpRuntime({
+      ...options,
+      onAcpMessage(direction, message) {
+        if (direction === "outbound" && "method" in message) {
+          methods.push(message.method);
+          if (message.method === "session/resume") {
+            controller.abort();
+          }
+        }
+      },
+    });
+    try {
+      const turn = runtime.startTurn({
+        handle,
+        text: "do not send",
+        mode: "prompt",
+        requestId: "cancel",
+        signal: controller.signal,
+      });
+      assert.equal((await turn.result).status, "cancelled");
+      assert(!methods.includes("session/load"));
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
 test("settled turn handle cancel does not cancel a later turn on the reused client", async (t) => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-stale-cancel-"));
   const runtime = createAcpRuntime({

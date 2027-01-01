@@ -371,11 +371,7 @@ function isInboundResponse(direction: AcpMessageDirection, message: AcpJsonRpcMe
 
 function filterBufferedConnectOutput(
   messages: BufferedAcpOutputMessage[],
-  loadError: string | undefined,
 ): BufferedAcpOutputMessage[] {
-  if (loadError == null) {
-    return messages;
-  }
   const pending = new Map<string, number>();
   const suppressed = new Set<number>();
   for (const [index, { direction, message }] of messages.entries()) {
@@ -970,9 +966,11 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     }),
   };
 
-  const flushConnectOutput = (loadError?: string): void => {
+  const flushConnectOutput = (hideReconnectErrors: boolean): void => {
     bufferingConnectOutput = false;
-    const outputMessages = filterBufferedConnectOutput(pendingConnectOutputMessages, loadError);
+    const outputMessages = hideReconnectErrors
+      ? filterBufferedConnectOutput(pendingConnectOutputMessages)
+      : pendingConnectOutputMessages;
     for (const { direction, message } of outputMessages) {
       acpErrors.observe(output, direction, message);
     }
@@ -995,7 +993,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           suppressWarnings: options.suppressSdkConsoleErrors,
           promptRecorded: true,
           activeController,
-          authority: { signal: options.ownedSignal },
+          authority: { signal: options.waitSignal },
           onClientAvailable: () => {
             options.onClientAvailable?.(activeController);
             notifiedClientAvailable = true;
@@ -1008,13 +1006,13 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           },
         });
       });
-      flushConnectOutput(connected.loadError);
+      flushConnectOutput(true);
       emitConnectPerfMetric(connectStartedAt, options.verbose);
       return connected;
     } catch (error) {
       // A shared queue client must reconnect after an incomplete preference replay.
       closeClientOnExit = true;
-      flushConnectOutput();
+      flushConnectOutput(isTurnCancellation(error, options.waitSignal));
       throw error;
     }
   };
@@ -1204,6 +1202,13 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       options.ownedSignal?.throwIfAborted();
       return result;
     } catch (error) {
+      if (!options.ownedSignal && isTurnCancellation(error, options.waitSignal)) {
+        return {
+          ...toPromptResult("cancelled", record.acpxRecordId, client, permissionStatsBefore),
+          record,
+          resumed: false,
+        };
+      }
       const failure = directExecutionError(error, options.ownedSignal);
       const matchedAcpError = acpErrors.match(failure);
       attachAcpErrorPayload(failure, matchedAcpError);

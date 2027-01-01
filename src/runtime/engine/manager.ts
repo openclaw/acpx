@@ -224,7 +224,7 @@ type ExistingRuntimeSession = {
 };
 
 type RuntimeTurnTaskState = {
-  pendingCancel: boolean;
+  beforePrompt: AbortController;
   turnActive: boolean;
   activeController: ActiveSessionController | null;
   cancelDeadline?: NodeJS.Timeout;
@@ -1347,7 +1347,7 @@ export class AcpRuntimeManager {
     const sessionReady = createDeferred<void>();
     void sessionReady.promise.catch(() => {});
     const state: RuntimeTurnTaskState = {
-      pendingCancel: false,
+      beforePrompt: new AbortController(),
       turnActive: true,
       activeController: null,
     };
@@ -1369,7 +1369,7 @@ export class AcpRuntimeManager {
       if (!state.turnActive) {
         return false;
       }
-      state.pendingCancel = true;
+      state.beforePrompt.abort();
       return true;
     };
 
@@ -1834,7 +1834,7 @@ export class AcpRuntimeManager {
       this.armRuntimeTurnCancelDeadline(task, turn);
       return await turn.client.requestCancelActivePrompt();
     }
-    task.state.pendingCancel = true;
+    task.state.beforePrompt.abort();
     return true;
   }
 
@@ -1931,6 +1931,7 @@ export class AcpRuntimeManager {
       strictResume: this.exactSessionRecordIds.has(turn.record.acpxRecordId),
       timeoutMs: this.options.timeoutMs,
       promptRecorded: true,
+      authority: task.state.beforePrompt,
       activeController: task.state.activeController!,
       onClientAvailable: () => this.publishRuntimeTurnController(task, turn),
       onConnectedRecord: (connectedRecord) => {
@@ -1969,10 +1970,9 @@ export class AcpRuntimeManager {
   }
 
   private cancelRuntimeTurnBeforePrompt(task: RuntimeTurnTask): boolean {
-    if (!task.state.pendingCancel && !task.input.signal?.aborted) {
+    if (!task.state.beforePrompt.signal.aborted && !task.input.signal?.aborted) {
       return false;
     }
-    task.state.pendingCancel = false;
     task.promptStarted.reject(new Error("ACP turn cancelled before prompt submission."));
     return true;
   }
@@ -2021,10 +2021,14 @@ export class AcpRuntimeManager {
         ),
       );
     }
-    if (!task.input.signal?.aborted || error !== task.input.signal.reason) {
+    const { signal } = task.state.beforePrompt;
+    if (signal.aborted && error === signal.reason) {
+      this.cancelRuntimeTurnBeforePrompt(task);
+    } else if (task.input.signal?.aborted && error === task.input.signal.reason) {
+      task.promptStarted.reject(error);
+    } else {
       return this.failRuntimeTurn(task, error);
     }
-    task.promptStarted.reject(error);
     task.sessionReady.reject(error);
     return { status: "cancelled", stopReason: "cancelled" };
   }

@@ -3376,6 +3376,22 @@ test("integration: prompt text after the command does not trigger --mcp-config l
   });
 });
 
+test("integration: same-session load recovery hides the handled resume error", async () => {
+  await withTempHome(async (home) => {
+    const agent = `${LOAD_CAPABLE_MOCK_AGENT_COMMAND} --resume-session-not-found`;
+    const base = ["--agent", agent, "--cwd", home, "--format", "json", "--ttl", "1"];
+    const created = await runCli([...base, "sessions", "new"], home);
+    assert.equal(created.code, 0, created.stderr);
+    const { acpxSessionId } = JSON.parse(created.stdout) as { acpxSessionId: string };
+    const prompt = await runCli([...base, "prompt", "echo recovered"], home);
+    assert.equal(prompt.code, 0, prompt.stderr);
+    const messages = parseJsonRpcOutputLines(prompt.stdout);
+    assert(!messages.some((message) => "error" in message), prompt.stdout);
+    const load = messages.find((message) => message.method === "session/load");
+    assert.equal((load?.params as { sessionId?: string })?.sessionId, acpxSessionId);
+  });
+});
+
 test("integration: prompt reconnect uses session/resume when advertised", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));
