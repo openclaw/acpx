@@ -6281,6 +6281,76 @@ test("AcpRuntimeManager rejects steering when no turn is active", async () => {
   );
 });
 
+for (const { name, args, cancelAt, retry } of [
+  {
+    name: "cancelling a stalled load retry retires the client before the reply",
+    args: ["--resume-session-not-found", "--load-session-action", "sleep 3000"],
+    cancelAt: "session/load",
+    retry: true,
+  },
+  {
+    name: "a direct load still reports a disconnect after cancellation",
+    args: ["--load-session-action", "disconnect 0"],
+    cancelAt: "session/load",
+  },
+  {
+    name: "a resume without a load retry still reports failure after cancellation",
+    args: ["--resume-session-not-found"],
+    cancelAt: "session/resume",
+  },
+]) {
+  test(name, async () => {
+    const cwd = process.cwd();
+    const record = makeSessionRecord({
+      acpxRecordId: "stalled-retry",
+      acpSessionId: "original",
+      cwd,
+      agentCommand: process.execPath,
+      agentArgv: [
+        process.execPath,
+        fileURLToPath(new URL("./mock-agent.js", import.meta.url)),
+        ...args,
+      ],
+    });
+    const controller = new AbortController();
+    let answered = false;
+    const manager = new AcpRuntimeManager(
+      {
+        ...createRuntimeOptions({ cwd, sessionStore: new InMemorySessionStore([record]) }),
+        onAcpMessage(direction, frame) {
+          if (direction === "outbound" && "method" in frame && frame.method === cancelAt) {
+            controller.abort();
+          } else if (controller.signal.aborted && direction === "inbound" && "result" in frame) {
+            answered = true;
+          }
+        },
+      },
+      { cancelDeadlineMs: 100 },
+    );
+    try {
+      const turn = manager.startTurn({
+        handle: createHandle(record.acpxRecordId),
+        text: "hello",
+        mode: "prompt",
+        sessionMode: "persistent",
+        requestId: "cancel-load",
+        signal: controller.signal,
+      });
+      const result = await turn.result;
+      assert.equal(controller.signal.aborted, true);
+      if (retry) {
+        assert.equal(result.status, "cancelled");
+        assert.equal(answered, false);
+      } else {
+        assert.equal(result.status, "failed");
+        assert.equal(result.error.detailCode, "SESSION_RESUME_REQUIRED");
+      }
+    } finally {
+      await manager.shutdown();
+    }
+  });
+}
+
 test(
   "AcpRuntimeManager stops an agent that never answers session/cancel",
   {

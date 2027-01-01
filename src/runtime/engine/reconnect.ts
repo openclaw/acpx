@@ -92,6 +92,7 @@ export type ConnectAndLoadSessionOptions = {
   };
   timeoutMs?: number;
   authority?: AcpControlAuthority;
+  retrySignal?: AbortSignal;
   verbose?: boolean;
   suppressWarnings?: boolean;
   /**
@@ -115,6 +116,7 @@ export type ConnectAndLoadSessionResult = {
   resumed: boolean;
   loadError?: string;
   replayedModel?: true;
+  retrySignal?: AbortSignal;
 };
 
 const SESSION_LOAD_UNSUPPORTED_CODES = new Set([-32601, -32602]);
@@ -179,15 +181,28 @@ function requiresSameSession(options: ConnectAndLoadSessionOptions): boolean {
   );
 }
 
+function isUnattachedSession(record: SessionRecord, strictResume = false): boolean {
+  return (
+    !strictResume &&
+    !record.importedFrom &&
+    !record.messages.includes("Resume") &&
+    record.acpx?.session_origin === "new"
+  );
+}
+
 function makeSessionResumeRequiredError(params: {
   record: SessionRecord;
   reason: string;
   cause?: unknown;
+  strictResume?: boolean;
+  recoveryCode?: number;
 }): SessionResumeRequiredError {
   return new SessionResumeRequiredError(
     `Persistent ACP session ${params.record.acpSessionId} could not be resumed: ${params.reason}`,
     {
       cause: params.cause instanceof Error ? params.cause : undefined,
+      missingCreatedSession:
+        params.recoveryCode === -32002 && isUnattachedSession(params.record, params.strictResume),
     },
   );
 }
@@ -532,9 +547,8 @@ export async function connectAndLoadSession(
   const desiredModelId = getDesiredModelId(record.acpx);
   const desiredConfigOptions = getDesiredConfigOptions(record.acpx);
   const storedProcessAlive = isProcessAlive(record.pid);
-  const shouldReconnect = Boolean(record.pid) && !storedProcessAlive;
 
-  logReconnectAttempt(record, storedProcessAlive, shouldReconnect, options.verbose);
+  logReconnectAttempt(record, storedProcessAlive, options.verbose);
 
   const reusingLoadedSession = await prepareReconnectClient(options);
   assertControlAuthority(options.authority);
@@ -550,6 +564,7 @@ export async function connectAndLoadSession(
     sameSessionOnly,
     timeoutMs: options.timeoutMs,
     authority: options.authority,
+    retryAuthority: options.retrySignal ? { signal: options.retrySignal } : options.authority,
     promptRecorded: options.promptRecorded,
     strictResume: options.strictResume,
     onSessionReplacement: options.onSessionReplacement,
@@ -571,6 +586,7 @@ export async function connectAndLoadSession(
     createdFreshSession,
   );
 
+  const retryAuthority = options.retrySignal ? loadState.retryAuthority : undefined;
   const preferenceReplay = await replaySessionPreferences({
     client,
     record,
@@ -585,6 +601,7 @@ export async function connectAndLoadSession(
     originalAcpx,
     desiredModeId,
     reportedModeId: loadState.reportedModeId,
+    retryAuthority,
     configOptionsPresent: loadState.configOptionsPresent,
     desiredModelId,
     desiredConfigOptions,
@@ -611,6 +628,7 @@ export async function connectAndLoadSession(
     agentSessionId: record.agentSessionId,
     resumed,
     loadError,
+    ...(retryAuthority ? { retrySignal: options.retrySignal } : {}),
     ...(preferenceReplay.modelReplay.replayed ? { replayedModel: true } : {}),
   };
 }
@@ -691,7 +709,6 @@ function clearRemovedModelState(record: SessionRecord, shouldClear: boolean): vo
 function logReconnectAttempt(
   record: SessionRecord,
   storedProcessAlive: boolean,
-  shouldReconnect: boolean,
   verbose: boolean | undefined,
 ): void {
   if (!verbose) {
@@ -703,7 +720,7 @@ function logReconnectAttempt(
     );
     return;
   }
-  if (shouldReconnect) {
+  if (record.pid) {
     process.stderr.write(
       `[acpx] saved session pid ${record.pid} is dead; respawning agent and attempting session reconnect\n`,
     );
@@ -762,6 +779,7 @@ type ReplaySessionPreferencesOptions = {
   configOptionsPresent: boolean;
   desiredModeId: string | undefined;
   reportedModeId: string | undefined;
+  retryAuthority?: AcpControlAuthority;
   desiredModelId: string | undefined;
   desiredConfigOptions: Record<string, string>;
   sessionModels: import("../../acp/client.js").SessionLoadResult["models"];
@@ -1032,15 +1050,20 @@ async function replaySessionPreferences(
     };
   }
 
-  const replay = createReplayState(params.authority);
+  const replay = createReplayState(params.retryAuthority ?? params.authority);
   try {
     assertControlAuthority(replay.authority);
-    const preferences = await replayLoadedSessionControls(params, replay);
+    // A recovered session can still block the turn while restoring saved settings.
+    const restore = () => replayLoadedSessionControls(params, replay);
+    const preferences = params.retryAuthority
+      ? await params.client.withResumeRetry(restore)
+      : await restore();
     params.record.acpSessionId = params.sessionId;
     params.record.agentSessionId = params.pendingAgentSessionId;
     return preferences;
   } catch (error) {
     settleFailedReplay(params, replay, error);
+    assertControlAuthority(params.retryAuthority);
     if (params.verbose) {
       process.stderr.write(`[acpx] ${formatErrorMessage(error)}\n`);
     }
@@ -1103,6 +1126,7 @@ type RuntimeSessionLoadState = {
   legacyModelMetadataPresent: boolean;
   /** Mode reported by a load or resume response. */
   reportedModeId?: string;
+  retryAuthority?: AcpControlAuthority;
   resumed: boolean;
   createdFreshSession: boolean;
   loadError?: string;
@@ -1116,6 +1140,7 @@ async function loadOrCreateRuntimeSession(params: {
   strictResume?: boolean;
   timeoutMs?: number;
   authority?: AcpControlAuthority;
+  retryAuthority?: AcpControlAuthority;
   promptRecorded?: boolean;
   onSessionReplacement?: (sessionId?: string) => void;
 }): Promise<RuntimeSessionLoadState> {
@@ -1173,11 +1198,14 @@ async function loadRuntimeSession(
     strictResume?: boolean;
     timeoutMs?: number;
     authority?: AcpControlAuthority;
+    retryAuthority?: AcpControlAuthority;
     promptRecorded?: boolean;
     onSessionReplacement?: (sessionId?: string) => void;
   },
   resume: boolean,
 ): Promise<RuntimeSessionLoadState> {
+  let retriedResumeCode: number | undefined;
+  const attempt = new AbortController();
   try {
     const loadResult = await withTimeout(
       resume
@@ -1185,6 +1213,13 @@ async function loadRuntimeSession(
             params.record.acpSessionId,
             params.record.cwd,
             params.authority,
+            (code) => {
+              retriedResumeCode = code;
+              return {
+                signal: attempt.signal,
+                assertActive: () => assertControlAuthority(params.retryAuthority),
+              };
+            },
           )
         : params.client.loadSessionWithOptions(params.record.acpSessionId, params.record.cwd, {
             suppressReplayUpdates: true,
@@ -1201,12 +1236,18 @@ async function loadRuntimeSession(
       configOptionsPresent: loadResult.configOptionsPresent,
       legacyModelMetadataPresent: loadResult.legacyModelMetadataPresent,
       reportedModeId: loadResult.currentModeId,
+      retryAuthority: retriedResumeCode !== undefined ? params.retryAuthority : undefined,
       resumed: true,
       createdFreshSession: false,
     };
   } catch (error) {
+    // A timed-out resume can still reply while the session record is being saved.
+    attempt.abort(error);
+    if (retriedResumeCode !== undefined) {
+      assertControlAuthority(params.retryAuthority);
+    }
     rethrowCancelledLoad(error, params.authority);
-    return await recoverRuntimeSessionLoadFailure(params, error);
+    return await recoverRuntimeSessionLoadFailure({ ...params, retriedResumeCode }, error);
   }
 }
 
@@ -1220,6 +1261,7 @@ function rethrowCancelledLoad(error: unknown, authority?: AcpControlAuthority): 
 async function recoverRuntimeSessionLoadFailure(
   params: {
     client: AcpClient;
+    retriedResumeCode?: number;
     record: SessionRecord;
     sameSessionOnly: boolean;
     strictResume?: boolean;
@@ -1234,12 +1276,17 @@ async function recoverRuntimeSessionLoadFailure(
     throw error;
   }
   const loadError = formatErrorMessage(error);
-  if (!canRecoverLoadWithFreshSession(params, error)) {
+  // An unsupported retry says nothing about the session. Keep the original resume evidence.
+  const acp = extractAcpError(error);
+  const recoveryCode = isUnsupportedSessionLoadAcpError(acp) ? params.retriedResumeCode : acp?.code;
+  if (!canRecoverLoadWithFreshSession(params, error, recoveryCode)) {
     if (params.sameSessionOnly) {
       throw makeSessionResumeRequiredError({
         record: params.record,
         reason: loadError,
         cause: error,
+        strictResume: params.strictResume,
+        recoveryCode,
       });
     }
     throw error;
@@ -1258,24 +1305,30 @@ async function recoverRuntimeSessionLoadFailure(
 
 function canRecoverLoadWithFreshSession(
   params: {
+    retriedResumeCode?: number;
     record: SessionRecord;
     sameSessionOnly: boolean;
     promptRecorded?: boolean;
     strictResume?: boolean;
   },
   error: unknown,
+  recoveryCode: number | undefined,
 ): boolean {
   if (params.strictResume) {
     return false;
   }
   if (!params.sameSessionOnly) {
+    if (
+      params.retriedResumeCode !== undefined &&
+      !isUnpromptedNewSession(params.record, params.promptRecorded)
+    ) {
+      return false;
+    }
     return shouldFallbackToNewSession(error, params.record);
   }
-  // A load error alone cannot prove that earlier remote context is empty.
-  const code = extractAcpError(error)?.code;
   return (
     isUnpromptedNewSession(params.record, params.promptRecorded) &&
-    (code === -32603 || code === -32002)
+    (recoveryCode === -32603 || recoveryCode === -32002)
   );
 }
 

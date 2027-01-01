@@ -17,6 +17,7 @@ import {
   withTimeout,
   type AcpControlAuthority,
 } from "../../async-control.js";
+import { SessionResumeRequiredError } from "../../errors.js";
 import type { PromptInput } from "../../prompt-content.js";
 import {
   applyConfigOptionsToRecord,
@@ -224,7 +225,7 @@ type ExistingRuntimeSession = {
 };
 
 type RuntimeTurnTaskState = {
-  pendingCancel: boolean;
+  beforePrompt: AbortController;
   turnActive: boolean;
   activeController: ActiveSessionController | null;
   cancelDeadline?: NodeJS.Timeout;
@@ -300,7 +301,7 @@ type PreparedRuntimeTurnState = {
 };
 
 async function withSessionSetupTimeout<T>(
-  method: string,
+  method: string | (() => string),
   request: Promise<T>,
   timeoutMs: number | undefined,
 ): Promise<T> {
@@ -310,9 +311,10 @@ async function withSessionSetupTimeout<T>(
     if (!(error instanceof TimeoutError)) {
       throw error;
     }
+    const stalled = typeof method === "string" ? method : method();
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
-      `ACP ${method} did not complete within ${timeoutMs}ms. Retry session setup and check that the configured ACP agent is responding.`,
+      `ACP ${stalled} did not complete within ${timeoutMs}ms. Retry session setup and check that the configured ACP agent is responding.`,
       { cause: error },
     );
   }
@@ -327,7 +329,7 @@ async function createOrLoadRuntimeSession(
   if (resumeSessionId) {
     if (client.supportsResumeSession()) {
       const resumed = await withSessionSetupTimeout(
-        "session/resume",
+        () => (client.retryingResume ? "session/load" : "session/resume"),
         client.resumeSession(resumeSessionId, cwd),
         timeoutMs,
       );
@@ -1347,7 +1349,7 @@ export class AcpRuntimeManager {
     const sessionReady = createDeferred<void>();
     void sessionReady.promise.catch(() => {});
     const state: RuntimeTurnTaskState = {
-      pendingCancel: false,
+      beforePrompt: new AbortController(),
       turnActive: true,
       activeController: null,
     };
@@ -1369,7 +1371,7 @@ export class AcpRuntimeManager {
       if (!state.turnActive) {
         return false;
       }
-      state.pendingCancel = true;
+      state.beforePrompt.abort();
       return true;
     };
 
@@ -1834,16 +1836,21 @@ export class AcpRuntimeManager {
       this.armRuntimeTurnCancelDeadline(task, turn);
       return await turn.client.requestCancelActivePrompt();
     }
-    task.state.pendingCancel = true;
+    if (turn.client.retryingResume) {
+      this.armRuntimeTurnCancelDeadline(task, turn);
+    }
+    task.state.beforePrompt.abort();
     return true;
   }
 
   private armRuntimeTurnCancelDeadline(task: RuntimeTurnTask, turn: RunningRuntimeTurn): void {
     task.state.cancelDeadline ??= setTimeout(() => {
-      if (!task.state.turnActive || !turn.client.hasActivePrompt()) {
+      const prompting = turn.client.hasActivePrompt();
+      if (!task.state.turnActive || (!prompting && !turn.client.retryingResume)) {
         return;
       }
-      task.state.cancelDeadlineExpired = true;
+      // A stalled retry has no prompt to cancel. Retire it without reporting a prompt failure.
+      task.state.cancelDeadlineExpired = prompting;
       // Turn finalization closes the client again and reports a cleanup failure.
       void this.closeClient(turn.client).catch(() => {});
     }, this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS);
@@ -1931,6 +1938,7 @@ export class AcpRuntimeManager {
       strictResume: this.exactSessionRecordIds.has(turn.record.acpxRecordId),
       timeoutMs: this.options.timeoutMs,
       promptRecorded: true,
+      retrySignal: task.state.beforePrompt.signal,
       activeController: task.state.activeController!,
       onClientAvailable: () => this.publishRuntimeTurnController(task, turn),
       onConnectedRecord: (connectedRecord) => {
@@ -1969,10 +1977,9 @@ export class AcpRuntimeManager {
   }
 
   private cancelRuntimeTurnBeforePrompt(task: RuntimeTurnTask): boolean {
-    if (!task.state.pendingCancel && !task.input.signal?.aborted) {
+    if (!task.state.beforePrompt.signal.aborted && !task.input.signal?.aborted) {
       return false;
     }
-    task.state.pendingCancel = false;
     task.promptStarted.reject(new Error("ACP turn cancelled before prompt submission."));
     return true;
   }
@@ -2021,10 +2028,14 @@ export class AcpRuntimeManager {
         ),
       );
     }
-    if (!task.input.signal?.aborted || error !== task.input.signal.reason) {
+    const { signal } = task.state.beforePrompt;
+    if (signal.aborted && error === signal.reason) {
+      this.cancelRuntimeTurnBeforePrompt(task);
+    } else if (task.input.signal?.aborted && error === task.input.signal.reason) {
+      task.promptStarted.reject(error);
+    } else {
       return this.failRuntimeTurn(task, error);
     }
-    task.promptStarted.reject(error);
     task.sessionReady.reject(error);
     return { status: "cancelled", stopReason: "cancelled" };
   }
@@ -2040,6 +2051,9 @@ export class AcpRuntimeManager {
         ...(normalized.code ? { code: normalized.code } : {}),
         ...(normalized.detailCode ? { detailCode: normalized.detailCode } : {}),
         ...(normalized.retryable !== undefined ? { retryable: normalized.retryable } : {}),
+        ...(error instanceof SessionResumeRequiredError && error.missingCreatedSession
+          ? { resumeCode: "SESSION_RESUME_NOT_FOUND" as const }
+          : {}),
         ...selectedTurnFailureFacts(normalized),
       },
     };

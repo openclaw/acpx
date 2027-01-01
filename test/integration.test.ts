@@ -3376,6 +3376,81 @@ test("integration: prompt text after the command does not trigger --mcp-config l
   });
 });
 
+test("integration: same-session load recovery hides the handled resume error", async () => {
+  await withTempHome(async (home) => {
+    const marker = path.join(home, "native-session");
+    const agent = `${LOAD_CAPABLE_MOCK_AGENT_COMMAND} --resume-session-not-found --session-id-marker ${JSON.stringify(marker)}`;
+    const base = ["--agent", agent, "--cwd", home, "--format", "json", "--ttl", "0.01"];
+    const created = await runCli([...base, "sessions", "new"], home);
+    assert.equal(created.code, 0, created.stderr);
+    const { acpxSessionId, acpxRecordId } = JSON.parse(created.stdout) as {
+      acpxSessionId: string;
+      acpxRecordId: string;
+    };
+    const prompt = await runCli([...base, "prompt", "echo recovered"], home);
+    assert.equal(prompt.code, 0, prompt.stderr);
+    const messages = parseJsonRpcOutputLines(prompt.stdout);
+    assert(!messages.some((message) => "error" in message), prompt.stdout);
+    const load = messages.find((message) => message.method === "session/load");
+    assert.equal((load?.params as { sessionId?: string })?.sessionId, acpxSessionId);
+
+    const { lockPath } = queuePaths(home, acpxRecordId);
+    await waitFor(async () => (fsSync.existsSync(lockPath) ? null : true), 10_000);
+    await fs.writeFile(marker, "deleted");
+    const failed = await runCli([...base, "prompt", "echo must-not-send"], home);
+    assert.notEqual(failed.code, 0, failed.stdout);
+    assert.doesNotMatch(failed.stdout, /"session\/(?:new|prompt)"/);
+    const frames = parseJsonRpcOutputLines(failed.stdout);
+    const retry = frames.find((message) => message.method === "session/load");
+    assert(retry);
+    const errors = frames.filter((message) => "error" in message);
+    assert.deepEqual(errors.map(extractJsonRpcId), [extractJsonRpcId(retry)]);
+    const shown = await runCli([...base, "sessions", "show"], home);
+    assert.equal((JSON.parse(shown.stdout) as SessionRecord).acpSessionId, acpxSessionId);
+  });
+});
+
+test("integration: cancel releases a stalled load retry without a queue timeout", async () => {
+  await checkRetryCancellation("session/load");
+});
+
+test("integration: cancel releases a stalled model selection after a load retry", async () => {
+  await checkRetryCancellation("session/set_config_option");
+});
+
+async function checkRetryCancellation(method: "session/load" | "session/set_config_option") {
+  await withTempHome(async (home) => {
+    const log = path.join(home, "requests.jsonl");
+    const release = path.join(home, "release");
+    const arg = JSON.stringify(`stream-wait-file ${release}`);
+    const selectModel = method === "session/set_config_option";
+    const action = selectModel ? "--advertise-models" : `--load-session-action ${arg}`;
+    const agent = `${LOAD_CAPABLE_MOCK_AGENT_COMMAND} --resume-session-not-found ${action}`;
+    const cli = (...args: string[]) =>
+      runCli(["--agent", agent, "--cwd", home, "--format", "json", "--ttl", "1", ...args], home, {
+        env: { ACPX_TEST_REQUEST_LOG: log, ACPX_TEST_MODEL_RELEASE: release },
+      });
+    const created = await cli("sessions", "new");
+    assert.equal(created.code, 0, created.stderr);
+    const args = selectModel ? ["--model", "fast-model"] : [];
+    const pending = cli(...args, "prompt", "echo must-not-send");
+    try {
+      await waitFor(async () => {
+        const requests = parseJsonRpcOutputLines(await fs.readFile(log, "utf8"));
+        return requests.some((request) => request.method === method) ? true : null;
+      }, 5_000);
+      const cancel = await cli("cancel");
+      assert.equal(JSON.parse(cancel.stdout).cancelled, true);
+      const result = await withTimeout(pending, 5_000);
+      assert.equal(result.code, 0, result.stderr);
+      assert.doesNotMatch(await fs.readFile(log, "utf8"), /"session\/prompt"/);
+    } finally {
+      await fs.writeFile(release, "release");
+      await pending;
+    }
+  });
+}
+
 test("integration: prompt reconnect uses session/resume when advertised", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));

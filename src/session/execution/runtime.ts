@@ -307,16 +307,19 @@ async function applyPromptConfiguration(
   activeSessionId: string,
   record: SessionRecord,
   options: RunSessionPromptOptions,
+  retrySignal?: AbortSignal,
 ): Promise<void> {
-  const modelApplied = await applyPromptModelIfAdvertised({
-    client,
-    sessionId: activeSessionId,
-    requestedModel: options.sessionOptions?.model,
-    record,
-    timeoutMs: options.timeoutMs,
-    suppressWarnings: options.suppressSdkConsoleErrors,
-    signal: options.ownedSignal,
-  });
+  const select = () =>
+    applyPromptModelIfAdvertised({
+      client,
+      sessionId: activeSessionId,
+      requestedModel: options.sessionOptions?.model,
+      record,
+      timeoutMs: options.timeoutMs,
+      suppressWarnings: options.suppressSdkConsoleErrors,
+      signal: retrySignal ?? options.ownedSignal,
+    });
+  const modelApplied = retrySignal ? await client.withResumeRetry(select) : await select();
   const configured = await applySessionConfigOptions({
     client,
     sessionId: activeSessionId,
@@ -371,14 +374,16 @@ function isInboundResponse(direction: AcpMessageDirection, message: AcpJsonRpcMe
 
 function filterBufferedConnectOutput(
   messages: BufferedAcpOutputMessage[],
-  loadError: string | undefined,
+  failed: boolean,
 ): BufferedAcpOutputMessage[] {
-  if (loadError == null) {
-    return messages;
-  }
+  // Starting another reconnect supersedes the previous error even if the retry never replies.
+  const end = failed
+    ? messages.findLastIndex(({ direction, message }) => isReconnectRequest(direction, message))
+    : messages.length;
   const pending = new Map<string, number>();
   const suppressed = new Set<number>();
-  for (const [index, { direction, message }] of messages.entries()) {
+  for (let index = 0; index < end; index++) {
+    const { direction, message } = messages[index];
     const id = jsonRpcIdKey(message);
     if (!id) {
       continue;
@@ -970,18 +975,28 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     }),
   };
 
-  const flushConnectOutput = (loadError?: string): void => {
+  const flushConnectOutput = (failed: boolean): void => {
     bufferingConnectOutput = false;
-    const outputMessages = filterBufferedConnectOutput(pendingConnectOutputMessages, loadError);
+    const outputMessages = filterBufferedConnectOutput(pendingConnectOutputMessages, failed);
     for (const { direction, message } of outputMessages) {
       acpErrors.observe(output, direction, message);
     }
     pendingConnectOutputMessages.length = 0;
   };
 
+  const queueSignal = options.ownedSignal ? undefined : options.waitSignal;
+  const cancelRetry = () => {
+    if (client.retryingResume) {
+      // No prompt exists to cancel. Cleanup awaits this same close and reports failures.
+      closeClientOnExit = true;
+      void closeOwnedClient().catch(() => {});
+    }
+  };
+
   const connectForPrompt = async () => {
     const connectStartedAt = Date.now();
     const model = requestedModelId(options.sessionOptions?.model);
+
     try {
       const connected = await measurePerf("runtime.connect_and_load", async () => {
         return await connectAndLoadSession({
@@ -996,6 +1011,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           promptRecorded: true,
           activeController,
           authority: { signal: options.ownedSignal },
+          retrySignal: queueSignal,
           onClientAvailable: () => {
             options.onClientAvailable?.(activeController);
             notifiedClientAvailable = true;
@@ -1008,13 +1024,13 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           },
         });
       });
-      flushConnectOutput(connected.loadError);
+      flushConnectOutput(false);
       emitConnectPerfMetric(connectStartedAt, options.verbose);
       return connected;
     } catch (error) {
       // A shared queue client must reconnect after an incomplete preference replay.
       closeClientOnExit = true;
-      flushConnectOutput();
+      flushConnectOutput(!isTurnCancellation(error, options.waitSignal));
       throw error;
     }
   };
@@ -1136,27 +1152,32 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     return response;
   };
 
-  const runPrompt = async (): Promise<SessionSendResult> => {
-    options.ownedSignal?.throwIfAborted();
-    const {
-      sessionId: activeSessionId,
-      resumed,
-      loadError,
-      reusingLoadedSession,
-    } = await connectForPrompt();
-    options.ownedSignal?.throwIfAborted();
-
+  const preparePrompt = async () => {
+    queueSignal?.addEventListener("abort", cancelRetry, { once: true });
+    let retrySignal: AbortSignal | undefined;
     try {
-      if (!options.skipConfigurationForLoadedSession || !reusingLoadedSession) {
-        await applyPromptConfiguration(client, activeSessionId, record, options);
+      const connected = await connectForPrompt();
+      assertControlAuthority({ signal: options.ownedSignal });
+      if (!options.skipConfigurationForLoadedSession || !connected.reusingLoadedSession) {
+        retrySignal = connected.retrySignal;
+        await applyPromptConfiguration(client, connected.sessionId, record, options, retrySignal);
       }
+      return connected;
     } catch (error) {
       if (error instanceof TimeoutError) {
         // A late model acknowledgement can change the adapter after this turn fails.
         closeClientOnExit = true;
       }
+      retrySignal?.throwIfAborted();
       throw error;
+    } finally {
+      queueSignal?.removeEventListener("abort", cancelRetry);
     }
+  };
+
+  const runPrompt = async (): Promise<SessionSendResult> => {
+    options.ownedSignal?.throwIfAborted();
+    const { sessionId: activeSessionId, resumed, loadError } = await preparePrompt();
     options.ownedSignal?.throwIfAborted();
 
     output.setContext({
@@ -1204,6 +1225,13 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       options.ownedSignal?.throwIfAborted();
       return result;
     } catch (error) {
+      if (!options.ownedSignal && isTurnCancellation(error, options.waitSignal)) {
+        return {
+          ...toPromptResult("cancelled", record.acpxRecordId, client, permissionStatsBefore),
+          record,
+          resumed: false,
+        };
+      }
       const failure = directExecutionError(error, options.ownedSignal);
       const matchedAcpError = acpErrors.match(failure);
       attachAcpErrorPayload(failure, matchedAcpError);

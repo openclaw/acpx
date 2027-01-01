@@ -431,6 +431,7 @@ export class AcpClient {
   private initResult?: InitializeResponse;
   private mcpSkipWarnedFor?: InitializeResponse;
   private loadedSessionId?: string;
+  private resumeRetryPending = false;
   private loadedModelControl?: { sessionId: string; configId: string | undefined };
   private eventHandlers: Pick<
     AcpClientOptions,
@@ -639,6 +640,19 @@ export class AcpClient {
     return this.hasReusableSession(sessionId) && this.loadedModelControl?.sessionId === sessionId
       ? this.loadedModelControl.configId
       : undefined;
+  }
+
+  get retryingResume(): boolean {
+    return this.resumeRetryPending;
+  }
+
+  async withResumeRetry<T>(operation: () => Promise<T>): Promise<T> {
+    this.resumeRetryPending = true;
+    try {
+      return await operation();
+    } finally {
+      this.resumeRetryPending = false;
+    }
   }
 
   hasActivePrompt(sessionId?: string): boolean {
@@ -1380,10 +1394,21 @@ export class AcpClient {
     return result;
   }
 
+  private canLoadAfterResumeFailure(error: unknown): error is { code: number } {
+    return (
+      !this.closing &&
+      !this.isOpenClawAgent() &&
+      this.supportsLoadSession() &&
+      error instanceof RequestError &&
+      [-32603, -32601, -32002].includes(error.code)
+    );
+  }
+
   async resumeSession(
     sessionId: string,
     cwd = this.options.cwd,
     authority?: AcpControlAuthority,
+    beginLoadRetry: (resumeCode: number) => AcpControlAuthority | undefined = () => authority,
   ): Promise<SessionResumeResult> {
     assertControlAuthority(authority);
     const openClaw = this.isOpenClawAgent();
@@ -1394,21 +1419,50 @@ export class AcpClient {
     }
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
-    const response = await this.runConnectionRequest(
-      () =>
-        connection.agent.request(methods.agent.session.resume, {
-          sessionId,
-          cwd: sessionCwd,
-          mcpServers: this.sessionMcpServers(),
-          _meta: openClaw
-            ? {
-                ...this.sessionMeta(),
-                ...openClawResumeMeta(sessionId, this.options.agentCommand, this.options.agentArgv),
+    let response: ResumeSessionResponse;
+    try {
+      response = await this.runConnectionRequest(
+        () =>
+          connection.agent.request(methods.agent.session.resume, {
+            sessionId,
+            cwd: sessionCwd,
+            mcpServers: this.sessionMcpServers(),
+            _meta: openClaw
+              ? {
+                  ...this.sessionMeta(),
+                  ...openClawResumeMeta(
+                    sessionId,
+                    this.options.agentCommand,
+                    this.options.agentArgv,
+                  ),
+                }
+              : this.sessionMeta(),
+          }),
+        authority,
+      );
+    } catch (error) {
+      if (!this.canLoadAfterResumeFailure(error)) {
+        throw error;
+      }
+      const retryAuthority = beginLoadRetry(error.code);
+      assertControlAuthority(retryAuthority);
+      return await this.withResumeRetry(async () => {
+        const loaded = await this.loadSessionWithOptions(sessionId, cwd, {
+          suppressReplayUpdates: true,
+          authority: {
+            // Setup can time out while the retry translates its working directory.
+            assertActive: () => {
+              assertControlAuthority(retryAuthority);
+              if (this.closing || this.connection !== connection) {
+                throw error;
               }
-            : this.sessionMeta(),
-        }),
-      authority,
-    );
+            },
+          },
+        });
+        assertControlAuthority(retryAuthority);
+        return loaded;
+      });
+    }
 
     this.loadedSessionId = sessionId;
     const result = toReconnectedSessionResult(response);

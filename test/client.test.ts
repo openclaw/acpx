@@ -24,6 +24,7 @@ import {
   resolveAgentCloseAfterStdinEndMs,
   shouldIgnoreNonJsonAgentOutputLine,
 } from "../src/acp/client.js";
+import { withTimeout } from "../src/async-control.js";
 import {
   AgentDisconnectedError,
   AgentSpawnError,
@@ -33,9 +34,16 @@ import {
   PermissionPromptUnavailableError,
   UnsupportedPromptContentError,
 } from "../src/errors.js";
+import { AcpRuntimeManager } from "../src/runtime/engine/manager.js";
 import { runPromptTurn } from "../src/runtime/engine/prompt-turn.js";
+import { connectAndLoadSession } from "../src/runtime/engine/reconnect.js";
 import { createSessionConversation } from "../src/session/conversation-model.js";
 import type { AcpPermissionDecision, AcpProcessStarted } from "../src/types.js";
+import {
+  createRuntimeOptions,
+  InMemorySessionStore,
+  makeSessionRecord,
+} from "./runtime-test-helpers.js";
 import { withMockedReadline, withTtyState } from "./tty-test-helpers.js";
 
 test("parseAcpJsonMessageLine ignores non-object JSON values", () => {
@@ -1506,6 +1514,207 @@ for (const method of ["load", "resume"] as const) {
     assert.equal(fixture.messages.length, 0);
   });
 }
+
+for (const scenario of [
+  { name: "read failure", resumeCode: -32603 },
+  { name: "missing resume", resumeCode: -32002 },
+  { name: "unsupported resume", resumeCode: -32601 },
+  { name: "missing load", resumeCode: -32603, loadCode: -32002 },
+  { name: "temporary load", resumeCode: -32603, loadCode: -32603 },
+  { name: "authentication", resumeCode: -32000, noLoad: true },
+  { name: "permission", resumeCode: -32001, noLoad: true },
+  { name: "unadvertised load", resumeCode: -32603, noLoad: true },
+  { name: "OpenClaw bridge", resumeCode: -32603, noLoad: true },
+  { name: "cancelled", resumeCode: -32603, noLoad: true },
+  { name: "cancelled during load", resumeCode: -32603 },
+]) {
+  test(`AcpClient same-session load fallback: ${scenario.name}`, async (t) => {
+    const fixture = createClientFixture(t, {
+      client: {
+        agentCommand: scenario.name === "OpenClaw bridge" ? "openclaw acp" : "fixture-agent",
+        sessionOptions: { systemPrompt: { append: "retained instructions" } },
+      },
+    });
+    asInternals(fixture.client).initResult = {
+      agentCapabilities: {
+        loadSession: scenario.name !== "unadvertised load",
+        sessionCapabilities: { resume: {} },
+      },
+    };
+    const controller = new AbortController();
+    const pending = fixture.track(
+      fixture.client.resumeSession("original-session", process.cwd(), {
+        signal: controller.signal,
+      }),
+    );
+    const resume = await fixture.message(0);
+    assert("method" in resume && "id" in resume);
+    assert.equal(resume.method, "session/resume");
+    if (scenario.name === "cancelled") {
+      controller.abort(new Error("cancelled before load"));
+    }
+    await fixture.send({
+      jsonrpc: "2.0",
+      id: resume.id,
+      error: { code: scenario.resumeCode, message: "Failed to read session; retry or load" },
+    });
+    if (scenario.noLoad) {
+      await assert.rejects(pending);
+      assert.equal(fixture.messages.length, 1);
+      return;
+    }
+    const load = await Promise.race([
+      fixture.message(1),
+      pending.then(() => assert.fail("resume settled before load")),
+    ]);
+    assert("method" in load && "id" in load);
+    assert.equal(load.method, "session/load");
+    assert.deepEqual(load.params, resume.params);
+    assert.equal(asInternals(fixture.client).suppressSessionUpdates, true);
+    if (scenario.loadCode) {
+      await fixture.send({
+        jsonrpc: "2.0",
+        id: load.id,
+        error: { code: scenario.loadCode, message: "load failed" },
+      });
+      await assert.rejects(pending, { code: scenario.loadCode });
+      assert.equal(asInternals(fixture.client).loadedSessionId, undefined);
+    } else if (scenario.name === "cancelled during load") {
+      controller.abort();
+      await fixture.reply(load, {});
+      await assert.rejects(pending, (error) => error === controller.signal.reason);
+    } else {
+      await fixture.reply(load, {
+        models: {
+          currentModelId: "restored-model",
+          availableModels: [{ modelId: "restored-model", name: "Restored model" }],
+        },
+      });
+      assert.equal((await pending).models?.currentModelId, "restored-model");
+      assert.equal(asInternals(fixture.client).loadedSessionId, "original-session");
+    }
+    assert.equal(asInternals(fixture.client).suppressSessionUpdates, false);
+    assert.equal(fixture.messages.length, 2);
+  });
+}
+
+test("a late resume error cannot start a load during setup cleanup", async (t) => {
+  await checkSetupCleanup(t, false);
+});
+
+test("setup cleanup stops an admitted retry before load dispatch", async (t) => {
+  await checkSetupCleanup(t, true);
+});
+
+async function checkSetupCleanup(t: TestContext, duringRetry: boolean) {
+  const release = createDeferred<void>();
+  const fixture = createClientFixture(t, { release: () => release.resolve() });
+  const client = asInternals(fixture.client);
+  client.initResult = { agentCapabilities: { loadSession: true } };
+  client.terminalManager = { shutdown: () => release.promise };
+  const close = () => {
+    fixture.track(fixture.client.close());
+  };
+  const pending = fixture.track(
+    fixture.client.resumeSession("original", process.cwd(), undefined, () => {
+      // Close while load awaits the translated cwd, before the request reaches the wire.
+      queueMicrotask(close);
+      return undefined;
+    }),
+  );
+  const resume = await fixture.message(0);
+  assert("method" in resume && "id" in resume);
+  if (!duringRetry) {
+    close();
+  }
+  await fixture.send({
+    jsonrpc: "2.0",
+    id: resume.id,
+    error: { code: -32603, message: "Failed to read session" },
+  });
+  await Promise.race([
+    assert.rejects(pending, { code: -32603 }),
+    fixture.message(1).then(() => assert.fail("load sent during cleanup")),
+  ]);
+  release.resolve();
+  await fixture.client.close();
+}
+
+function createReconnectFixture(t: TestContext) {
+  const fixture = createClientFixture(t);
+  const { client } = fixture;
+  asInternals(client).initResult = {
+    agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+  };
+  t.mock.method(client, "start", async () => {});
+  const record = makeSessionRecord({
+    acpxRecordId: "late",
+    acpSessionId: "original",
+    agentCommand: "fixture-agent",
+    cwd: process.cwd(),
+  });
+  async function failResume() {
+    const resume = await fixture.message(0);
+    assert("method" in resume && "id" in resume);
+    assert.equal(resume.method, "session/resume");
+    await fixture.send({
+      jsonrpc: "2.0",
+      id: resume.id,
+      error: { code: -32603, message: "Failed to read session" },
+    });
+  }
+  return { ...fixture, record, failResume };
+}
+
+test("cancellation retires a stalled mode restore after a load retry", async (t) => {
+  const fixture = createReconnectFixture(t);
+  const { client, record } = fixture;
+  record.acpx = { desired_mode_id: "plan" };
+  const manager = new AcpRuntimeManager(
+    createRuntimeOptions({ cwd: record.cwd, sessionStore: new InMemorySessionStore([record]) }),
+    { clientFactory: () => client, cancelDeadlineMs: 25 },
+  );
+  const id = record.acpxRecordId;
+  const turn = manager.startTurn({
+    handle: { sessionKey: id, backend: "acpx", runtimeSessionName: id, acpxRecordId: id },
+    text: "hello",
+    mode: "prompt",
+    sessionMode: "persistent",
+    requestId: "cancel-restore",
+  });
+  try {
+    await fixture.failResume();
+    const load = await Promise.race([fixture.message(1), turn.result]);
+    assert("method" in load && load.method === "session/load");
+    await fixture.reply(load, {
+      modes: {
+        currentModeId: "auto",
+        availableModes: [
+          { id: "auto", name: "Auto" },
+          { id: "plan", name: "Plan" },
+        ],
+      },
+    });
+    const mode = await fixture.message(2);
+    assert("method" in mode && mode.method === "session/set_mode");
+    await turn.cancel();
+    assert.equal((await withTimeout(turn.result, 2_000)).status, "cancelled");
+  } finally {
+    await client.close();
+    await manager.shutdown();
+  }
+});
+
+test("a late resume error cannot start a load after reconnect times out", async (t) => {
+  const fixture = createReconnectFixture(t);
+  const { client, record } = fixture;
+  await assert.rejects(connectAndLoadSession({ client, record, timeoutMs: 10 }), {
+    name: "TimeoutError",
+  });
+  await fixture.failResume();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(fixture.messages.length, 1);
+});
 
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {
   assert.deepEqual(resolveClaudeCodeSettingSources({}), ["project", "local"]);

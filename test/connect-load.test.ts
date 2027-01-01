@@ -34,6 +34,8 @@ type FakeClient = {
   resumeSession?: (
     sessionId: string,
     cwd: string,
+    authority?: unknown,
+    beginLoadRetry?: (resumeCode: number) => void,
   ) => Promise<{
     agentSessionId?: string;
     configOptions?: SetSessionConfigOptionResponse["configOptions"];
@@ -466,112 +468,76 @@ test("connectAndLoadSession preserves the saved session when load is denied", as
   });
 });
 
-test("connectAndLoadSession fails instead of creating a fresh session when resume policy requires the same session", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = path.join(homeDir, "workspace");
-    await fs.mkdir(cwd, { recursive: true });
-
+for (const [name, origin, code, strictResume, imported, legacy, missing] of [
+  ["owned missing", "new", -32002, false, false, false, true],
+  ["ambiguous read", "new", -32603, false, false, false, false],
+  ["explicit attachment", "new", -32002, true, false, false, false],
+  ["resumed origin", "resume", -32002, false, false, false, false],
+  ["unknown origin", undefined, -32002, false, false, false, false],
+  ["imported", "new", -32002, false, true, false, false],
+  ["legacy resume", "new", -32002, false, false, true, false],
+] as const) {
+  test("connectAndLoadSession preserves the original session: " + name, async () => {
     const record = makeSessionRecord({
-      acpxRecordId: "strict-resume-record",
-      acpSessionId: "strict-resume-session",
+      acpxRecordId: "retained-record",
+      acpSessionId: "retained-session",
       agentCommand: "agent",
-      cwd,
+      cwd: process.cwd(),
+      acpx: { session_origin: origin },
+      messages: imported
+        ? []
+        : legacy
+          ? ["Resume"]
+          : [{ User: { id: "earlier", content: [{ Text: "retained context" }] } }],
+      ...(imported
+        ? {
+            importedFrom: {
+              recordId: "source",
+              cwdOriginal: process.cwd(),
+              exportedBy: "fixture",
+              exportedAt: "2026-01-01T00:00:00.000Z",
+            },
+          }
+        : {}),
     });
-
     const client: FakeClient = {
       hasReusableSession: () => false,
       start: async () => {},
-      getAgentLifecycleSnapshot: () => ({
-        running: true,
-      }),
+      getAgentLifecycleSnapshot: () => ({ running: true }),
       supportsLoadSession: () => true,
       supportsResumeSession: () => false,
       loadSessionWithOptions: async () => {
-        throw {
-          error: {
-            code: -32002,
-            message: "session not found",
-          },
-        };
+        throw Object.assign(new Error("session not found"), { code });
       },
-      createSession: async () => {
-        throw new Error("createSession should not be called");
-      },
+      createSession: async () => assert.fail("must not create a replacement"),
       setSessionMode: async () => {},
       setSessionModel: async () => {},
     };
-
+    const before = structuredClone(record);
     await assert.rejects(
-      async () =>
-        await connectAndLoadSession({
-          client: client as never,
-          record,
-          resumePolicy: "same-session-only",
-          timeoutMs: 1_000,
-          activeController: ACTIVE_CONTROLLER,
-        }),
-      /Persistent ACP session strict-resume-session could not be resumed: .*session not found/i,
-    );
-
-    assert.equal(record.acpSessionId, "strict-resume-session");
-  });
-});
-
-test("connectAndLoadSession requires the same provider session for imported records", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = path.join(homeDir, "workspace");
-    await fs.mkdir(cwd, { recursive: true });
-
-    const record = makeSessionRecord({
-      acpxRecordId: "imported-record",
-      acpSessionId: "imported-provider-session",
-      agentCommand: "agent",
-      cwd,
-      importedFrom: {
-        recordId: "source-record",
-        cwdOriginal: "/source/workspace",
-        exportedBy: "source-user",
-        exportedAt: "2026-01-01T00:00:00.000Z",
-      },
-    });
-
-    const client: FakeClient = {
-      hasReusableSession: () => false,
-      start: async () => {},
-      getAgentLifecycleSnapshot: () => ({
-        running: true,
+      connectAndLoadSession({
+        client: client as never,
+        record,
+        resumePolicy: imported ? undefined : "same-session-only",
+        strictResume,
+        timeoutMs: 1000,
+        activeController: ACTIVE_CONTROLLER,
       }),
-      supportsLoadSession: () => true,
-      supportsResumeSession: () => false,
-      loadSessionWithOptions: async () => {
-        throw {
-          error: {
-            code: -32002,
-            message: "session not found",
-          },
-        };
+      (error: unknown) => {
+        const normalized = normalizeOutputError(error);
+        assert.equal(normalized.detailCode, "SESSION_RESUME_REQUIRED");
+        assert.equal(normalized.retryable, true);
+        const { missingCreatedSession = false } = error as { missingCreatedSession?: boolean };
+        assert.equal(missingCreatedSession, missing);
+        assert.equal(normalized.acp?.code, code);
+        return true;
       },
-      createSession: async () => {
-        throw new Error("createSession should not be called");
-      },
-      setSessionMode: async () => {},
-      setSessionModel: async () => {},
-    };
-
-    await assert.rejects(
-      async () =>
-        await connectAndLoadSession({
-          client: client as never,
-          record,
-          timeoutMs: 1_000,
-          activeController: ACTIVE_CONTROLLER,
-        }),
-      /Persistent ACP session imported-provider-session could not be resumed: .*session not found/i,
     );
-
-    assert.equal(record.acpSessionId, "imported-provider-session");
+    assert.equal(record.acpSessionId, before.acpSessionId);
+    assert.deepEqual(record.messages, before.messages);
+    assert.deepEqual(record.acpx, before.acpx);
   });
-});
+}
 
 for (const history of ["prompt", "resume", "unknown-origin", "resumed-origin"] as const) {
   test(`connectAndLoadSession refuses a same-session prompt turn with prior ${history} history`, async () => {
@@ -978,117 +944,64 @@ test("connectAndLoadSession fails clearly when same-session resume is required b
   });
 });
 
-test("connectAndLoadSession falls back to session/new on -32602 Invalid params", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = path.join(homeDir, "workspace");
-    await fs.mkdir(cwd, { recursive: true });
-
+for (const [resumeCode, code] of [
+  [-32002, -32601],
+  [-32603, -32602],
+]) {
+  test(`unsupported load permits startup but protects history after retry (${code})`, async () => {
     const record = makeSessionRecord({
-      acpxRecordId: "invalid-params-record",
-      acpSessionId: "invalid-params-session",
+      acpxRecordId: "history-record",
+      acpSessionId: "original",
       agentCommand: "agent",
-      cwd,
-      messages: [
-        {
-          Agent: {
-            content: [{ Text: "has history" }],
-            tool_results: {},
-          },
-        },
-      ],
+      cwd: process.cwd(),
+      acpx: { session_origin: "new" },
+      messages: [{ Agent: { content: [{ Text: "has history" }], tool_results: {} } }],
     });
-
+    const unsupported = { error: { code, message: "Unsupported load" } };
+    const fail = async () => {
+      throw unsupported;
+    };
     const client: FakeClient = {
       hasReusableSession: () => false,
       start: async () => {},
-      getAgentLifecycleSnapshot: () => ({
-        running: true,
-      }),
+      getAgentLifecycleSnapshot: () => ({ running: true }),
       supportsLoadSession: () => true,
-      supportsResumeSession: () => false,
-      loadSessionWithOptions: async () => {
-        throw {
-          error: {
-            code: -32602,
-            message: "Invalid params",
-          },
-        };
+      supportsResumeSession: () => true,
+      resumeSession: async (_id, _cwd, _authority, beginLoadRetry) => {
+        beginLoadRetry?.(resumeCode);
+        throw unsupported;
       },
-      createSession: async () => ({
-        sessionId: "fallback-from-32602",
-        agentSessionId: "fallback-runtime",
-      }),
+      loadSessionWithOptions: fail,
+      createSession: async () => ({ sessionId: "replacement" }),
       setSessionMode: async () => {},
       setSessionModel: async () => {},
     };
-
-    const result = await connectAndLoadSession({
-      client: client as never,
-      record,
-      activeController: ACTIVE_CONTROLLER,
+    const options = { client: client as never, record, activeController: ACTIVE_CONTROLLER };
+    await assert.rejects(connectAndLoadSession(options), unsupported);
+    await assert.rejects(connectAndLoadSession({ ...options, resumePolicy: "same-session-only" }), {
+      missingCreatedSession: resumeCode === -32002,
     });
+    assert.equal(record.acpSessionId, "original");
 
-    assert.equal(result.sessionId, "fallback-from-32602");
+    for (const resumePolicy of [undefined, "same-session-only"] as const) {
+      const empty = { ...record, messages: [] };
+      await connectAndLoadSession({ ...options, record: empty, resumePolicy });
+      assert.equal(empty.acpSessionId, "replacement");
+    }
+
+    if (code === -32602) {
+      client.resumeSession = fail;
+      const noRetry = await connectAndLoadSession({ ...options, record: { ...record } });
+      assert.equal(noRetry.sessionId, "replacement");
+    }
+
+    client.supportsResumeSession = () => false;
+    const result = await connectAndLoadSession(options);
+    assert.equal(result.sessionId, "replacement");
     assert.equal(result.resumed, false);
-    assert.equal(record.acpSessionId, "fallback-from-32602");
+    assert.equal(record.acpSessionId, "replacement");
   });
-});
-
-test("connectAndLoadSession falls back to session/new on -32601 Method not found", async () => {
-  await withTempHome(async (homeDir) => {
-    const cwd = path.join(homeDir, "workspace");
-    await fs.mkdir(cwd, { recursive: true });
-
-    const record = makeSessionRecord({
-      acpxRecordId: "method-not-found-record",
-      acpSessionId: "method-not-found-session",
-      agentCommand: "agent",
-      cwd,
-      messages: [
-        {
-          Agent: {
-            content: [{ Text: "has history" }],
-            tool_results: {},
-          },
-        },
-      ],
-    });
-
-    const client: FakeClient = {
-      hasReusableSession: () => false,
-      start: async () => {},
-      getAgentLifecycleSnapshot: () => ({
-        running: true,
-      }),
-      supportsLoadSession: () => true,
-      supportsResumeSession: () => false,
-      loadSessionWithOptions: async () => {
-        throw {
-          error: {
-            code: -32601,
-            message: "Method not found",
-          },
-        };
-      },
-      createSession: async () => ({
-        sessionId: "fallback-from-32601",
-        agentSessionId: "fallback-runtime",
-      }),
-      setSessionMode: async () => {},
-      setSessionModel: async () => {},
-    };
-
-    const result = await connectAndLoadSession({
-      client: client as never,
-      record,
-      activeController: ACTIVE_CONTROLLER,
-    });
-
-    assert.equal(result.sessionId, "fallback-from-32601");
-    assert.equal(result.resumed, false);
-    assert.equal(record.acpSessionId, "fallback-from-32601");
-  });
-});
+}
 
 test("connectAndLoadSession rethrows load failures that should not create a new session", async () => {
   await withTempHome(async (homeDir) => {
