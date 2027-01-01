@@ -92,7 +92,7 @@ export type ConnectAndLoadSessionOptions = {
   };
   timeoutMs?: number;
   authority?: AcpControlAuthority;
-  resumeSignal?: AbortSignal;
+  retrySignal?: AbortSignal;
   verbose?: boolean;
   suppressWarnings?: boolean;
   /**
@@ -564,7 +564,7 @@ export async function connectAndLoadSession(
     sameSessionOnly,
     timeoutMs: options.timeoutMs,
     authority: options.authority,
-    resumeAuthority: options.resumeSignal ? { signal: options.resumeSignal } : options.authority,
+    retryAuthority: options.retrySignal ? { signal: options.retrySignal } : options.authority,
     promptRecorded: options.promptRecorded,
     strictResume: options.strictResume,
     onSessionReplacement: options.onSessionReplacement,
@@ -1131,7 +1131,7 @@ async function loadOrCreateRuntimeSession(params: {
   strictResume?: boolean;
   timeoutMs?: number;
   authority?: AcpControlAuthority;
-  resumeAuthority?: AcpControlAuthority;
+  retryAuthority?: AcpControlAuthority;
   promptRecorded?: boolean;
   onSessionReplacement?: (sessionId?: string) => void;
 }): Promise<RuntimeSessionLoadState> {
@@ -1158,7 +1158,7 @@ async function loadOrCreateRuntimeSession(params: {
   }
 
   if (params.client.supportsResumeSession()) {
-    return await loadRuntimeSession({ ...params, authority: params.resumeAuthority }, true);
+    return await loadRuntimeSession(params, true);
   }
 
   if (params.client.supportsLoadSession()) {
@@ -1189,6 +1189,7 @@ async function loadRuntimeSession(
     strictResume?: boolean;
     timeoutMs?: number;
     authority?: AcpControlAuthority;
+    retryAuthority?: AcpControlAuthority;
     promptRecorded?: boolean;
     onSessionReplacement?: (sessionId?: string) => void;
   },
@@ -1202,12 +1203,13 @@ async function loadRuntimeSession(
         ? params.client.resumeSession(
             params.record.acpSessionId,
             params.record.cwd,
-            {
-              signal: attempt.signal,
-              assertActive: () => assertControlAuthority(params.authority),
-            },
+            params.authority,
             (code) => {
               retriedResumeCode = code;
+              return {
+                signal: attempt.signal,
+                assertActive: () => assertControlAuthority(params.retryAuthority),
+              };
             },
           )
         : params.client.loadSessionWithOptions(params.record.acpSessionId, params.record.cwd, {
@@ -1231,23 +1233,17 @@ async function loadRuntimeSession(
   } catch (error) {
     // A timed-out resume can still reply while the session record is being saved.
     attempt.abort(error);
-    rethrowCancelledLoad(error, params.client.retryingResume, params.authority);
+    if (retriedResumeCode !== undefined) {
+      assertControlAuthority(params.retryAuthority);
+    }
+    rethrowCancelledLoad(error, params.authority);
     return await recoverRuntimeSessionLoadFailure({ ...params, retriedResumeCode }, error);
   }
 }
 
-function rethrowCancelledLoad(
-  error: unknown,
-  retryingResume: boolean,
-  authority?: AcpControlAuthority,
-): void {
+function rethrowCancelledLoad(error: unknown, authority?: AcpControlAuthority): void {
   const signal = authority?.signal;
-  if (
-    signal?.aborted &&
-    (error instanceof AgentDisconnectedError ||
-      (retryingResume && error instanceof TimeoutError) ||
-      error === signal.reason)
-  ) {
+  if (signal?.aborted && (error instanceof AgentDisconnectedError || error === signal.reason)) {
     throw signal.reason;
   }
 }

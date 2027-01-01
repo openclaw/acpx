@@ -1007,7 +1007,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           promptRecorded: true,
           activeController,
           authority: { signal: options.ownedSignal },
-          resumeSignal: queueSignal,
+          retrySignal: queueSignal,
           onClientAvailable: () => {
             options.onClientAvailable?.(activeController);
             notifiedClientAvailable = true;

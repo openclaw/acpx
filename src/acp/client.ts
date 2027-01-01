@@ -1398,7 +1398,7 @@ export class AcpClient {
     sessionId: string,
     cwd = this.options.cwd,
     authority?: AcpControlAuthority,
-    onLoadRetryFailed?: (resumeCode: number) => void,
+    beginLoadRetry: (resumeCode: number) => AcpControlAuthority | undefined = () => authority,
   ): Promise<SessionResumeResult> {
     assertControlAuthority(authority);
     const openClaw = this.isOpenClawAgent();
@@ -1431,20 +1431,16 @@ export class AcpClient {
         authority,
       );
     } catch (error) {
-      assertControlAuthority(authority);
       if (!this.canLoadAfterResumeFailure(error)) {
         throw error;
       }
-      const retry = this.loadSessionWithOptions(sessionId, cwd, {
-        suppressReplayUpdates: true,
-        authority,
-      });
+      const retryAuthority = beginLoadRetry(error.code);
+      assertControlAuthority(retryAuthority);
       this.loadRetryPending = true;
       try {
-        return await retry.catch((loadError: unknown) => {
-          assertControlAuthority(authority);
-          onLoadRetryFailed?.(error.code);
-          throw loadError;
+        return await this.loadSessionWithOptions(sessionId, cwd, {
+          suppressReplayUpdates: true,
+          authority: retryAuthority,
         });
       } finally {
         this.loadRetryPending = false;

@@ -35,7 +35,7 @@ type FakeClient = {
     sessionId: string,
     cwd: string,
     authority?: unknown,
-    onLoadRetryFailed?: (resumeCode: number) => void,
+    beginLoadRetry?: (resumeCode: number) => void,
   ) => Promise<{
     agentSessionId?: string;
     configOptions?: SetSessionConfigOptionResponse["configOptions"];
@@ -967,8 +967,8 @@ for (const [resumeCode, code] of [
       getAgentLifecycleSnapshot: () => ({ running: true }),
       supportsLoadSession: () => true,
       supportsResumeSession: () => true,
-      resumeSession: async (_id, _cwd, _authority, onLoadRetryFailed) => {
-        onLoadRetryFailed?.(resumeCode);
+      resumeSession: async (_id, _cwd, _authority, beginLoadRetry) => {
+        beginLoadRetry?.(resumeCode);
         throw unsupported;
       },
       loadSessionWithOptions: fail,

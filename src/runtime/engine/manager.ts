@@ -1937,7 +1937,7 @@ export class AcpRuntimeManager {
       strictResume: this.exactSessionRecordIds.has(turn.record.acpxRecordId),
       timeoutMs: this.options.timeoutMs,
       promptRecorded: true,
-      resumeSignal: task.state.beforePrompt.signal,
+      retrySignal: task.state.beforePrompt.signal,
       activeController: task.state.activeController!,
       onClientAvailable: () => this.publishRuntimeTurnController(task, turn),
       onConnectedRecord: (connectedRecord) => {

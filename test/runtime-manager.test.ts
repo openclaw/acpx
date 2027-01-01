@@ -6281,10 +6281,24 @@ test("AcpRuntimeManager rejects steering when no turn is active", async () => {
   );
 });
 
-for (const retry of [true, false]) {
-  const name = retry
-    ? "cancelling a stalled load retry retires the client before the reply"
-    : "a direct load still reports a disconnect after cancellation";
+for (const { name, args, cancelAt, retry } of [
+  {
+    name: "cancelling a stalled load retry retires the client before the reply",
+    args: ["--resume-session-not-found", "--load-session-action", "sleep 3000"],
+    cancelAt: "session/load",
+    retry: true,
+  },
+  {
+    name: "a direct load still reports a disconnect after cancellation",
+    args: ["--load-session-action", "disconnect 0"],
+    cancelAt: "session/load",
+  },
+  {
+    name: "a resume without a load retry still reports failure after cancellation",
+    args: ["--resume-session-not-found"],
+    cancelAt: "session/resume",
+  },
+]) {
   test(name, async () => {
     const cwd = process.cwd();
     const record = makeSessionRecord({
@@ -6295,9 +6309,7 @@ for (const retry of [true, false]) {
       agentArgv: [
         process.execPath,
         fileURLToPath(new URL("./mock-agent.js", import.meta.url)),
-        ...(retry ? ["--resume-session-not-found"] : []),
-        "--load-session-action",
-        retry ? "sleep 3000" : "disconnect 0",
+        ...args,
       ],
     });
     const controller = new AbortController();
@@ -6306,7 +6318,7 @@ for (const retry of [true, false]) {
       {
         ...createRuntimeOptions({ cwd, sessionStore: new InMemorySessionStore([record]) }),
         onAcpMessage(direction, frame) {
-          if (direction === "outbound" && "method" in frame && frame.method === "session/load") {
+          if (direction === "outbound" && "method" in frame && frame.method === cancelAt) {
             controller.abort();
           } else if (controller.signal.aborted && direction === "inbound" && "result" in frame) {
             answered = true;
