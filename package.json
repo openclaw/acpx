@@ -83,7 +83,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.15.0",
-    "@openclaw/fs-safe": "^0.29.0",
+    "@openclaw/fs-safe": "^0.32.0",
     "commander": "^15.0.0",
     "skillflag": "^0.2.1",
     "tsx": "^4.23.15",
