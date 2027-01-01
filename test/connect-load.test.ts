@@ -34,6 +34,8 @@ type FakeClient = {
   resumeSession?: (
     sessionId: string,
     cwd: string,
+    authority?: unknown,
+    onLoadRetryFailed?: (resumeCode: number) => void,
   ) => Promise<{
     agentSessionId?: string;
     configOptions?: SetSessionConfigOptionResponse["configOptions"];
@@ -942,8 +944,11 @@ test("connectAndLoadSession fails clearly when same-session resume is required b
   });
 });
 
-for (const code of [-32601, -32602]) {
-  test(`unsupported load permits replacement only on direct load (${code})`, async () => {
+for (const [resumeCode, code] of [
+  [-32002, -32601],
+  [-32603, -32602],
+]) {
+  test(`unsupported load permits startup but protects history after retry (${code})`, async () => {
     const record = makeSessionRecord({
       acpxRecordId: "history-record",
       acpSessionId: "original",
@@ -962,7 +967,10 @@ for (const code of [-32601, -32602]) {
       getAgentLifecycleSnapshot: () => ({ running: true }),
       supportsLoadSession: () => true,
       supportsResumeSession: () => true,
-      resumeSession: fail,
+      resumeSession: async (_id, _cwd, _authority, onLoadRetryFailed) => {
+        onLoadRetryFailed?.(resumeCode);
+        throw unsupported;
+      },
       loadSessionWithOptions: fail,
       createSession: async () => ({ sessionId: "replacement" }),
       setSessionMode: async () => {},
@@ -970,7 +978,22 @@ for (const code of [-32601, -32602]) {
     };
     const options = { client: client as never, record, activeController: ACTIVE_CONTROLLER };
     await assert.rejects(connectAndLoadSession(options), unsupported);
+    await assert.rejects(connectAndLoadSession({ ...options, resumePolicy: "same-session-only" }), {
+      missingCreatedSession: resumeCode === -32002,
+    });
     assert.equal(record.acpSessionId, "original");
+
+    for (const resumePolicy of [undefined, "same-session-only"] as const) {
+      const empty = { ...record, messages: [] };
+      await connectAndLoadSession({ ...options, record: empty, resumePolicy });
+      assert.equal(empty.acpSessionId, "replacement");
+    }
+
+    if (code === -32602) {
+      client.resumeSession = fail;
+      const noRetry = await connectAndLoadSession({ ...options, record: { ...record } });
+      assert.equal(noRetry.sessionId, "replacement");
+    }
 
     client.supportsResumeSession = () => false;
     const result = await connectAndLoadSession(options);

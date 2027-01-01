@@ -193,14 +193,14 @@ function makeSessionResumeRequiredError(params: {
   reason: string;
   cause?: unknown;
   strictResume?: boolean;
+  recoveryCode?: number;
 }): SessionResumeRequiredError {
   return new SessionResumeRequiredError(
     `Persistent ACP session ${params.record.acpSessionId} could not be resumed: ${params.reason}`,
     {
       cause: params.cause instanceof Error ? params.cause : undefined,
       missingCreatedSession:
-        isUnattachedSession(params.record, params.strictResume) &&
-        extractAcpError(params.cause)?.code === -32002,
+        params.recoveryCode === -32002 && isUnattachedSession(params.record, params.strictResume),
     },
   );
 }
@@ -1191,6 +1191,7 @@ async function loadRuntimeSession(
   },
   resume: boolean,
 ): Promise<RuntimeSessionLoadState> {
+  let retriedResumeCode: number | undefined;
   try {
     const loadResult = await withTimeout(
       resume
@@ -1198,6 +1199,9 @@ async function loadRuntimeSession(
             params.record.acpSessionId,
             params.record.cwd,
             params.authority,
+            (code) => {
+              retriedResumeCode = code;
+            },
           )
         : params.client.loadSessionWithOptions(params.record.acpSessionId, params.record.cwd, {
             suppressReplayUpdates: true,
@@ -1219,7 +1223,7 @@ async function loadRuntimeSession(
     };
   } catch (error) {
     rethrowCancelledLoad(error, params.authority);
-    return await recoverRuntimeSessionLoadFailure(params, error);
+    return await recoverRuntimeSessionLoadFailure({ ...params, retriedResumeCode }, error);
   }
 }
 
@@ -1233,6 +1237,7 @@ function rethrowCancelledLoad(error: unknown, authority?: AcpControlAuthority): 
 async function recoverRuntimeSessionLoadFailure(
   params: {
     client: AcpClient;
+    retriedResumeCode?: number;
     record: SessionRecord;
     sameSessionOnly: boolean;
     strictResume?: boolean;
@@ -1247,13 +1252,17 @@ async function recoverRuntimeSessionLoadFailure(
     throw error;
   }
   const loadError = formatErrorMessage(error);
-  if (!canRecoverLoadWithFreshSession(params, error)) {
+  // An unsupported retry says nothing about the session. Keep the original resume evidence.
+  const acp = extractAcpError(error);
+  const recoveryCode = isUnsupportedSessionLoadAcpError(acp) ? params.retriedResumeCode : acp?.code;
+  if (!canRecoverLoadWithFreshSession(params, error, recoveryCode)) {
     if (params.sameSessionOnly) {
       throw makeSessionResumeRequiredError({
         record: params.record,
         reason: loadError,
         cause: error,
         strictResume: params.strictResume,
+        recoveryCode,
       });
     }
     throw error;
@@ -1272,26 +1281,30 @@ async function recoverRuntimeSessionLoadFailure(
 
 function canRecoverLoadWithFreshSession(
   params: {
-    client: AcpClient;
+    retriedResumeCode?: number;
     record: SessionRecord;
     sameSessionOnly: boolean;
     promptRecorded?: boolean;
     strictResume?: boolean;
   },
   error: unknown,
+  recoveryCode: number | undefined,
 ): boolean {
   if (params.strictResume) {
     return false;
   }
-  const canRetryLoad = params.client.supportsResumeSession() && params.client.supportsLoadSession();
-  if (!params.sameSessionOnly && !canRetryLoad) {
+  if (!params.sameSessionOnly) {
+    if (
+      params.retriedResumeCode !== undefined &&
+      !isUnpromptedNewSession(params.record, params.promptRecorded)
+    ) {
+      return false;
+    }
     return shouldFallbackToNewSession(error, params.record);
   }
-  // A load error alone cannot prove that earlier remote context is empty.
-  const code = extractAcpError(error)?.code;
   return (
     isUnpromptedNewSession(params.record, params.promptRecorded) &&
-    (code === -32603 || code === -32002)
+    (recoveryCode === -32603 || recoveryCode === -32002)
   );
 }
 

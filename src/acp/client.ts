@@ -1380,7 +1380,7 @@ export class AcpClient {
     return result;
   }
 
-  private canLoadAfterResumeFailure(error: unknown): boolean {
+  private canLoadAfterResumeFailure(error: unknown): error is { code: number } {
     return (
       !this.isOpenClawAgent() &&
       this.supportsLoadSession() &&
@@ -1393,6 +1393,7 @@ export class AcpClient {
     sessionId: string,
     cwd = this.options.cwd,
     authority?: AcpControlAuthority,
+    onLoadRetryFailed?: (resumeCode: number) => void,
   ): Promise<SessionResumeResult> {
     assertControlAuthority(authority);
     const openClaw = this.isOpenClawAgent();
@@ -1429,15 +1430,15 @@ export class AcpClient {
       if (!this.canLoadAfterResumeFailure(error)) {
         throw error;
       }
-      try {
-        return await this.loadSessionWithOptions(sessionId, cwd, {
-          suppressReplayUpdates: true,
-          authority,
-        });
-      } catch (loadError) {
+      const retry = this.loadSessionWithOptions(sessionId, cwd, {
+        suppressReplayUpdates: true,
+        authority,
+      });
+      return await retry.catch((loadError: unknown) => {
         assertControlAuthority(authority);
+        onLoadRetryFailed?.(error.code);
         throw loadError;
-      }
+      });
     }
 
     this.loadedSessionId = sessionId;
