@@ -466,14 +466,14 @@ test("connectAndLoadSession preserves the saved session when load is denied", as
   });
 });
 
-for (const [name, origin, code, strictResume, imported, legacy, detailCode] of [
-  ["owned missing", "new", -32002, false, false, false, "SESSION_RESUME_NOT_FOUND"],
-  ["ambiguous read", "new", -32603, false, false, false, "SESSION_RESUME_REQUIRED"],
-  ["explicit attachment", "new", -32002, true, false, false, "SESSION_RESUME_REQUIRED"],
-  ["resumed origin", "resume", -32002, false, false, false, "SESSION_RESUME_REQUIRED"],
-  ["unknown origin", undefined, -32002, false, false, false, "SESSION_RESUME_REQUIRED"],
-  ["imported", "new", -32002, false, true, false, "SESSION_RESUME_REQUIRED"],
-  ["legacy resume", "new", -32002, false, false, true, "SESSION_RESUME_REQUIRED"],
+for (const [name, origin, code, strictResume, imported, legacy, missing] of [
+  ["owned missing", "new", -32002, false, false, false, true],
+  ["ambiguous read", "new", -32603, false, false, false, false],
+  ["explicit attachment", "new", -32002, true, false, false, false],
+  ["resumed origin", "resume", -32002, false, false, false, false],
+  ["unknown origin", undefined, -32002, false, false, false, false],
+  ["imported", "new", -32002, false, true, false, false],
+  ["legacy resume", "new", -32002, false, false, true, false],
 ] as const) {
   test("connectAndLoadSession preserves the original session: " + name, async () => {
     const record = makeSessionRecord({
@@ -523,8 +523,10 @@ for (const [name, origin, code, strictResume, imported, legacy, detailCode] of [
       }),
       (error: unknown) => {
         const normalized = normalizeOutputError(error);
-        assert.equal(normalized.detailCode, detailCode);
-        assert.equal(normalized.retryable, detailCode === "SESSION_RESUME_REQUIRED");
+        assert.equal(normalized.detailCode, "SESSION_RESUME_REQUIRED");
+        assert.equal(normalized.retryable, true);
+        const { missingCreatedSession = false } = error as { missingCreatedSession?: boolean };
+        assert.equal(missingCreatedSession, missing);
         assert.equal(normalized.acp?.code, code);
         return true;
       },

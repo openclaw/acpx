@@ -3378,17 +3378,30 @@ test("integration: prompt text after the command does not trigger --mcp-config l
 
 test("integration: same-session load recovery hides the handled resume error", async () => {
   await withTempHome(async (home) => {
-    const agent = `${LOAD_CAPABLE_MOCK_AGENT_COMMAND} --resume-session-not-found`;
-    const base = ["--agent", agent, "--cwd", home, "--format", "json", "--ttl", "1"];
+    const marker = path.join(home, "native-session");
+    const agent = `${LOAD_CAPABLE_MOCK_AGENT_COMMAND} --resume-session-not-found --session-id-marker ${JSON.stringify(marker)}`;
+    const base = ["--agent", agent, "--cwd", home, "--format", "json", "--ttl", "0.01"];
     const created = await runCli([...base, "sessions", "new"], home);
     assert.equal(created.code, 0, created.stderr);
-    const { acpxSessionId } = JSON.parse(created.stdout) as { acpxSessionId: string };
+    const { acpxSessionId, acpxRecordId } = JSON.parse(created.stdout) as {
+      acpxSessionId: string;
+      acpxRecordId: string;
+    };
     const prompt = await runCli([...base, "prompt", "echo recovered"], home);
     assert.equal(prompt.code, 0, prompt.stderr);
     const messages = parseJsonRpcOutputLines(prompt.stdout);
     assert(!messages.some((message) => "error" in message), prompt.stdout);
     const load = messages.find((message) => message.method === "session/load");
     assert.equal((load?.params as { sessionId?: string })?.sessionId, acpxSessionId);
+
+    const { lockPath } = queuePaths(home, acpxRecordId);
+    await waitFor(async () => (fsSync.existsSync(lockPath) ? null : true), 10_000);
+    await fs.writeFile(marker, "deleted");
+    const failed = await runCli([...base, "prompt", "echo must-not-send"], home);
+    assert.notEqual(failed.code, 0, failed.stdout);
+    assert.doesNotMatch(failed.stdout, /"session\/(?:new|prompt)"/);
+    const shown = await runCli([...base, "sessions", "show"], home);
+    assert.equal((JSON.parse(shown.stdout) as SessionRecord).acpSessionId, acpxSessionId);
   });
 });
 

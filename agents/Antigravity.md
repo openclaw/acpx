@@ -81,9 +81,10 @@ session reconnect and model configuration support.
 
 If resume cannot read a conversation, ACPX tries `session/load` on the same ID
 when the server advertises it. A temporary read error does not establish deletion.
-A typed missing-conversation response for an ACPX-created persistent session is
-reported as `SESSION_RESUME_NOT_FOUND`, without creating a replacement or sending
-the prompt. An embedding host with retained history can then choose to start fresh.
+For a missing persistent conversation that ACPX created, the in-process turn
+keeps `error.detailCode` set to `SESSION_RESUME_REQUIRED` and adds
+`error.resumeCode` set to `SESSION_RESUME_NOT_FOUND`. ACPX sends no prompt.
+A host with retained history can then decide whether to rebuild the conversation.
 Explicit attachments and imported sessions keep strict-resume behavior.
 
 ## Appended system prompt

@@ -419,6 +419,8 @@ export type AcpRuntimeTurnResultError = {
   code?: string;
   detailCode?: string;
   retryable?: boolean;
+  /** In-process turns keep SESSION_RESUME_REQUIRED and report confirmed absence separately. */
+  resumeCode?: "SESSION_RESUME_NOT_FOUND";
   /** The layer that classified the failure, as recorded by acpx error normalization. */
   origin?: OutputErrorOrigin;
   /**

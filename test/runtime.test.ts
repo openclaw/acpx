@@ -1027,10 +1027,8 @@ for (const control of [
   });
 }
 
-test("cancelling a cold resume prevents a follow-up load", async () => {
+test("cold resume distinguishes cancellation from a confirmed missing conversation", async () => {
   await withTempHome("acpx-cancel-resume-", async (cwd) => {
-    const methods: string[] = [];
-    const controller = new AbortController();
     const options = {
       cwd,
       sessionStore: createFileSessionStore({ stateDir: cwd }),
@@ -1039,7 +1037,7 @@ test("cancelling a cold resume prevents a follow-up load", async () => {
           fixture: [
             process.execPath,
             MOCK_AGENT_PATH,
-            "--supports-load-session",
+            "--load-session-not-found",
             "--resume-session-not-found",
           ],
         },
@@ -1052,30 +1050,46 @@ test("cancelling a cold resume prevents a follow-up load", async () => {
       agent: "fixture",
       mode: "persistent",
     });
+    const input = { handle, text: "echo hello", mode: "prompt" as const };
+    const initial = first.startTurn({ ...input, requestId: "initial" });
+    assert.equal((await initial.result).status, "completed");
     await first.shutdown();
-    const runtime = createAcpRuntime({
-      ...options,
-      onAcpMessage(direction, message) {
-        if (direction === "outbound" && "method" in message) {
-          methods.push(message.method);
-          if (message.method === "session/resume") {
-            controller.abort();
+
+    for (const cancelAt of ["session/resume", "session/load", undefined]) {
+      const methods: string[] = [];
+      const controller = new AbortController();
+      const runtime = createAcpRuntime({
+        ...options,
+        onAcpMessage(direction, message) {
+          if (direction === "outbound" && "method" in message) {
+            methods.push(message.method);
+            if (message.method === cancelAt) {
+              controller.abort();
+            }
           }
-        }
-      },
-    });
-    try {
-      const turn = runtime.startTurn({
-        handle,
-        text: "do not send",
-        mode: "prompt",
-        requestId: "cancel",
-        signal: controller.signal,
+        },
       });
-      assert.equal((await turn.result).status, "cancelled");
-      assert(!methods.includes("session/load"));
-    } finally {
-      await runtime.shutdown();
+      try {
+        const turn = runtime.startTurn({
+          ...input,
+          requestId: cancelAt ?? "missing",
+          signal: controller.signal,
+        });
+        const result = await turn.result;
+        assert.equal(methods.includes("session/load"), cancelAt !== "session/resume");
+        assert(!methods.includes("session/prompt"));
+        if (cancelAt) {
+          assert.equal(result.status, "cancelled");
+        } else {
+          assert.equal(result.status, "failed");
+          assert.equal(result.error.detailCode, "SESSION_RESUME_REQUIRED");
+          assert.equal(result.error.retryable, true);
+          assert("resumeCode" in result.error);
+          assert.equal(result.error.resumeCode, "SESSION_RESUME_NOT_FOUND");
+        }
+      } finally {
+        await runtime.shutdown();
+      }
     }
   });
 });

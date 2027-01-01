@@ -17,6 +17,7 @@ import {
   withTimeout,
   type AcpControlAuthority,
 } from "../../async-control.js";
+import { SessionResumeRequiredError } from "../../errors.js";
 import type { PromptInput } from "../../prompt-content.js";
 import {
   applyConfigOptionsToRecord,
@@ -2044,6 +2045,9 @@ export class AcpRuntimeManager {
         ...(normalized.code ? { code: normalized.code } : {}),
         ...(normalized.detailCode ? { detailCode: normalized.detailCode } : {}),
         ...(normalized.retryable !== undefined ? { retryable: normalized.retryable } : {}),
+        ...(error instanceof SessionResumeRequiredError && error.missingCreatedSession
+          ? { resumeCode: "SESSION_RESUME_NOT_FOUND" as const }
+          : {}),
         ...selectedTurnFailureFacts(normalized),
       },
     };

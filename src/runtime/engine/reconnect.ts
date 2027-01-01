@@ -151,18 +151,11 @@ function rethrowAuthorityFailure(replay: ReplayState, error: unknown): void {
   }
 }
 
-function shouldFallbackToNewSession(
-  error: unknown,
-  record: SessionRecord,
-  requireNotFound: boolean,
-): boolean {
+function shouldFallbackToNewSession(error: unknown, record: SessionRecord): boolean {
   if (isHardReconnectFailure(error)) {
     return false;
   }
   const acp = extractAcpError(error);
-  if (requireNotFound) {
-    return acp?.code === -32002;
-  }
   if (isAcpResourceNotFoundError(error) || isUnsupportedSessionLoadAcpError(acp)) {
     return true;
   }
@@ -205,10 +198,9 @@ function makeSessionResumeRequiredError(params: {
     `Persistent ACP session ${params.record.acpSessionId} could not be resumed: ${params.reason}`,
     {
       cause: params.cause instanceof Error ? params.cause : undefined,
-      ...(isUnattachedSession(params.record, params.strictResume) &&
-      extractAcpError(params.cause)?.code === -32002
-        ? { detailCode: "SESSION_RESUME_NOT_FOUND", retryable: false }
-        : {}),
+      missingCreatedSession:
+        isUnattachedSession(params.record, params.strictResume) &&
+        extractAcpError(params.cause)?.code === -32002,
     },
   );
 }
@@ -1291,12 +1283,9 @@ function canRecoverLoadWithFreshSession(
   if (params.strictResume) {
     return false;
   }
-  if (!params.sameSessionOnly) {
-    const requireNotFound =
-      params.client.supportsResumeSession() &&
-      params.client.supportsLoadSession() &&
-      !isUnpromptedNewSession(params.record, params.promptRecorded);
-    return shouldFallbackToNewSession(error, params.record, requireNotFound);
+  const canRetryLoad = params.client.supportsResumeSession() && params.client.supportsLoadSession();
+  if (!params.sameSessionOnly && !canRetryLoad) {
+    return shouldFallbackToNewSession(error, params.record);
   }
   // A load error alone cannot prove that earlier remote context is empty.
   const code = extractAcpError(error)?.code;

@@ -201,7 +201,9 @@ export class UnsupportedPromptContentError extends AcpxOperationalError {
 }
 
 export class SessionResumeRequiredError extends AcpxOperationalError {
-  constructor(message: string, options?: AcpxErrorOptions) {
+  readonly missingCreatedSession: boolean;
+
+  constructor(message: string, options?: AcpxErrorOptions & { missingCreatedSession?: boolean }) {
     super(message, {
       outputCode: "RUNTIME",
       detailCode: "SESSION_RESUME_REQUIRED",
@@ -209,6 +211,7 @@ export class SessionResumeRequiredError extends AcpxOperationalError {
       retryable: true,
       ...options,
     });
+    this.missingCreatedSession = options?.missingCreatedSession === true;
   }
 }
 

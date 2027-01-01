@@ -1429,10 +1429,15 @@ export class AcpClient {
       if (!this.canLoadAfterResumeFailure(error)) {
         throw error;
       }
-      return await this.loadSessionWithOptions(sessionId, cwd, {
-        suppressReplayUpdates: true,
-        authority,
-      });
+      try {
+        return await this.loadSessionWithOptions(sessionId, cwd, {
+          suppressReplayUpdates: true,
+          authority,
+        });
+      } catch (loadError) {
+        assertControlAuthority(authority);
+        throw loadError;
+      }
     }
 
     this.loadedSessionId = sessionId;
