@@ -371,10 +371,16 @@ function isInboundResponse(direction: AcpMessageDirection, message: AcpJsonRpcMe
 
 function filterBufferedConnectOutput(
   messages: BufferedAcpOutputMessage[],
+  failed: boolean,
 ): BufferedAcpOutputMessage[] {
+  // Starting another reconnect supersedes the previous error even if the retry never replies.
+  const end = failed
+    ? messages.findLastIndex(({ direction, message }) => isReconnectRequest(direction, message))
+    : messages.length;
   const pending = new Map<string, number>();
   const suppressed = new Set<number>();
-  for (const [index, { direction, message }] of messages.entries()) {
+  for (let index = 0; index < end; index++) {
+    const { direction, message } = messages[index];
     const id = jsonRpcIdKey(message);
     if (!id) {
       continue;
@@ -966,11 +972,9 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
     }),
   };
 
-  const flushConnectOutput = (hideReconnectErrors: boolean): void => {
+  const flushConnectOutput = (failed: boolean): void => {
     bufferingConnectOutput = false;
-    const outputMessages = hideReconnectErrors
-      ? filterBufferedConnectOutput(pendingConnectOutputMessages)
-      : pendingConnectOutputMessages;
+    const outputMessages = filterBufferedConnectOutput(pendingConnectOutputMessages, failed);
     for (const { direction, message } of outputMessages) {
       acpErrors.observe(output, direction, message);
     }
@@ -1006,13 +1010,13 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           },
         });
       });
-      flushConnectOutput(true);
+      flushConnectOutput(false);
       emitConnectPerfMetric(connectStartedAt, options.verbose);
       return connected;
     } catch (error) {
       // A shared queue client must reconnect after an incomplete preference replay.
       closeClientOnExit = true;
-      flushConnectOutput(isTurnCancellation(error, options.waitSignal));
+      flushConnectOutput(!isTurnCancellation(error, options.waitSignal));
       throw error;
     }
   };

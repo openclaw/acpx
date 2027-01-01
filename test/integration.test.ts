@@ -3400,6 +3400,11 @@ test("integration: same-session load recovery hides the handled resume error", a
     const failed = await runCli([...base, "prompt", "echo must-not-send"], home);
     assert.notEqual(failed.code, 0, failed.stdout);
     assert.doesNotMatch(failed.stdout, /"session\/(?:new|prompt)"/);
+    const frames = parseJsonRpcOutputLines(failed.stdout);
+    const retry = frames.find((message) => message.method === "session/load");
+    assert(retry);
+    const errors = frames.filter((message) => "error" in message);
+    assert.deepEqual(errors.map(extractJsonRpcId), [extractJsonRpcId(retry)]);
     const shown = await runCli([...base, "sessions", "show"], home);
     assert.equal((JSON.parse(shown.stdout) as SessionRecord).acpSessionId, acpxSessionId);
   });
