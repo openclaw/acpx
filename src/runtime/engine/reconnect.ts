@@ -600,6 +600,7 @@ export async function connectAndLoadSession(
     originalAcpx,
     desiredModeId,
     reportedModeId: loadState.reportedModeId,
+    retryAuthority: options.retrySignal ? loadState.retryAuthority : undefined,
     configOptionsPresent: loadState.configOptionsPresent,
     desiredModelId,
     desiredConfigOptions,
@@ -777,6 +778,7 @@ type ReplaySessionPreferencesOptions = {
   configOptionsPresent: boolean;
   desiredModeId: string | undefined;
   reportedModeId: string | undefined;
+  retryAuthority?: AcpControlAuthority;
   desiredModelId: string | undefined;
   desiredConfigOptions: Record<string, string>;
   sessionModels: import("../../acp/client.js").SessionLoadResult["models"];
@@ -1047,15 +1049,20 @@ async function replaySessionPreferences(
     };
   }
 
-  const replay = createReplayState(params.authority);
+  const replay = createReplayState(params.retryAuthority ?? params.authority);
   try {
     assertControlAuthority(replay.authority);
-    const preferences = await replayLoadedSessionControls(params, replay);
+    // A recovered session can still block the turn while restoring saved settings.
+    const restore = () => replayLoadedSessionControls(params, replay);
+    const preferences = params.retryAuthority
+      ? await params.client.withResumeRetry(restore)
+      : await restore();
     params.record.acpSessionId = params.sessionId;
     params.record.agentSessionId = params.pendingAgentSessionId;
     return preferences;
   } catch (error) {
     settleFailedReplay(params, replay, error);
+    assertControlAuthority(params.retryAuthority);
     if (params.verbose) {
       process.stderr.write(`[acpx] ${formatErrorMessage(error)}\n`);
     }
@@ -1118,6 +1125,7 @@ type RuntimeSessionLoadState = {
   legacyModelMetadataPresent: boolean;
   /** Mode reported by a load or resume response. */
   reportedModeId?: string;
+  retryAuthority?: AcpControlAuthority;
   resumed: boolean;
   createdFreshSession: boolean;
   loadError?: string;
@@ -1227,6 +1235,7 @@ async function loadRuntimeSession(
       configOptionsPresent: loadResult.configOptionsPresent,
       legacyModelMetadataPresent: loadResult.legacyModelMetadataPresent,
       reportedModeId: loadResult.currentModeId,
+      retryAuthority: retriedResumeCode !== undefined ? params.retryAuthority : undefined,
       resumed: true,
       createdFreshSession: false,
     };

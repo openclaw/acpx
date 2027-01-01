@@ -431,7 +431,7 @@ export class AcpClient {
   private initResult?: InitializeResponse;
   private mcpSkipWarnedFor?: InitializeResponse;
   private loadedSessionId?: string;
-  private loadRetryPending = false;
+  private resumeRetryPending = false;
   private loadedModelControl?: { sessionId: string; configId: string | undefined };
   private eventHandlers: Pick<
     AcpClientOptions,
@@ -643,7 +643,16 @@ export class AcpClient {
   }
 
   get retryingResume(): boolean {
-    return this.loadRetryPending;
+    return this.resumeRetryPending;
+  }
+
+  async withResumeRetry<T>(operation: () => Promise<T>): Promise<T> {
+    this.resumeRetryPending = true;
+    try {
+      return await operation();
+    } finally {
+      this.resumeRetryPending = false;
+    }
   }
 
   hasActivePrompt(sessionId?: string): boolean {
@@ -1437,8 +1446,7 @@ export class AcpClient {
       }
       const retryAuthority = beginLoadRetry(error.code);
       assertControlAuthority(retryAuthority);
-      this.loadRetryPending = true;
-      try {
+      return await this.withResumeRetry(async () => {
         const loaded = await this.loadSessionWithOptions(sessionId, cwd, {
           suppressReplayUpdates: true,
           authority: {
@@ -1453,9 +1461,7 @@ export class AcpClient {
         });
         assertControlAuthority(retryAuthority);
         return loaded;
-      } finally {
-        this.loadRetryPending = false;
-      }
+      });
     }
 
     this.loadedSessionId = sessionId;

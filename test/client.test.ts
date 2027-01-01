@@ -24,6 +24,7 @@ import {
   resolveAgentCloseAfterStdinEndMs,
   shouldIgnoreNonJsonAgentOutputLine,
 } from "../src/acp/client.js";
+import { withTimeout } from "../src/async-control.js";
 import {
   AgentDisconnectedError,
   AgentSpawnError,
@@ -33,11 +34,16 @@ import {
   PermissionPromptUnavailableError,
   UnsupportedPromptContentError,
 } from "../src/errors.js";
+import { AcpRuntimeManager } from "../src/runtime/engine/manager.js";
 import { runPromptTurn } from "../src/runtime/engine/prompt-turn.js";
 import { connectAndLoadSession } from "../src/runtime/engine/reconnect.js";
 import { createSessionConversation } from "../src/session/conversation-model.js";
 import type { AcpPermissionDecision, AcpProcessStarted } from "../src/types.js";
-import { makeSessionRecord } from "./runtime-test-helpers.js";
+import {
+  createRuntimeOptions,
+  InMemorySessionStore,
+  makeSessionRecord,
+} from "./runtime-test-helpers.js";
 import { withMockedReadline, withTtyState } from "./tty-test-helpers.js";
 
 test("parseAcpJsonMessageLine ignores non-object JSON values", () => {
@@ -1634,7 +1640,7 @@ async function checkSetupCleanup(t: TestContext, duringRetry: boolean) {
   await fixture.client.close();
 }
 
-test("a late resume error cannot start a load after reconnect times out", async (t) => {
+function createReconnectFixture(t: TestContext) {
   const fixture = createClientFixture(t);
   const { client } = fixture;
   asInternals(client).initResult = {
@@ -1647,17 +1653,65 @@ test("a late resume error cannot start a load after reconnect times out", async 
     agentCommand: "fixture-agent",
     cwd: process.cwd(),
   });
+  async function failResume() {
+    const resume = await fixture.message(0);
+    assert("method" in resume && "id" in resume);
+    assert.equal(resume.method, "session/resume");
+    await fixture.send({
+      jsonrpc: "2.0",
+      id: resume.id,
+      error: { code: -32603, message: "Failed to read session" },
+    });
+  }
+  return { ...fixture, record, failResume };
+}
+
+test("cancellation retires a stalled mode restore after a load retry", async (t) => {
+  const fixture = createReconnectFixture(t);
+  const { client, record } = fixture;
+  record.acpx = { desired_mode_id: "plan" };
+  const manager = new AcpRuntimeManager(
+    createRuntimeOptions({ cwd: record.cwd, sessionStore: new InMemorySessionStore([record]) }),
+    { clientFactory: () => client, cancelDeadlineMs: 25 },
+  );
+  const id = record.acpxRecordId;
+  const turn = manager.startTurn({
+    handle: { sessionKey: id, backend: "acpx", runtimeSessionName: id, acpxRecordId: id },
+    text: "hello",
+    mode: "prompt",
+    sessionMode: "persistent",
+    requestId: "cancel-restore",
+  });
+  try {
+    await fixture.failResume();
+    const load = await Promise.race([fixture.message(1), turn.result]);
+    assert("method" in load && load.method === "session/load");
+    await fixture.reply(load, {
+      modes: {
+        currentModeId: "auto",
+        availableModes: [
+          { id: "auto", name: "Auto" },
+          { id: "plan", name: "Plan" },
+        ],
+      },
+    });
+    const mode = await fixture.message(2);
+    assert("method" in mode && mode.method === "session/set_mode");
+    await turn.cancel();
+    assert.equal((await withTimeout(turn.result, 2_000)).status, "cancelled");
+  } finally {
+    await client.close();
+    await manager.shutdown();
+  }
+});
+
+test("a late resume error cannot start a load after reconnect times out", async (t) => {
+  const fixture = createReconnectFixture(t);
+  const { client, record } = fixture;
   await assert.rejects(connectAndLoadSession({ client, record, timeoutMs: 10 }), {
     name: "TimeoutError",
   });
-  const resume = await fixture.message(0);
-  assert("method" in resume && "id" in resume);
-  assert.equal(resume.method, "session/resume");
-  await fixture.send({
-    jsonrpc: "2.0",
-    id: resume.id,
-    error: { code: -32603, message: "Failed to read session" },
-  });
+  await fixture.failResume();
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(fixture.messages.length, 1);
 });
