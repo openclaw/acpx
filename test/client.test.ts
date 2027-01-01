@@ -34,8 +34,10 @@ import {
   UnsupportedPromptContentError,
 } from "../src/errors.js";
 import { runPromptTurn } from "../src/runtime/engine/prompt-turn.js";
+import { connectAndLoadSession } from "../src/runtime/engine/reconnect.js";
 import { createSessionConversation } from "../src/session/conversation-model.js";
 import type { AcpPermissionDecision, AcpProcessStarted } from "../src/types.js";
+import { makeSessionRecord } from "./runtime-test-helpers.js";
 import { withMockedReadline, withTtyState } from "./tty-test-helpers.js";
 
 test("parseAcpJsonMessageLine ignores non-object JSON values", () => {
@@ -1584,6 +1586,34 @@ for (const scenario of [
     assert.equal(fixture.messages.length, 2);
   });
 }
+
+test("a late resume error cannot start a load after reconnect times out", async (t) => {
+  const fixture = createClientFixture(t);
+  const { client } = fixture;
+  asInternals(client).initResult = {
+    agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+  };
+  t.mock.method(client, "start", async () => {});
+  const record = makeSessionRecord({
+    acpxRecordId: "late",
+    acpSessionId: "original",
+    agentCommand: "fixture-agent",
+    cwd: process.cwd(),
+  });
+  await assert.rejects(connectAndLoadSession({ client, record, timeoutMs: 10 }), {
+    name: "TimeoutError",
+  });
+  const resume = await fixture.message(0);
+  assert("method" in resume && "id" in resume);
+  assert.equal(resume.method, "session/resume");
+  await fixture.send({
+    jsonrpc: "2.0",
+    id: resume.id,
+    error: { code: -32603, message: "Failed to read session" },
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(fixture.messages.length, 1);
+});
 
 test("resolveClaudeCodeSettingSources includes user settings only when explicitly enabled", () => {
   assert.deepEqual(resolveClaudeCodeSettingSources({}), ["project", "local"]);

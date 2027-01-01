@@ -431,6 +431,7 @@ export class AcpClient {
   private initResult?: InitializeResponse;
   private mcpSkipWarnedFor?: InitializeResponse;
   private loadedSessionId?: string;
+  private loadRetryPending = false;
   private loadedModelControl?: { sessionId: string; configId: string | undefined };
   private eventHandlers: Pick<
     AcpClientOptions,
@@ -639,6 +640,10 @@ export class AcpClient {
     return this.hasReusableSession(sessionId) && this.loadedModelControl?.sessionId === sessionId
       ? this.loadedModelControl.configId
       : undefined;
+  }
+
+  get retryingResume(): boolean {
+    return this.loadRetryPending;
   }
 
   hasActivePrompt(sessionId?: string): boolean {
@@ -1434,11 +1439,16 @@ export class AcpClient {
         suppressReplayUpdates: true,
         authority,
       });
-      return await retry.catch((loadError: unknown) => {
-        assertControlAuthority(authority);
-        onLoadRetryFailed?.(error.code);
-        throw loadError;
-      });
+      this.loadRetryPending = true;
+      try {
+        return await retry.catch((loadError: unknown) => {
+          assertControlAuthority(authority);
+          onLoadRetryFailed?.(error.code);
+          throw loadError;
+        });
+      } finally {
+        this.loadRetryPending = false;
+      }
     }
 
     this.loadedSessionId = sessionId;

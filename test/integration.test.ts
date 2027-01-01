@@ -3410,6 +3410,36 @@ test("integration: same-session load recovery hides the handled resume error", a
   });
 });
 
+test("integration: cancel releases a stalled load retry without a queue timeout", async () => {
+  await withTempHome(async (home) => {
+    const log = path.join(home, "requests.jsonl");
+    const release = path.join(home, "release");
+    const arg = JSON.stringify(`stream-wait-file ${release}`);
+    const agent = `${MOCK_AGENT_COMMAND} --resume-session-not-found --load-session-action ${arg}`;
+    const cli = (...args: string[]) =>
+      runCli(["--agent", agent, "--cwd", home, "--format", "json", "--ttl", "1", ...args], home, {
+        env: { ACPX_TEST_REQUEST_LOG: log },
+      });
+    const created = await cli("sessions", "new");
+    assert.equal(created.code, 0, created.stderr);
+    const pending = cli("prompt", "echo must-not-send");
+    try {
+      await waitFor(async () => {
+        const requests = parseJsonRpcOutputLines(await fs.readFile(log, "utf8"));
+        return requests.some((request) => request.method === "session/load") ? true : null;
+      }, 5_000);
+      const cancel = await cli("cancel");
+      assert.equal(JSON.parse(cancel.stdout).cancelled, true);
+      const result = await withTimeout(pending, 5_000);
+      assert.equal(result.code, 0, result.stderr);
+      assert.doesNotMatch(await fs.readFile(log, "utf8"), /"session\/prompt"/);
+    } finally {
+      await fs.writeFile(release, "release");
+      await pending;
+    }
+  });
+});
+
 test("integration: prompt reconnect uses session/resume when advertised", async () => {
   await withTempHome(async (homeDir) => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-integration-cwd-"));

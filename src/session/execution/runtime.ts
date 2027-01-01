@@ -984,6 +984,15 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
   const connectForPrompt = async () => {
     const connectStartedAt = Date.now();
     const model = requestedModelId(options.sessionOptions?.model);
+
+    const queueSignal = options.ownedSignal ? undefined : options.waitSignal;
+    const cancelRetry = () => {
+      if (client.retryingResume) {
+        // No prompt exists to cancel. Cleanup awaits this same close and reports failures.
+        void closeOwnedClient().catch(() => {});
+      }
+    };
+    queueSignal?.addEventListener("abort", cancelRetry, { once: true });
     try {
       const connected = await measurePerf("runtime.connect_and_load", async () => {
         return await connectAndLoadSession({
@@ -997,7 +1006,8 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
           suppressWarnings: options.suppressSdkConsoleErrors,
           promptRecorded: true,
           activeController,
-          authority: { signal: options.waitSignal },
+          authority: { signal: options.ownedSignal },
+          resumeSignal: queueSignal,
           onClientAvailable: () => {
             options.onClientAvailable?.(activeController);
             notifiedClientAvailable = true;
@@ -1018,6 +1028,8 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       closeClientOnExit = true;
       flushConnectOutput(!isTurnCancellation(error, options.waitSignal));
       throw error;
+    } finally {
+      queueSignal?.removeEventListener("abort", cancelRetry);
     }
   };
 

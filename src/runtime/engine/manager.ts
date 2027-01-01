@@ -1835,16 +1835,21 @@ export class AcpRuntimeManager {
       this.armRuntimeTurnCancelDeadline(task, turn);
       return await turn.client.requestCancelActivePrompt();
     }
+    if (turn.client.retryingResume) {
+      this.armRuntimeTurnCancelDeadline(task, turn);
+    }
     task.state.beforePrompt.abort();
     return true;
   }
 
   private armRuntimeTurnCancelDeadline(task: RuntimeTurnTask, turn: RunningRuntimeTurn): void {
     task.state.cancelDeadline ??= setTimeout(() => {
-      if (!task.state.turnActive || !turn.client.hasActivePrompt()) {
+      const prompting = turn.client.hasActivePrompt();
+      if (!task.state.turnActive || (!prompting && !turn.client.retryingResume)) {
         return;
       }
-      task.state.cancelDeadlineExpired = true;
+      // A stalled retry has no prompt to cancel. Retire it without reporting a prompt failure.
+      task.state.cancelDeadlineExpired = prompting;
       // Turn finalization closes the client again and reports a cleanup failure.
       void this.closeClient(turn.client).catch(() => {});
     }, this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS);
@@ -1932,7 +1937,7 @@ export class AcpRuntimeManager {
       strictResume: this.exactSessionRecordIds.has(turn.record.acpxRecordId),
       timeoutMs: this.options.timeoutMs,
       promptRecorded: true,
-      authority: task.state.beforePrompt,
+      resumeSignal: task.state.beforePrompt.signal,
       activeController: task.state.activeController!,
       onClientAvailable: () => this.publishRuntimeTurnController(task, turn),
       onConnectedRecord: (connectedRecord) => {
