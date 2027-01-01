@@ -1441,7 +1441,15 @@ export class AcpClient {
       try {
         const loaded = await this.loadSessionWithOptions(sessionId, cwd, {
           suppressReplayUpdates: true,
-          authority: retryAuthority,
+          authority: {
+            // Setup can time out while the retry translates its working directory.
+            assertActive: () => {
+              assertControlAuthority(retryAuthority);
+              if (this.closing || this.connection !== connection) {
+                throw error;
+              }
+            },
+          },
         });
         assertControlAuthority(retryAuthority);
         return loaded;

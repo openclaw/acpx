@@ -1593,15 +1593,34 @@ for (const scenario of [
 }
 
 test("a late resume error cannot start a load during setup cleanup", async (t) => {
+  await checkSetupCleanup(t, false);
+});
+
+test("setup cleanup stops an admitted retry before load dispatch", async (t) => {
+  await checkSetupCleanup(t, true);
+});
+
+async function checkSetupCleanup(t: TestContext, duringRetry: boolean) {
   const release = createDeferred<void>();
   const fixture = createClientFixture(t, { release: () => release.resolve() });
   const client = asInternals(fixture.client);
   client.initResult = { agentCapabilities: { loadSession: true } };
   client.terminalManager = { shutdown: () => release.promise };
-  const pending = fixture.track(fixture.client.resumeSession("original"));
+  const close = () => {
+    fixture.track(fixture.client.close());
+  };
+  const pending = fixture.track(
+    fixture.client.resumeSession("original", process.cwd(), undefined, () => {
+      // Close while load awaits the translated cwd, before the request reaches the wire.
+      queueMicrotask(close);
+      return undefined;
+    }),
+  );
   const resume = await fixture.message(0);
   assert("method" in resume && "id" in resume);
-  const closing = fixture.track(fixture.client.close());
+  if (!duringRetry) {
+    close();
+  }
   await fixture.send({
     jsonrpc: "2.0",
     id: resume.id,
@@ -1612,8 +1631,8 @@ test("a late resume error cannot start a load during setup cleanup", async (t) =
     fixture.message(1).then(() => assert.fail("load sent during cleanup")),
   ]);
   release.resolve();
-  await closing;
-});
+  await fixture.client.close();
+}
 
 test("a late resume error cannot start a load after reconnect times out", async (t) => {
   const fixture = createClientFixture(t);
