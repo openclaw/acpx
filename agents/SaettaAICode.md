@@ -11,4 +11,4 @@ saettaai login
 acpx saettaai exec 'summarize this repository'
 ```
 
-Saetta AI Code advertises `session/load`, so saved `acpx saettaai` sessions resume with their context.
+After its first prompt, a saved `acpx saettaai` session resumes with its context over `session/resume`.
