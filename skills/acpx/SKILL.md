@@ -144,6 +144,7 @@ Friendly agent names resolve to commands:
 - `qoder` -> `qodercli --acp`
   Forwards Qoder-native `--allowed-tools` and `--max-turns` startup flags from `acpx` session options. Custom `qoder --acp` launchers receive the same startup and shutdown handling.
 - `qwen` -> `qwen --acp` (Qwen Code, distinct from QwenWork; see the [Qwen Code guide](https://github.com/openclaw/acpx/blob/main/agents/Qwen.md) for text filesystem delegation and native file discovery)
+- `saettaai` -> `saettaai acp` (Saetta AI Code; sign in with `saettaai login` first; see `agents/SaettaAICode.md`)
 - `sigit` -> `sigit --acp` (see `agents/Sigit.md`)
 - `stakpak` -> `stakpak acp` (see `agents/Stakpak.md`)
 - `trae` -> `traecli acp serve`

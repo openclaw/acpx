@@ -224,6 +224,12 @@ test("pool built-in runs the Poolside ACP entrypoint", () => {
   assert.equal(resolveAgentCommand("pool"), "pool acp");
 });
 
+test("saettaai built-in runs the Saetta AI Code ACP entrypoint", () => {
+  assert.equal(AGENT_REGISTRY.saettaai, "saettaai acp");
+  assert.deepEqual(AGENT_ARGV_REGISTRY.saettaai, ["saettaai", "acp"]);
+  assert.equal(resolveAgentCommand("saettaai"), "saettaai acp");
+});
+
 test("vibe uses the dedicated Mistral Vibe ACP executable without arguments", () => {
   assert.deepEqual(AGENT_ARGV_REGISTRY.vibe, ["vibe-acp"]);
   assert.equal(resolveAgentCommand("vibe"), "vibe-acp");
@@ -298,6 +304,7 @@ test("listBuiltInAgents preserves the required example prefix and alphabetical t
     "pool",
     "qoder",
     "qwen",
+    "saettaai",
     "sigit",
     "stakpak",
     "trae",
