@@ -58,7 +58,6 @@ Built-in agents:
 - `pool -> pool acp`
 - `qoder -> qodercli --acp`
 - `qwen -> qwen --acp`
-- `saettaai -> saettaai acp`
 - `sigit -> sigit --acp`
 - `stakpak -> stakpak acp`
 - `trae -> traecli acp serve`
@@ -125,7 +124,7 @@ Harness-specific docs in this directory:
 - [Pool](Pool.md): built-in `pool -> pool acp`
 - [Qoder](Qoder.md): built-in `qoder -> qodercli --acp`
 - [Qwen](Qwen.md): built-in `qwen -> qwen --acp`
-- [Saetta AI Code](SaettaAICode.md): built-in `saettaai -> saettaai acp`
+- [Saetta AI Code](SaettaAICode.md): named profile for `saettaai acp`
 - [siGit Code](Sigit.md): built-in `sigit -> sigit --acp`
 - [Stakpak](Stakpak.md): built-in `stakpak -> stakpak acp`
 - [Trae](Trae.md): built-in `trae -> traecli acp serve`

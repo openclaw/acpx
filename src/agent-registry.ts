@@ -199,7 +199,6 @@ const AGENT_DEFINITIONS: Record<string, AgentDefinition> = {
   pool: { name: "Poolside", argv: ["pool", "acp"] },
   qoder: { name: "Qoder", argv: ["qodercli", "--acp"] },
   qwen: { name: "Qwen Code", argv: ["qwen", "--acp"] },
-  saettaai: { name: "Saetta AI Code", argv: ["saettaai", "acp"] },
   sigit: { name: "siGit Code", argv: ["sigit", "--acp"] },
   stakpak: { name: "Stakpak", argv: ["stakpak", "acp"] },
   trae: { name: "Trae", argv: ["traecli", "acp", "serve"] },
